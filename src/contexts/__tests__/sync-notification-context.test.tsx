@@ -193,6 +193,23 @@ describe('SyncNotificationProvider', () => {
   });
 
   describe('同步完成 — tushare_sync_completed', () => {
+    it('其他 runId 的完成事件不能结束当前同步，同一 runId 完成后清理进度', () => {
+      const { result } = renderHook(useSyncNotification, { wrapper });
+
+      act(() => {
+        emitSocket('tushare_sync_started', createSyncStartedPayload({ runId: 'current-run' }));
+        emitSocket('tushare_sync_completed', createSyncCompletedPayload({ runId: 'previous-run' }));
+      });
+      expect(result.current.isSyncing).toBe(true);
+      expect(result.current.runtimeSnapshot?.runId).toBe('current-run');
+
+      act(() => {
+        emitSocket('tushare_sync_completed', createSyncCompletedPayload({ runId: 'current-run' }));
+      });
+      expect(result.current.isSyncing).toBe(false);
+      expect(result.current.runtimeSnapshot).toBeNull();
+    });
+
     it('收到 completed 后 isSyncing 变为 false', () => {
       const { result } = renderHook(useSyncNotification, { wrapper });
 
@@ -273,6 +290,35 @@ describe('SyncNotificationProvider', () => {
   });
 
   describe('同步失败 — tushare_sync_failed', () => {
+    it('手动同步抢锁失败仍提示原因，不能清空另一轮自动同步的进度', () => {
+      const { result } = renderHook(useSyncNotification, { wrapper });
+      const rejected = createSyncFailedPayload({
+        runId: 'manual-run',
+        trigger: 'manual',
+        mode: 'incremental',
+        reason: '另一同步进程持有全局租约，请稍后重试',
+      });
+
+      act(() => {
+        emitSocket('tushare_sync_started', createSyncStartedPayload({ runId: 'scheduler-run', trigger: 'schedule' }));
+        emitSocket('tushare_sync_overall_progress', {
+          runId: 'scheduler-run', completedTasks: 2, totalTasks: 5, percentage: 40, elapsedMs: 2000,
+        });
+        emitSocket('tushare_sync_failed', rejected);
+      });
+
+      expect(result.current.isSyncing).toBe(true);
+      expect(result.current.runtimeSnapshot).toMatchObject({ runId: 'scheduler-run', percentage: 40 });
+      expect(result.current.lastSyncError).toEqual(rejected);
+      expect(result.current.notifications[0].description).toBe(rejected.reason);
+
+      act(() => {
+        emitSocket('tushare_sync_failed', createSyncFailedPayload({ runId: 'scheduler-run' }));
+      });
+      expect(result.current.isSyncing).toBe(false);
+      expect(result.current.runtimeSnapshot).toBeNull();
+    });
+
     it('收到 failed 后 isSyncing 变为 false', () => {
       const { result } = renderHook(useSyncNotification, { wrapper });
 

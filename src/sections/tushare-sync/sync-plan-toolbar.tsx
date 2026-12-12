@@ -25,7 +25,6 @@ type Props = {
   isReadOnly: boolean;
   isSyncing: boolean;
   isSubmitting: boolean;
-  isSyncActionLocked: boolean;
   plansLoading: boolean;
   summaryLoading: boolean;
   onModeChange: (mode: TushareSyncMode) => void;
@@ -43,7 +42,6 @@ export function SyncPlanToolbar({
   isReadOnly,
   isSyncing,
   isSubmitting,
-  isSyncActionLocked,
   plansLoading,
   summaryLoading,
   onModeChange,
@@ -79,7 +77,7 @@ export function SyncPlanToolbar({
           value={mode}
           exclusive
           size="small"
-          disabled={isSyncActionLocked}
+          disabled={isSubmitting}
           onChange={(_, value: TushareSyncMode | null) => {
             if (value) onModeChange(value);
           }}
@@ -95,7 +93,7 @@ export function SyncPlanToolbar({
             <Button
               size="small"
               variant="outlined"
-              disabled={isReadOnly || !hasBasicTasks || isSyncActionLocked || plansLoading}
+              disabled={isReadOnly || !hasBasicTasks || isSubmitting || plansLoading}
               onClick={onSyncBasic}
             >
               同步基础数据
@@ -108,7 +106,7 @@ export function SyncPlanToolbar({
               size="small"
               color="warning"
               variant="outlined"
-              disabled={isReadOnly || !hasFailedTasks || isSyncActionLocked || summaryLoading}
+              disabled={isReadOnly || !hasFailedTasks || isSubmitting || summaryLoading}
               onClick={onRetryFailed}
             >
               补最近失败
@@ -119,11 +117,11 @@ export function SyncPlanToolbar({
 
       <Box sx={{ flex: 1 }} />
 
-      {isSyncActionLocked && (
+      {isSubmitting && (
         <Box sx={{ gap: 1, display: 'flex', alignItems: 'center' }}>
           <CircularProgress size={14} />
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            {isSubmitting && !isSyncing ? '正在提交同步请求…' : '同步中，请勿关闭页面…'}
+            正在提交同步请求…
           </Typography>
         </Box>
       )}
@@ -141,12 +139,12 @@ export function SyncPlanToolbar({
           <Button
             size="small"
             variant="contained"
-            disabled={!anySelected || isSyncActionLocked || plansLoading || isReadOnly}
+            disabled={!anySelected || isSubmitting || plansLoading || isReadOnly}
             onClick={onSyncSelected}
-            loading={isSyncActionLocked}
+            loading={isSubmitting}
             startIcon={<Iconify icon="solar:restart-bold" />}
           >
-            {isSubmitting && !isSyncing ? '提交中…' : isSyncing ? '同步中…' : '开始同步'}
+            {isSubmitting ? '提交中…' : isSyncing ? '加入同步队列' : '开始同步'}
           </Button>
         </span>
       </Tooltip>

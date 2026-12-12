@@ -46,7 +46,6 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
   const [submitAccepted, setSubmitAccepted] = useState('');
 
   const { isSyncing, lastSyncResult, lastSyncError, clearLastResult } = useSyncNotification();
-  const isSyncActionLocked = isSyncing || isSubmitting;
 
   const fetchPlans = useCallback(async () => {
     setPlansLoading(true);
@@ -117,7 +116,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
   };
 
   const submitSync = async (syncMode: TushareSyncMode, tasks: string[]) => {
-    if (tasks.length === 0 || isReadOnly || isSyncing || submittingRef.current) return;
+    if (tasks.length === 0 || isReadOnly || submittingRef.current) return;
     submittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError('');
@@ -125,7 +124,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
     clearLastResult();
     try {
       const response = await tushareSyncApi.manualSync(syncMode, tasks);
-      setSubmitAccepted(response.message || '同步任务已提交，终态以实时通知为准');
+      setSubmitAccepted(response.message || '同步任务已提交，轮到后自动执行');
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : '提交同步请求失败');
     } finally {
@@ -135,7 +134,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
   };
 
   const requestSync = (syncMode: TushareSyncMode, tasks: string[]) => {
-    if (tasks.length === 0 || isReadOnly || isSyncActionLocked || submittingRef.current) return;
+    if (tasks.length === 0 || isReadOnly || submittingRef.current) return;
     if (syncMode === 'full') {
       setPendingSync({ mode: syncMode, tasks });
       setFullConfirmText('');
@@ -145,7 +144,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
   };
 
   const handleConfirmFullSync = async () => {
-    if (!pendingSync || fullConfirmText !== '全量' || isSyncActionLocked || submittingRef.current)
+    if (!pendingSync || fullConfirmText !== '全量' || submittingRef.current)
       return;
     const current = pendingSync;
     setPendingSync(null);
@@ -188,7 +187,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
 
       {submitAccepted && (
         <Alert severity="info" sx={{ mb: 3 }} onClose={() => setSubmitAccepted('')}>
-          {submitAccepted}。任务仅完成提交，最终结果以 WebSocket 通知或同步日志为准。
+          {submitAccepted}
         </Alert>
       )}
 
@@ -258,7 +257,6 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
           isReadOnly={isReadOnly}
           isSyncing={isSyncing}
           isSubmitting={isSubmitting}
-          isSyncActionLocked={isSyncActionLocked}
           plansLoading={plansLoading}
           summaryLoading={summaryLoading}
           onModeChange={setMode}
@@ -273,7 +271,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
           mode={mode}
           plansLoading={plansLoading}
           isReadOnly={isReadOnly}
-          isSyncActionLocked={isSyncActionLocked}
+          isSyncActionLocked={isSubmitting}
           onToggleTask={toggleTask}
           onToggleCategory={toggleCategory}
           onToggleAll={toggleAll}
@@ -285,7 +283,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
         open={pendingSync !== null}
         taskCount={pendingSync?.tasks.length ?? 0}
         confirmText={fullConfirmText}
-        isSyncActionLocked={isSyncActionLocked}
+        isSyncActionLocked={isSubmitting}
         isSubmitting={isSubmitting}
         onClose={() => setPendingSync(null)}
         onConfirmTextChange={setFullConfirmText}

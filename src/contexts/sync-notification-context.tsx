@@ -165,8 +165,8 @@ export function SyncNotificationProvider({
 }: ProviderProps) {
   const { isAuthenticated } = useAuth();
   const [socketStatus, setSocketStatus] = useState<SocketStatus>(getSocketStatus());
-  const [isSyncing, setIsSyncing] = useState(false);
   const [runtimeSnapshot, setRuntimeSnapshot] = useState<SyncRuntimeSnapshot | null>(null);
+  const isSyncing = runtimeSnapshot?.status === 'RUNNING';
   const [lastSyncResult, setLastSyncResult] = useState<SyncCompletedPayload | null>(null);
   const [lastSyncError, setLastSyncError] = useState<SyncFailedPayload | null>(null);
   const [notifications, setNotifications] = useState<SyncNotificationItem[]>([]);
@@ -191,7 +191,6 @@ export function SyncNotificationProvider({
     const offStatus = onSocketStatusChange(setSocketStatus);
 
     const handleStarted = (payload: SyncStartedPayload) => {
-      setIsSyncing(true);
       setLastSyncResult(null);
       setLastSyncError(null);
       const now = new Date().toISOString();
@@ -215,8 +214,9 @@ export function SyncNotificationProvider({
     };
 
     const handleCompleted = (payload: SyncCompletedPayload) => {
-      setIsSyncing(false);
-      setRuntimeSnapshot(null);
+      setRuntimeSnapshot((current) =>
+        payload.runId && current?.runId && payload.runId !== current.runId ? current : null
+      );
       setLastSyncResult(payload);
 
       const hasFailed = payload.failedTasks.length > 0;
@@ -242,8 +242,10 @@ export function SyncNotificationProvider({
     };
 
     const handleFailed = (payload: SyncFailedPayload) => {
-      setIsSyncing(false);
-      setRuntimeSnapshot(null);
+      // 被拒绝的手动任务仍需提示，但不能清空另一轮自动同步的运行态。
+      setRuntimeSnapshot((current) =>
+        payload.runId && current?.runId && payload.runId !== current.runId ? current : null
+      );
       setLastSyncError(payload);
 
       const item: SyncNotificationItem = {

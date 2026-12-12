@@ -76,10 +76,13 @@ export function getUserTags() {
 }
 
 /** BE returns { notes, total }; adapter unwraps to flat array */
-export async function getStockNotes(tsCode: string): Promise<ResearchNote[]> {
+export async function getStockNotes(
+  tsCode: string,
+  pagination?: Pick<ResearchNoteQuery, 'page' | 'pageSize'>
+): Promise<ResearchNote[]> {
   const res = await apiClient.post<{ notes: ResearchNote[]; total: number }>(
     '/api/research-note/stock',
-    { tsCode }
+    { ...pagination, tsCode }
   );
   return res?.notes ?? [];
 }

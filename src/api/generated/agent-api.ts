@@ -1102,8 +1102,11 @@ export interface components {
       createdAt: string;
     };
     ResponseModel: {
-      /** @default 0 */
-      code: number;
+      /**
+       * @description 成功为 0；失败为数字业务码或领域异常声明的字符串码
+       * @default 0
+       */
+      code: number | string;
       /** @default  */
       message: string;
     };
@@ -1270,7 +1273,7 @@ export interface components {
       requiredWatermarks: components["schemas"]["RequiredWatermarkDto"][];
       /** @default stock_research */
       workflowKey: string;
-      /** @default 18 */
+      /** @default 19 */
       workflowVersion: number;
       /**
        * @default MANUAL
@@ -2368,6 +2371,8 @@ export interface components {
       selectedVersion: number;
       activeMessageId?: string | null;
       totalVersions: number;
+      /** @description 版本总数是否超过本响应的有界版本窗口 */
+      versionsTruncated: boolean;
       versions: components["schemas"]["AgentMessageSiblingVersionDto"][];
     };
     AgentMessageSiblingVersionDto: {

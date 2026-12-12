@@ -412,7 +412,8 @@ export type StrategyTypeValue =
   | 'MA_CROSS_SINGLE'
   | 'SCREENING_ROTATION'
   | 'FACTOR_RANKING'
-  | 'CUSTOM_POOL_REBALANCE';
+  | 'CUSTOM_POOL_REBALANCE'
+  | 'FACTOR_SCREENING_ROTATION';
 
 export type ParamSearchSpaceItem = {
   type: 'range' | 'enum';
@@ -437,6 +438,7 @@ export type CreateWalkForwardRunQuery = {
   optimizeMetric?: string; // 默认 'sharpeRatio'
   benchmarkTsCode?: string; // 默认 '000300.SH'
   universe?: string; // 默认 'ALL_A'
+  customUniverseTsCodes?: string[];
   initialCapital: number; // 最小 1000
   rebalanceFrequency?: string; // 默认 'MONTHLY'
   purgeDays?: number;
@@ -661,6 +663,7 @@ export type CreateComparisonQuery = {
   endDate: string;
   benchmarkTsCode?: string;
   universe?: string;
+  customUniverseTsCodes?: string[];
   initialCapital: number;
   priceMode?: string;
   commissionRate?: number;
@@ -888,6 +891,7 @@ export type CreateRollingBacktestQuery = {
   optimizeMetric?: string;
   benchmarkTsCode?: string;
   universe?: string;
+  customUniverseTsCodes?: string[];
   initialCapital: number;
   rebalanceFrequency?: string;
 };

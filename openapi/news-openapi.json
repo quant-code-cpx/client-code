@@ -496,8 +496,16 @@
         "type": "object",
         "properties": {
           "code": {
-            "type": "number",
-            "default": 0
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": 0,
+            "description": "成功为 0；失败为数字业务码或领域异常声明的字符串码"
           },
           "message": {
             "type": "string",

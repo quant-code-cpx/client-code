@@ -186,6 +186,7 @@ export const agentHandlers = [
           selectedVersion: 1,
           activeMessageId: 'msg_assistant_mock_1',
           totalVersions: 1,
+          versionsTruncated: false,
           versions: [
             {
               messageId: 'msg_assistant_mock_1',

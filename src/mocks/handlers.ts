@@ -494,7 +494,7 @@ const routeMap: Record<string, unknown> = {
   '/api/tushare/admin/quality/gaps': r(tushareSyncData, 'dataGaps'),
   '/api/tushare/admin/validation-logs': r(tushareSyncData, 'validationLogs'),
   '/api/tushare/admin/quality/repair-status': r(tushareSyncData, 'repairQueueStatus'),
-  '/api/tushare/admin/sync': ok({ success: true }),
+  '/api/tushare/admin/sync': ok({ runId: 'demo-manual-sync', status: 'QUEUED' }),
   '/api/tushare/admin/quality/check': ok({ success: true }),
   '/api/tushare/admin/quality/cross-check': ok(null),
   '/api/tushare/admin/quality/repair': ok({ success: true }),

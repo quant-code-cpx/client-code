@@ -93,6 +93,7 @@ function versionGroup(selectedMessageId: string, activeMessageId: string) {
     selectedVersion: selectedMessageId === 'answer-1' ? 1 : 2,
     activeMessageId,
     totalVersions: 2,
+    versionsTruncated: false,
     versions: [
       {
         messageId: 'answer-1',
@@ -187,6 +188,7 @@ function stoppedHistoricalProjection(): AgentMessageListSnapshot {
         selectedVersion: 1,
         activeMessageId: 'answer-2',
         totalVersions: 2,
+        versionsTruncated: false,
         versions: [
           {
             messageId: stoppedAnswer.messageId,

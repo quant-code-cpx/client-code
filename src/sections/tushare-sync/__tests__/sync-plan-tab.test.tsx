@@ -6,9 +6,11 @@ import { renderWithProviders } from 'src/test/test-utils';
 
 import { SyncPlanTab } from '../sync-plan-tab';
 
+const syncState = vi.hoisted(() => ({ isSyncing: false }));
+
 vi.mock('src/contexts/sync-notification-context', () => ({
   useSyncNotification: () => ({
-    isSyncing: false,
+    isSyncing: syncState.isSyncing,
     lastSyncError: null,
     lastSyncResult: null,
     clearLastResult: vi.fn(),
@@ -41,6 +43,7 @@ const mockManualSync = vi.mocked(tushareSyncApi.manualSync);
 describe('SyncPlanTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    syncState.isSyncing = false;
     mockGetPlans.mockResolvedValue([
       {
         task: 'STOCK_BASIC',
@@ -265,8 +268,17 @@ describe('SyncPlanTab', () => {
     await user.click(confirm);
 
     expect(mockManualSync).toHaveBeenLastCalledWith('full', ['STOCK_BASIC', 'TRADE_CAL']);
-    expect(await screen.findByText(/任务仅完成提交，最终结果以 WebSocket 通知或同步日志为准/)).toBeInTheDocument();
+    expect(await screen.findByText('同步任务已提交')).toBeInTheDocument();
     expect(screen.queryByText(/同步完成/)).not.toBeInTheDocument();
+  });
+
+  it('已有同步运行时，仍可将选中的任务加入队列', async () => {
+    syncState.isSyncing = true;
+    const { user } = renderWithProviders(<SyncPlanTab />);
+    await screen.findByText('股票列表');
+    await user.click(screen.getByRole('button', { name: '加入同步队列' }));
+    expect(mockManualSync).toHaveBeenCalledWith('incremental', ['STOCK_BASIC', 'TRADE_CAL']);
+    expect(await screen.findByText('同步任务已提交')).toBeInTheDocument();
   });
 
   it('本地请求进行中锁住所有同步入口，避免普通同步重复提交', async () => {

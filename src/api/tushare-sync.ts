@@ -51,9 +51,9 @@ export type TushareSyncPlan = {
  * 实际同步结果通过 WebSocket 事件 tushare_sync_completed / tushare_sync_failed 返回
  */
 export type ManualSyncAccepted = {
-  message: string;
+  message?: string;
   runId: string;
-  status: 'QUEUED' | 'RUNNING';
+  status: 'QUEUED';
 };
 
 export type SyncRuntimeTask = {

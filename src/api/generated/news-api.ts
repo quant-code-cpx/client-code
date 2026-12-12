@@ -188,8 +188,11 @@ export interface components {
       publicReason?: string | null;
     };
     ResponseModel: {
-      /** @default 0 */
-      code: number;
+      /**
+       * @description 成功为 0；失败为数字业务码或领域异常声明的字符串码
+       * @default 0
+       */
+      code: number | string;
       /** @default  */
       message: string;
     };

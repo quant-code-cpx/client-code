@@ -246,6 +246,7 @@ describe('MessageViewport', () => {
           selectedVersion: 1,
           activeMessageId: null,
           totalVersions: 1,
+          versionsTruncated: false,
           versions: [
             {
               messageId: assistantMessage.messageId,
@@ -494,6 +495,7 @@ describe('MessageViewport', () => {
           selectedVersion: 2,
           activeMessageId: 'answer-v1',
           totalVersions: 2,
+          versionsTruncated: false,
           versions: [
             {
               messageId: 'answer-v1',
@@ -591,6 +593,7 @@ describe('MessageViewport', () => {
           selectedVersion: 1,
           activeMessageId: 'answer-v2',
           totalVersions: 2,
+          versionsTruncated: false,
           versions: [
             {
               messageId: stopped.messageId,

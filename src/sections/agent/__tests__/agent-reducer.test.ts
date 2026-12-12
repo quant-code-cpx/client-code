@@ -764,6 +764,7 @@ describe('Agent reducer', () => {
             selectedVersion: 2,
             activeMessageId: 'answer-v2',
             totalVersions: 2,
+            versionsTruncated: false,
             versions: [
               {
                 messageId: 'answer-v1',
