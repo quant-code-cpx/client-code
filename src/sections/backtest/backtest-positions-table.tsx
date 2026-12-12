@@ -9,6 +9,7 @@ import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 
 import { fNumber, fRatioPercent } from 'src/utils/format-number';
+import { getAShareReturnTextColor } from 'src/utils/market-color';
 
 import { Scrollbar } from 'src/components/scrollbar';
 
@@ -40,7 +41,7 @@ export function BacktestPositionsTable({ items, loading }: BacktestPositionsTabl
 
           <TableBody>
             {items.map((item, idx) => {
-              const pnlColor = item.unrealizedPnl >= 0 ? 'error.main' : 'success.main';
+              const pnlColor = getAShareReturnTextColor(item.unrealizedPnl);
               return (
                 <TableRow key={idx} hover>
                   <TableCell>
@@ -60,7 +61,7 @@ export function BacktestPositionsTable({ items, loading }: BacktestPositionsTabl
                   </TableCell>
                   <TableCell align="right">
                     <Typography variant="caption">
-                      {fNumber(Math.round(item.marketValue))}
+                      {item.marketValue == null ? '—' : fNumber(Math.round(item.marketValue))}
                     </Typography>
                   </TableCell>
                   <TableCell align="right">
@@ -68,8 +69,8 @@ export function BacktestPositionsTable({ items, loading }: BacktestPositionsTabl
                   </TableCell>
                   <TableCell align="right">
                     <Typography variant="caption" sx={{ color: pnlColor }}>
-                      {item.unrealizedPnl >= 0 ? '+' : ''}
-                      {fNumber(Math.round(item.unrealizedPnl))}
+                      {item.unrealizedPnl != null && item.unrealizedPnl > 0 ? '+' : ''}
+                      {item.unrealizedPnl == null ? '—' : fNumber(Math.round(item.unrealizedPnl))}
                     </Typography>
                   </TableCell>
                   <TableCell align="right">

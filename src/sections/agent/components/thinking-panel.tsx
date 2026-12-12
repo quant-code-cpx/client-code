@@ -14,10 +14,8 @@ import {
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
-import Button from '@mui/material/Button';
 import Accordion from '@mui/material/Accordion';
 import Typography from '@mui/material/Typography';
-import LinearProgress from '@mui/material/LinearProgress';
 import CircularProgress from '@mui/material/CircularProgress';
 import AccordionSummary from '@mui/material/AccordionSummary';
 import AccordionDetails from '@mui/material/AccordionDetails';
@@ -25,11 +23,13 @@ import AccordionDetails from '@mui/material/AccordionDetails';
 import { Iconify } from 'src/components/iconify';
 
 import { ToolCallCard } from './tool-call-card';
+import { ModelCallDetails } from './model-call-details';
 import { toolDisplayLabel } from '../lib/evidence-display';
 import { useAgentRunEvents } from '../hooks/use-agent-run-events';
 import { useAgentToolCalls } from '../hooks/use-agent-tool-calls';
-import { isAgentThinkingEvent, isAgentReasoningDeltaEvent } from '../state/agent-state.types';
+import { useThinkingTimeline } from '../hooks/use-thinking-timeline';
 
+import type { TimelineEntry } from '../lib/thinking-timeline';
 import type {
   AgentRunEvent,
   AgentToolActivity,
@@ -40,40 +40,13 @@ import type {
 const TIMELINE_VIRTUALIZATION_THRESHOLD = 80;
 const TIMELINE_VIRTUALIZATION_CHARACTER_THRESHOLD = 128 * 1024;
 const TOOL_VIRTUALIZATION_THRESHOLD = 40;
-const MAX_REASONING_ROW_CHARACTERS = 32 * 1024;
 
 type ThinkingPanelProps = {
   runId: string;
   statusVersion: number | null | undefined;
   messageStatus: AgentMessageEntity['status'];
   run: AgentRunProjection | null;
-  onContinue: () => void;
 };
-
-type ReasoningBlock = {
-  key: string;
-  modelCallId: string;
-  attempt: number;
-  kind: 'FULL' | 'SUMMARY';
-  text: string;
-  firstSequence: number;
-  lastSequence: number;
-  occurredAt: string;
-  continuation: boolean;
-};
-
-type TimelineEntry =
-  | { type: 'REASONING'; key: string; sequence: number; block: ReasoningBlock }
-  | { type: 'EVENT'; key: string; sequence: number; event: AgentRunEvent };
-
-type ReasoningDraft = Omit<ReasoningBlock, 'text'> & {
-  parts: string[];
-  characterCount: number;
-};
-
-type TimelineDraftEntry =
-  | { type: 'REASONING'; key: string; sequence: number; block: ReasoningDraft }
-  | { type: 'EVENT'; key: string; sequence: number; event: AgentRunEvent };
 
 type ToolTraceEntry =
   | { type: 'LIVE'; key: string; activity: AgentToolActivity }
@@ -82,121 +55,6 @@ type ToolTraceEntry =
 type TimelineScrollerContext = {
   onManualScrollAway: () => void;
 };
-
-function codePointSafeSliceEnd(text: string, start: number, capacity: number) {
-  let end = Math.min(text.length, start + capacity);
-  if (end >= text.length || end <= start) return end;
-
-  const previousCodeUnit = text.charCodeAt(end - 1);
-  const nextCodeUnit = text.charCodeAt(end);
-  const splitsSurrogatePair =
-    previousCodeUnit >= 0xd800 &&
-    previousCodeUnit <= 0xdbff &&
-    nextCodeUnit >= 0xdc00 &&
-    nextCodeUnit <= 0xdfff;
-  if (splitsSurrogatePair) end -= 1;
-  return end;
-}
-
-function timelineEntries(events: AgentRunEvent[]): TimelineEntry[] {
-  const entries: TimelineDraftEntry[] = [];
-  const orderedEvents = events.some(
-    (event, index) => index > 0 && event.sequence < events[index - 1]!.sequence
-  )
-    ? [...events].sort((left, right) => left.sequence - right.sequence)
-    : events;
-
-  orderedEvents.forEach((event) => {
-    if (isAgentReasoningDeltaEvent(event)) {
-      const groupingKey = `${event.payload.modelCallId}:${event.payload.attempt}:${event.payload.kind}`;
-      let offset = 0;
-      while (offset < event.payload.delta.length) {
-        const previous = entries.at(-1);
-        const canAppend =
-          previous?.type === 'REASONING' &&
-          previous.block.key === groupingKey &&
-          previous.block.characterCount < MAX_REASONING_ROW_CHARACTERS;
-        let targetBlock = canAppend ? previous : null;
-        let remainingCapacity = canAppend
-          ? MAX_REASONING_ROW_CHARACTERS - previous.block.characterCount
-          : MAX_REASONING_ROW_CHARACTERS;
-        let end = codePointSafeSliceEnd(event.payload.delta, offset, remainingCapacity);
-
-        if (end === offset && targetBlock) {
-          targetBlock = null;
-          remainingCapacity = MAX_REASONING_ROW_CHARACTERS;
-          end = codePointSafeSliceEnd(event.payload.delta, offset, remainingCapacity);
-        }
-        const part = event.payload.delta.slice(offset, end);
-
-        if (targetBlock?.type === 'REASONING') {
-          targetBlock.block.parts.push(part);
-          targetBlock.block.characterCount += part.length;
-          targetBlock.block.lastSequence = event.sequence;
-        } else {
-          const continuation = previous?.type === 'REASONING' && previous.block.key === groupingKey;
-          entries.push({
-            type: 'REASONING',
-            key: `reasoning:${event.eventId}:${offset}`,
-            sequence: event.sequence,
-            block: {
-              key: groupingKey,
-              modelCallId: event.payload.modelCallId,
-              attempt: event.payload.attempt,
-              kind: event.payload.kind,
-              parts: [part],
-              characterCount: part.length,
-              firstSequence: event.sequence,
-              lastSequence: event.sequence,
-              occurredAt: event.occurredAt,
-              continuation,
-            },
-          });
-        }
-        offset += part.length;
-      }
-      return;
-    }
-    if (isAgentThinkingEvent(event)) {
-      entries.push({ type: 'EVENT', key: event.eventId, sequence: event.sequence, event });
-    }
-  });
-
-  return entries.map((entry) =>
-    entry.type === 'REASONING'
-      ? {
-          ...entry,
-          block: {
-            ...entry.block,
-            text: entry.block.parts.join(''),
-          },
-        }
-      : entry
-  );
-}
-
-function modelLabels(events: AgentRunEvent[]): Map<string, string> {
-  const labels = new Map<string, string>();
-  events.forEach((event) => {
-    if (event.type === 'model.started') {
-      labels.set(event.payload.modelCallId, `${event.payload.model} · ${event.payload.provider}`);
-    }
-  });
-  return labels;
-}
-
-function toolNames(events: AgentRunEvent[]): Map<string, string> {
-  const names = new Map<string, string>();
-  events.forEach((event) => {
-    if (event.type === 'tool.started') {
-      names.set(
-        event.payload.toolCallId,
-        toolDisplayLabel(event.payload.toolName, event.payload.toolDisplayName)
-      );
-    }
-  });
-  return names;
-}
 
 function TimelineEvent({
   event,
@@ -343,9 +201,7 @@ function TimelineEvent({
   if (event.type === 'tool.started') {
     return (
       <>
-        <b>
-          调用工具 · {toolDisplayLabel(event.payload.toolName, event.payload.toolDisplayName)}
-        </b>
+        <b>调用工具 · {toolDisplayLabel(event.payload.toolName, event.payload.toolDisplayName)}</b>
         <br />
         {event.payload.inputSummary}
       </>
@@ -544,13 +400,7 @@ function ToolTraceRow({
   );
 }
 
-export function ThinkingPanel({
-  runId,
-  statusVersion,
-  messageStatus,
-  run,
-  onContinue,
-}: ThinkingPanelProps) {
+export function ThinkingPanel({ runId, statusVersion, messageStatus, run }: ThinkingPanelProps) {
   const running = messageStatus === 'PENDING' || messageStatus === 'STREAMING';
   const [expanded, setExpanded] = useState(running);
   const [expandedToolIds, setExpandedToolIds] = useState<Set<string>>(() => new Set());
@@ -565,17 +415,22 @@ export function ThinkingPanel({
     }),
     []
   );
-  const eventHistory = useAgentRunEvents(runId, statusVersion, expanded, run?.thinkingEvents);
+  const eventHistory = useAgentRunEvents(runId, statusVersion, expanded);
   const toolCalls = useAgentToolCalls(runId, statusVersion, expanded);
-  const timeline = useMemo(() => timelineEntries(eventHistory.items), [eventHistory.items]);
-  const blocks = timeline.filter((entry) => entry.type === 'REASONING');
-  const reasoningBlockCount = blocks.filter((entry) => !entry.block.continuation).length;
-  const reasoningCharacterCount = blocks.reduce(
-    (total, entry) => total + entry.block.text.length,
-    0
-  );
-  const labels = useMemo(() => modelLabels(eventHistory.items), [eventHistory.items]);
-  const names = useMemo(() => toolNames(eventHistory.items), [eventHistory.items]);
+  const { timeline, reasoningBlockCount, reasoningCharacterCount, labels, names, diagnostics } =
+    useThinkingTimeline(eventHistory.items, run?.thinkingEvents, running);
+  const modelCalls = useMemo(() => {
+    const live = run?.modelDiagnostics;
+    if (!live?.length) return diagnostics;
+    if (!diagnostics.length) return live;
+    const calls = new Map(diagnostics.map((item) => [item.modelCallId, item]));
+    for (const item of live) {
+      const historic = calls.get(item.modelCallId);
+      if (historic && historic.status !== 'RUNNING' && item.status === 'RUNNING') continue;
+      calls.set(item.modelCallId, { ...historic, ...item });
+    }
+    return [...calls.values()];
+  }, [diagnostics, run?.modelDiagnostics]);
   const liveToolById = useMemo(
     () =>
       new Map(
@@ -646,11 +501,6 @@ export function ThinkingPanel({
     timeline.length > TIMELINE_VIRTUALIZATION_THRESHOLD ||
     reasoningCharacterCount > TIMELINE_VIRTUALIZATION_CHARACTER_THRESHOLD;
   const virtualizeTools = toolEntries.length > TOOL_VIRTUALIZATION_THRESHOLD;
-  const progressValue =
-    run?.progress?.total && run.progress.total > 0
-      ? Math.min(100, (run.progress.completed / run.progress.total) * 100)
-      : null;
-
   useEffect(() => {
     if (running) setExpanded(true);
   }, [running]);
@@ -706,12 +556,7 @@ export function ThinkingPanel({
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
             {running ? '正在思考' : '思考过程'}
           </Typography>
-          {running && run?.stageLabel ? (
-            <Typography variant="caption" noWrap sx={{ minWidth: 0, color: 'text.secondary' }}>
-              {run.stageLabel}
-            </Typography>
-          ) : null}
-          {(blocks.length > 0 || toolCalls.items.length > 0 || liveTools.length > 0) && (
+          {(reasoningBlockCount > 0 || toolCalls.items.length > 0 || liveTools.length > 0) && (
             <Typography variant="caption" sx={{ ml: 'auto !important', color: 'text.disabled' }}>
               {reasoningBlockCount} 段推理 · {toolCalls.items.length + liveTools.length} 个工具
             </Typography>
@@ -720,15 +565,7 @@ export function ThinkingPanel({
       </AccordionSummary>
 
       <AccordionDetails id={`thinking-${runId}-content`} sx={{ pt: 0, px: 1.5, pb: 1.5 }}>
-        {progressValue !== null ? (
-          <LinearProgress
-            variant="determinate"
-            value={progressValue}
-            aria-label={run?.progress?.label ?? 'Agent 执行进度'}
-            sx={{ mb: 1.25, height: 3, borderRadius: 2 }}
-          />
-        ) : null}
-
+        <ModelCallDetails diagnostics={modelCalls} />
         {eventHistory.loading ? (
           <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 1 }}>
             <CircularProgress size={16} />
@@ -811,7 +648,7 @@ export function ThinkingPanel({
             {running ? '等待模型返回思考正文…' : '本次运行未保存思考正文，字符计数无法还原为内容。'}
           </Typography>
         ) : null}
-        {timeline.length > 0 && blocks.length === 0 && !eventHistory.loading ? (
+        {timeline.length > 0 && reasoningBlockCount === 0 && !eventHistory.loading ? (
           <Typography variant="caption" sx={{ display: 'block', mt: 0.75, color: 'text.disabled' }}>
             {running ? '等待模型返回思考正文…' : '本次运行未保存思考正文，字符计数无法还原为内容。'}
           </Typography>
@@ -897,12 +734,6 @@ export function ThinkingPanel({
             </Typography>
           ) : null}
         </Box>
-
-        {run?.connectionState === 'PAUSED' ? (
-          <Button size="small" onClick={onContinue} sx={{ mt: 1 }}>
-            继续接收
-          </Button>
-        ) : null}
       </AccordionDetails>
     </Accordion>
   );

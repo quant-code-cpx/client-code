@@ -1,5 +1,5 @@
 import type { StockChartItem } from 'src/api/stock';
-import type { TodayTimelineResponse } from 'stock-sdk';
+import type { TodayTimelineResponse } from 'src/api/stock-realtime';
 
 import {
   mergeMarketBars,
@@ -55,6 +55,20 @@ describe('market-kline-data', () => {
     });
   });
 
+  it('同一 UTC 午夜与八位日期合并，非法日期不滚动到下月', () => {
+    const result = normalizeStockChartItems(
+      ['20260717', '2026-07-17T00:00:00.000Z', '20260230'].map((tradeDate) => ({
+        ...validItem,
+        tradeDate,
+      }))
+    );
+    expect(result).toMatchObject({
+      duplicateCount: 1,
+      rejectedCount: 1,
+      bars: [{ tradeDate: '2026-07-17', timestamp: Date.UTC(2026, 6, 16, 16) }],
+    });
+  });
+
   it('同时间戳以后到数据覆盖，并保持升序', () => {
     const first = normalizeStockChartItems([validItem]).bars[0];
     const later = normalizeStockChartItems([
@@ -107,6 +121,64 @@ describe('market-kline-data', () => {
     expect(result.bars[1]).toMatchObject({ volume: 600, volumeHands: 6, turnover: 6120 });
   });
 
+  it.each([
+    ['09:30', '09:31', 1600],
+    ['11:30', '13:00', 1700],
+  ] as const)('乱序分时先去重再计算 %s 至 %s 的增量', (first, second, initial) => {
+    const point = (time: string, volume: number) => ({
+      time,
+      timestamp: Date.parse('2026-07-17T' + time + ':00+08:00'),
+      tz: 'Asia/Shanghai' as const,
+      price: 10,
+      avgPrice: 10,
+      volume,
+      amount: volume * 10,
+    });
+    const result = normalizeTodayTimeline({
+      code: 'sh600519',
+      date: '20260717',
+      timestamp: Date.UTC(2026, 6, 16, 16),
+      tz: 'Asia/Shanghai',
+      preClose: 10,
+      data: [point(second, initial), point(first, 1000), point(second, 1700)],
+    });
+    expect(result.duplicateCount).toBe(1);
+    expect(result.bars).toMatchObject([
+      { time: first, volume: 0, turnover: 0 },
+      { time: second, volume: 700, turnover: 7000, volumeHands: 7, amountThousands: 7 },
+    ]);
+  });
+
+  it('同一分钟的无效更正不覆盖有效累计值，缺少比较基准的量额不补零', () => {
+    const point = (time: string, volume: number, amount: number) => ({
+      time,
+      timestamp: Date.parse('2026-07-17T' + time + ':00+08:00'),
+      tz: 'Asia/Shanghai' as const,
+      price: 10,
+      avgPrice: 10,
+      volume,
+      amount,
+    });
+    const { bars, duplicateCount } = normalizeTodayTimeline({
+      code: 'sh600519',
+      date: '20260717',
+      timestamp: Date.UTC(2026, 6, 16, 16),
+      tz: 'Asia/Shanghai',
+      data: [
+        point('09:30', 1000, 10_000),
+        point('09:31', 1700, 16_000),
+        point('09:31', NaN, 17_000),
+        point('09:32', NaN, 18_000),
+        point('09:33', 1900, 19_000),
+      ],
+    });
+    expect(duplicateCount).toBe(1);
+    expect(bars[1]).toMatchObject({ volumeHands: 7, amountThousands: 7 });
+    expect(bars[2].volume).toBeUndefined();
+    expect(bars[3].volume).toBeUndefined();
+    expect(bars[3].amountThousands).toBe(1);
+  });
+
   it('分时保留 09:30–11:30 和 13:00–15:30，覆盖盘后定价交易', () => {
     const point = (time: string, index: number) => ({
       time,
@@ -156,6 +228,7 @@ describe('market-kline-data', () => {
   });
 
   it('盘后定价交易期间持续刷新到 15:30，15:31 停止', () => {
+    expect(isAShareTradingSession(new Date('2026-10-05T02:00:00.000Z'))).toBe(false);
     expect(isAShareTradingSession(new Date('2026-07-17T07:30:00.000Z'))).toBe(true);
     expect(isAShareTradingSession(new Date('2026-07-17T07:31:00.000Z'))).toBe(false);
   });

@@ -8,13 +8,12 @@ const permission = vi.hoisted(() => ({ isAdmin: true, isSuperAdmin: false }));
 
 vi.mock('src/permission', () => ({
   usePermission: () => ({
-    hasMinRole: (role: string) =>
-      role === 'ADMIN' ? permission.isAdmin : permission.isSuperAdmin,
+    hasMinRole: (role: string) => (role === 'ADMIN' ? permission.isAdmin : permission.isSuperAdmin),
   }),
 }));
 
 vi.mock('src/contexts/sync-notification-context', () => ({
-  useSyncNotification: () => ({ socketStatus: 'connected', reconnect: vi.fn() }),
+  useSyncConnection: () => ({ socketStatus: 'connected', reconnect: vi.fn() }),
 }));
 
 vi.mock('../sync-status-overview', () => ({
@@ -94,10 +93,7 @@ describe('TushareSyncView feature gate', () => {
       '数据质量',
       '运维工具',
     ]);
-    expect(screen.getByRole('tab', { name: '运行概览' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
+    expect(screen.getByRole('tab', { name: '运行概览' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('状态总览内容')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: '任务调度' }));

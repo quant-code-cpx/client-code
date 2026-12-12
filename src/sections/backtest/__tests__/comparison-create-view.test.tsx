@@ -30,8 +30,16 @@ vi.mock('src/layouts/dashboard', () => ({
 }));
 vi.mock('src/components/iconify', () => ({ Iconify: () => null }));
 vi.mock('src/components/date-picker', () => ({
-  DatePicker: ({ label, value }: { label: string; value: { format: (fmt: string) => string } | null }) => (
-    <span>{label}：{value?.format('YYYY-MM-DD') ?? '-'}</span>
+  DatePicker: ({
+    label,
+    value,
+  }: {
+    label: string;
+    value: { format: (fmt: string) => string } | null;
+  }) => (
+    <span>
+      {label}：{value?.format('YYYY-MM-DD') ?? '-'}
+    </span>
   ),
 }));
 vi.mock('../comparison-strategy-card', () => ({
@@ -44,7 +52,7 @@ vi.mock('../comparison-strategy-card', () => ({
   }: {
     index: number;
     item: ComparisonStrategyFormItem;
-    onChange: (patch: Partial<ComparisonStrategyFormItem>) => void;
+    onChange: (next: ComparisonStrategyFormItem) => void;
     onRemove: () => void;
     canRemove: boolean;
   }) => (
@@ -57,7 +65,12 @@ vi.mock('../comparison-strategy-card', () => ({
           onChange({
             label: '增强策略',
             strategyType: 'MA_CROSS_SINGLE',
-            strategyConfig: { tsCode: '000001.SZ', shortWindow: 5, longWindow: 20 },
+            strategyConfig: {
+              tsCode: '000001.SZ',
+              shortWindow: 5,
+              longWindow: 20,
+              allowFlat: false,
+            },
             rebalanceFrequency: 'WEEKLY',
           })
         }
@@ -91,7 +104,7 @@ const comparisonConfig: ComparisonConfigResponse = {
     {
       label: '价值策略',
       strategyType: 'FACTOR_RANKING',
-      strategyConfig: { topN: 20 },
+      strategyConfig: { factorName: 'pb', topN: 20 },
       rebalanceFrequency: 'MONTHLY',
     },
   ],
@@ -139,7 +152,12 @@ describe('ComparisonCreateView', () => {
             {
               label: '增强策略',
               strategyType: 'MA_CROSS_SINGLE',
-              strategyConfig: { tsCode: '000001.SZ', shortWindow: 5, longWindow: 20 },
+              strategyConfig: {
+                tsCode: '000001.SZ',
+                shortWindow: 5,
+                longWindow: 20,
+                allowFlat: false,
+              },
               rebalanceFrequency: 'WEEKLY',
             },
           ]),
@@ -153,8 +171,9 @@ describe('ComparisonCreateView', () => {
   });
 
   it('复制配置兼容新旧字段与紧凑日期，提交仍保持后端日期契约', async () => {
-    window.history.replaceState({ usr: { comparisonConfig } }, '');
-    const { user } = renderWithProviders(<ComparisonCreateView />);
+    const { user } = renderWithProviders(<ComparisonCreateView />, {
+      initialEntries: [{ pathname: '/backtest/comparison/create', state: { comparisonConfig } }],
+    });
 
     expect(screen.getByRole('textbox', { name: '对比名称（可选）' })).toHaveValue('旧对比（复制）');
     expect(screen.getByText('开始日期：2026-01-02')).toBeInTheDocument();
@@ -176,13 +195,18 @@ describe('ComparisonCreateView', () => {
           {
             label: '策略1',
             strategyType: 'MA_CROSS_SINGLE',
-            strategyConfig: { tsCode: '600519.SH' },
+            strategyConfig: {
+              tsCode: '600519.SH',
+              shortWindow: 5,
+              longWindow: 20,
+              allowFlat: false,
+            },
             rebalanceFrequency: 'WEEKLY',
           },
           {
             label: '价值策略',
             strategyType: 'FACTOR_RANKING',
-            strategyConfig: { topN: 20 },
+            strategyConfig: { factorName: 'pb', rankOrder: 'desc', topN: 20 },
             rebalanceFrequency: 'MONTHLY',
           },
         ],
@@ -190,9 +214,8 @@ describe('ComparisonCreateView', () => {
     );
   });
 
-  it('历史 run 预填覆盖 loading/成功与错误，并限制最多读取 10 条', async () => {
-    const sourceRunIds = Array.from({ length: 12 }, (_, index) => `run-${index + 1}`);
-    window.history.replaceState({ usr: { sourceRunIds } }, '');
+  it.each([2, 10])('按来源顺序完整预填 %i 条历史回测', async (length) => {
+    const sourceRunIds = Array.from({ length }, (_, index) => `run-${index + 1}`);
     const details = sourceRunIds.map((runId, index) => ({
       runId,
       name: `历史任务${index + 1}`,
@@ -209,19 +232,50 @@ describe('ComparisonCreateView', () => {
       const detail = details.find((item) => item.runId === runId);
       return detail as unknown as Awaited<ReturnType<typeof getRunDetail>>;
     });
-    const first = renderWithProviders(<ComparisonCreateView />);
+    renderWithProviders(<ComparisonCreateView />, {
+      initialEntries: [{ pathname: '/backtest/comparison/create', state: { sourceRunIds } }],
+    });
 
     expect(screen.getByRole('button', { name: '正在预填…' })).toBeDisabled();
-    expect(await screen.findByDisplayValue('历史任务对比（10 条）')).toBeInTheDocument();
-    expect(getRunDetail).toHaveBeenCalledTimes(10);
-    expect(screen.getAllByRole('region', { name: /策略卡/ })).toHaveLength(10);
-    first.unmount();
+    expect(await screen.findByDisplayValue(`历史任务对比（${length} 条）`)).toBeInTheDocument();
+    expect(vi.mocked(getRunDetail).mock.calls.map(([runId]) => runId)).toEqual(sourceRunIds);
+    expect(screen.getAllByRole('region', { name: /策略卡/ })).toHaveLength(length);
+  });
 
-    window.history.replaceState({ usr: { sourceRunIds: ['bad-1', 'bad-2'] } }, '');
-    vi.mocked(getRunDetail).mockRejectedValueOnce(new Error('历史任务已清理'));
-    const second = renderWithProviders(<ComparisonCreateView />);
+  it.each([
+    { sourceRunIds: [] },
+    { sourceRunIds: ['single'] },
+    { sourceRunIds: Array.from({ length: 11 }, (_, index) => `run-${index}`) },
+    { sourceRunIds: ['same', 'same'] },
+    { sourceRunIds: ['valid', ''] },
+  ])('非法历史选择 $sourceRunIds 不得截断或回落到默认策略', ({ sourceRunIds }) => {
+    window.sessionStorage.setItem('compare:create-prefill:v1', JSON.stringify(comparisonConfig));
+    renderWithProviders(<ComparisonCreateView />, {
+      initialEntries: [{ pathname: '/backtest/comparison/create', state: { sourceRunIds } }],
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('请选择 2 至 10 条回测任务');
+    expect(screen.getByRole('link', { name: '返回回测历史' })).toHaveAttribute(
+      'href',
+      '/backtest/runs'
+    );
+    expect(screen.queryByRole('region', { name: /策略卡/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: '提交对比任务' })).toBeNull();
+    expect(getRunDetail).not.toHaveBeenCalled();
+  });
+
+  it('历史任务加载错误可重试，错误和不匹配的回执均不能提交默认策略', async () => {
+    const sourceRunIds = ['bad-1', 'bad-2'];
+    vi.mocked(getRunDetail)
+      .mockRejectedValueOnce(new Error('历史任务已清理'))
+      .mockResolvedValue(null as never);
+    const { user } = renderWithProviders(<ComparisonCreateView />, {
+      initialEntries: [{ pathname: '/backtest/comparison/create', state: { sourceRunIds } }],
+    });
     expect(await screen.findByText('历史任务已清理')).toBeInTheDocument();
-    second.unmount();
+    expect(screen.queryByRole('button', { name: '提交对比任务' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('部分回测任务不可用，请返回回测历史重新选择')).toBeVisible();
+    expect(getRunDetail).toHaveBeenCalledTimes(4);
   });
 
   it('创建失败保留可关闭错误，不写入 job 导航状态', async () => {

@@ -1,6 +1,10 @@
-import type { ParamSensitivityResult, ParamSensitivityCreateResponse } from 'src/api/backtest';
+import type {
+  SweepMetric,
+  ParamSensitivityResult,
+  ParamSensitivityCreateResponse,
+} from 'src/api/backtest';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -28,7 +32,7 @@ import { createParamSensitivity, getParamSensitivityResult } from 'src/api/backt
 
 import { Chart, useChart } from 'src/components/chart';
 
-import { STRATEGY_TYPE_OPTIONS, OPTIMIZE_METRIC_OPTIONS } from './constants';
+import { sweepRows, buildSweep } from './param-sweep';
 import { WalkForwardParamSpaceEditor } from './walk-forward-param-space-editor';
 
 import type { ParamSearchSpaceItemLocal } from './types';
@@ -37,22 +41,21 @@ import type { ParamDefinition } from './walk-forward-param-space-editor';
 // ----------------------------------------------------------------------
 
 // Default param definitions for common strategy types
-const STRATEGY_PARAMS: Record<string, ParamDefinition[]> = {
-  MA_CROSS_SINGLE: [
-    { key: 'shortWindow', label: '短期均线周期', defaultMin: 3, defaultMax: 20, defaultStep: 1 },
-    { key: 'longWindow', label: '长期均线周期', defaultMin: 10, defaultMax: 60, defaultStep: 5 },
-  ],
-  SCREENING_ROTATION: [
-    { key: 'topN', label: '持仓数量 (topN)', defaultMin: 5, defaultMax: 50, defaultStep: 5 },
-  ],
-  FACTOR_RANKING: [
-    { key: 'topN', label: '持仓数量 (topN)', defaultMin: 5, defaultMax: 50, defaultStep: 5 },
-  ],
-  CUSTOM_POOL_REBALANCE: [],
+const MA_PARAMS: ParamDefinition[] = [
+  { key: 'shortWindow', label: '短期均线周期', defaultMin: 3, defaultMax: 9, defaultStep: 1 },
+  { key: 'longWindow', label: '长期均线周期', defaultMin: 10, defaultMax: 60, defaultStep: 5 },
+];
+const METRICS: Record<SweepMetric, string> = {
+  sharpeRatio: '夏普比率',
+  annualizedReturn: '年化收益',
+  totalReturn: '总收益',
+  maxDrawdown: '最大回撤（最小化）',
+  sortinoRatio: '索提诺比率',
 };
 
 interface BacktestParamSensitivityPanelProps {
   runId: string;
+  strategyType?: string;
 }
 
 function fNum(v: number | null, d = 2) {
@@ -61,32 +64,24 @@ function fNum(v: number | null, d = 2) {
 }
 
 export function getParamSensitivityValueColor(metric: string, value: number | null) {
-  if (metric === 'annualizedReturn') return getAShareReturnTextColor(value);
+  if (metric === 'annualizedReturn' || metric === 'totalReturn')
+    return getAShareReturnTextColor(value);
   if (value == null || !Number.isFinite(value) || value === 0) return 'text.secondary';
   return value > 0 ? 'success.main' : 'error.main';
 }
 
-// Build heatmap series from 2D heatmap array
-function buildHeatmapFromMatrix(
-  heatmap: number[][],
-  paramXValues: (string | number | boolean)[],
-  paramYValues: (string | number | boolean)[],
-  paramYKey: string
-) {
-  return paramYValues.map((yVal, yIdx) => ({
-    name: `${paramYKey}=${yVal}`,
-    data: paramXValues.map((xVal, xIdx) => ({
-      x: String(xVal),
-      y: heatmap[yIdx]?.[xIdx] != null ? Number(heatmap[yIdx][xIdx].toFixed(4)) : null,
-    })),
-  }));
+export function BacktestParamSensitivityPanel({
+  runId,
+  strategyType = 'MA_CROSS_SINGLE',
+}: BacktestParamSensitivityPanelProps) {
+  if (strategyType !== 'MA_CROSS_SINGLE')
+    return <Alert severity="info">当前策略没有两个可用于扫描的数值参数，暂不支持二维扫描。</Alert>;
+  return <SweepPanel key={runId} runId={runId} />;
 }
-
-export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivityPanelProps) {
+function SweepPanel({ runId }: { runId: string }) {
   const theme = useTheme();
-  const [strategyType, setStrategyType] = useState('MA_CROSS_SINGLE');
   const [paramSpace, setParamSpace] = useState<Record<string, ParamSearchSpaceItemLocal>>({});
-  const [metric, setMetric] = useState('sharpeRatio');
+  const [metric, setMetric] = useState<SweepMetric>('sharpeRatio');
 
   const [submitRes, setSubmitRes] = useState<ParamSensitivityCreateResponse | null>(null);
   const [result, setResult] = useState<ParamSensitivityResult | null>(null);
@@ -94,68 +89,32 @@ export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivit
   const [polling, setPolling] = useState(false);
   const [error, setError] = useState('');
 
-  const availableParams = STRATEGY_PARAMS[strategyType] ?? [];
-
-  // Convert local param space to API format
-  function buildApiParams() {
-    const keys = Object.keys(paramSpace);
-    if (keys.length === 0) return null;
-
-    const paramA = { key: keys[0], values: expandValues(paramSpace[keys[0]]) };
-    const paramB = keys[1]
-      ? { key: keys[1], values: expandValues(paramSpace[keys[1]]) }
-      : undefined;
-    return { paramA, paramB };
-  }
-
-  function expandValues(item: ParamSearchSpaceItemLocal): (string | number | boolean)[] {
-    if (item.type === 'enum') return item.values ?? [];
-    const { min = 0, max = 10, step = 1 } = item;
-    const vals: number[] = [];
-    for (let v = min; v <= max + 1e-9; v += step) vals.push(Number(v.toFixed(6)));
-    return vals;
-  }
-
+  const grid = buildSweep(paramSpace);
   const handleSubmit = async () => {
-    const params = buildApiParams();
-    if (!params) {
-      setError('请至少添加一个参数');
-      return;
-    }
+    if (!grid.axes || submitting || polling) return;
     setSubmitting(true);
     setError('');
     setResult(null);
     setSubmitRes(null);
     try {
-      const res = await createParamSensitivity({
-        runId,
-        paramX: { paramKey: params.paramA.key, values: params.paramA.values },
-        paramY: params.paramB
-          ? { paramKey: params.paramB.key, values: params.paramB.values }
-          : undefined,
-        metric,
-      });
+      const res = await createParamSensitivity({ runId, ...grid.axes, metric });
       setSubmitRes(res);
-      // Start polling for result
-      pollResult(res.sweepId);
+      setPolling(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : '提交参数扫描失败');
     } finally {
       setSubmitting(false);
     }
   };
-
-  const pollResult = async (sweepId: string) => {
-    setPolling(true);
+  useEffect(() => {
+    if (!submitRes || !polling) return undefined;
+    let active = true;
     let attempts = 0;
-    const maxAttempts = 60;
-    const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-    while (attempts < maxAttempts) {
-      await delay(3000);
-      attempts++;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll(sweepId: string) {
       try {
         const res = await getParamSensitivityResult(sweepId);
+        if (!active) return;
         if (res.status === 'COMPLETED') {
           setResult(res);
           setPolling(false);
@@ -164,82 +123,53 @@ export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivit
         if (res.status === 'FAILED') {
           setError('参数扫描任务失败');
           setPolling(false);
+          setSubmitRes(null);
           return;
         }
-      } catch {
-        // continue polling
+        if (res.status === 'PARTIAL') setResult(res);
+        if (++attempts >= 60) {
+          setError('扫描暂未全部完成，可稍后刷新结果');
+          setPolling(false);
+          return;
+        }
+        timer = setTimeout(() => poll(sweepId), 3000);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : '查询失败');
+          setPolling(false);
+        }
       }
     }
-    setError('查询超时，请稍后手动刷新');
-    setPolling(false);
-  };
-
-  // Extract result props
-  const paramXKey = result?.paramX?.paramKey ?? '';
-  const paramYKey = result?.paramY?.paramKey ?? '';
-  const paramXValues = useMemo(() => result?.paramX?.values ?? [], [result]);
-  const paramYValues = useMemo(() => result?.paramY?.values ?? [], [result]);
-  const heatmap = useMemo(() => result?.heatmap ?? [], [result]);
-  const isTwoParam = !!result?.paramY;
-
+    timer = setTimeout(() => poll(submitRes.sweepId), 3000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [submitRes, polling]);
+  const paramXKey = result?.paramX.key ?? '';
+  const paramYKey = result?.paramY.key ?? '';
   const heatmapSeries = useMemo(
     () =>
-      isTwoParam && heatmap.length > 0
-        ? buildHeatmapFromMatrix(heatmap, paramXValues, paramYValues, paramYKey)
-        : [],
-    [heatmap, paramXValues, paramYValues, paramYKey, isTwoParam]
+      result?.paramY.values.map((yVal, yi) => ({
+        name: `${result.paramY.key}=${yVal}`,
+        data: result.paramX.values.map((xVal, xi) => ({
+          x: String(xVal),
+          y: result.heatmap[xi]?.[yi] ?? null,
+        })),
+      })) ?? [],
+    [result]
   );
+  const flatRows = useMemo(() => (result ? sweepRows(result) : []), [result]);
+  const bestRow = flatRows.find((row) => row.isBest);
 
   const heatmapOptions = useChart({
     chart: { type: 'heatmap', toolbar: { show: false }, animations: { enabled: false } },
     dataLabels: { enabled: false },
-    colors: [theme.palette.success.main],
-    plotOptions: {
-      heatmap: {
-        colorScale: {
-          ranges: [
-            { from: -Infinity, to: 0, color: theme.palette.error.main, name: '差' },
-            { from: 0, to: 0.5, color: theme.palette.warning.main, name: '中' },
-            { from: 0.5, to: Infinity, color: theme.palette.success.main, name: '优' },
-          ],
-        },
-      },
-    },
+    colors: [theme.palette.primary.main],
     xaxis: { title: { text: paramXKey } },
     yaxis: { title: { text: paramYKey } },
-    tooltip: { y: { formatter: (v: number) => v.toFixed(4) } },
+    tooltip: { y: { formatter: (v: number | null) => fNum(v, 4) } },
   });
-
-  // Flatten heatmap to table rows
-  const flatRows = useMemo(() => {
-    const rows: Array<{
-      xVal: string | number | boolean;
-      yVal?: string | number | boolean;
-      value: number | null;
-    }> = [];
-    if (isTwoParam) {
-      paramYValues.forEach((yVal, yIdx) => {
-        paramXValues.forEach((xVal, xIdx) => {
-          rows.push({ xVal, yVal, value: heatmap[yIdx]?.[xIdx] ?? null });
-        });
-      });
-    } else {
-      paramXValues.forEach((xVal, xIdx) => {
-        rows.push({ xVal, value: heatmap[0]?.[xIdx] ?? null });
-      });
-    }
-    return rows;
-  }, [heatmap, paramXValues, paramYValues, isTwoParam]);
-
-  // Best row
-  const bestRow = useMemo(() => {
-    if (flatRows.length === 0) return null;
-    return flatRows.reduce((best, r) =>
-      (r.value ?? -Infinity) > (best.value ?? -Infinity) ? r : best
-    );
-  }, [flatRows]);
-
-  const allStrategyOptions = STRATEGY_TYPE_OPTIONS.filter((o) => o.value !== '');
 
   return (
     <Box sx={{ p: 3 }}>
@@ -250,43 +180,32 @@ export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivit
             步骤 1：配置参数扫描范围
           </Typography>
 
-          <FormControl size="small" sx={{ width: 200, mb: 2 }}>
-            <InputLabel>策略类型</InputLabel>
-            <Select
-              label="策略类型"
-              value={strategyType}
-              onChange={(e) => {
-                setStrategyType(e.target.value);
-                setParamSpace({});
-              }}
-              disabled={submitting || polling}
-            >
-              {allStrategyOptions.map((o) => (
-                <MenuItem key={o.value} value={o.value}>
-                  {o.label}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          <WalkForwardParamSpaceEditor
-            availableParams={availableParams}
-            value={paramSpace}
-            onChange={setParamSpace}
-          />
-
+          <Typography variant="body2" sx={{ mb: 2 }}>
+            均线择时 · 两个参数均需为正整数，最多扫描 100 组。
+          </Typography>
+          <Box component="fieldset" disabled={submitting || polling} sx={{ border: 0, m: 0, p: 0 }}>
+            <WalkForwardParamSpaceEditor
+              availableParams={MA_PARAMS}
+              value={paramSpace}
+              onChange={setParamSpace}
+            />
+          </Box>
+          {grid.error && Object.keys(paramSpace).length > 0 && (
+            <Alert severity="warning">{grid.error}</Alert>
+          )}
           <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
             <FormControl size="small" sx={{ width: 180 }}>
-              <InputLabel>优化指标</InputLabel>
+              <InputLabel id="sweep-metric">优化指标</InputLabel>
               <Select
+                labelId="sweep-metric"
                 label="优化指标"
                 value={metric}
-                onChange={(e) => setMetric(e.target.value)}
+                onChange={(e) => setMetric(e.target.value as SweepMetric)}
                 disabled={submitting || polling}
               >
-                {OPTIMIZE_METRIC_OPTIONS.map((o) => (
-                  <MenuItem key={o.value} value={o.value}>
-                    {o.label}
+                {Object.entries(METRICS).map(([value, label]) => (
+                  <MenuItem key={value} value={value}>
+                    {label}
                   </MenuItem>
                 ))}
               </Select>
@@ -296,7 +215,7 @@ export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivit
               variant="contained"
               onClick={handleSubmit}
               loading={submitting}
-              disabled={submitting || polling || Object.keys(paramSpace).length === 0}
+              disabled={submitting || polling || !grid.axes}
             >
               {submitting ? '提交中…' : '提交扫描'}
             </Button>
@@ -307,6 +226,16 @@ export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivit
       {error && (
         <Alert severity="error" sx={{ mb: 3 }}>
           {error}
+          {submitRes && (
+            <Button
+              onClick={() => {
+                setError('');
+                setPolling(true);
+              }}
+            >
+              刷新结果
+            </Button>
+          )}
         </Alert>
       )}
 
@@ -330,7 +259,7 @@ export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivit
           </Typography>
 
           {/* Heatmap (2 params only) */}
-          {isTwoParam && heatmapSeries.length > 0 && (
+          {heatmapSeries.length > 0 && (
             <Card sx={{ mb: 3 }}>
               <CardContent sx={{ p: 3 }}>
                 <Typography variant="subtitle2" sx={{ mb: 2, fontWeight: 600 }}>
@@ -351,7 +280,7 @@ export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivit
             <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
               <Box sx={{ px: 2, py: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                  全部结果（{flatRows.length} 组）
+                  {result.status === 'PARTIAL' ? '部分结果' : '全部结果'}（{flatRows.length} 组）
                 </Typography>
                 {bestRow && (
                   <Typography variant="caption" sx={{ color: 'text.secondary' }}>
@@ -367,7 +296,7 @@ export function BacktestParamSensitivityPanel({ runId }: BacktestParamSensitivit
                     <TableRow>
                       <TableCell>{paramXKey}</TableCell>
                       {paramYKey && <TableCell>{paramYKey}</TableCell>}
-                      <TableCell align="right">{result.metric}</TableCell>
+                      <TableCell align="right">{METRICS[result.metric]}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>

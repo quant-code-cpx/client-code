@@ -44,7 +44,7 @@ vi.mock('../hooks/use-conversation-list', () => ({
 vi.mock('../hooks/use-agent-run', () => ({ useAgentRun: mocks.useAgentRun }));
 vi.mock('../hooks/use-composer-draft', () => ({ useComposerDraft: mocks.useComposerDraft }));
 vi.mock('src/contexts/sync-notification-context', () => ({
-  useSyncNotification: () => ({ lastAgentRunUpdate: null }),
+  useLastAgentRunUpdate: () => null,
 }));
 
 function renderAgent(path: string) {
@@ -179,8 +179,40 @@ describe('AgentView', () => {
 
     renderAgent('/agent/cm_mock_1');
 
-    await waitFor(() => expect(screen.getByLabelText('研究问题')).toBeDisabled());
-    expect(screen.getByText(/模型供应商暂时不可用/)).toBeInTheDocument();
+    // 目录加载期间输入框同样禁用，先确认不可用原因已返回。
+    expect(await screen.findByText(/模型供应商暂时不可用/)).toBeInTheDocument();
+    expect(screen.getByLabelText('研究问题')).toBeDisabled();
+  });
+
+  it.each(['FAILED', 'COMPLETED'])('本轮 %s 无引用时证据面板不展示前一轮的来源', async (status) => {
+    const messages = [
+      ...agentMockMessages,
+      { ...agentMockMessages[0], messageId: 'msg_q2', contentText: '第二轮研究问题' },
+      {
+        ...agentMockMessages[1],
+        messageId: 'msg_a2',
+        version: 2,
+        status,
+        run: null,
+        contentText: '',
+        contentBlocks: [],
+        parentMessageId: 'msg_q2',
+        citations: [],
+      },
+    ].map((message) => ({ ...message, conversationId: 'cm_mock_1' }));
+    mocks.useConversation.mockReturnValue({
+      ...mocks.useConversation(),
+      conversation: { ...agentMockConversation, activeLeafMessageId: 'msg_a2' },
+      messages,
+      loadState: { detailStatus: 'ready', messagesStatus: 'ready', error: null },
+    });
+    const { user } = renderAgent('/agent/cm_mock_1');
+    await user.click(await screen.findByRole('button', { name: '查看证据面板' }));
+    const panel = await screen.findByLabelText('证据面板');
+    expect(panel).toHaveTextContent('本次回答暂无引用');
+    expect(panel).toHaveTextContent('第二轮研究问题');
+    expect(panel).toHaveTextContent('当前回答 · V2');
+    expect(panel).not.toHaveTextContent('个股行情快照');
   });
 
   it('历史版本查看态暴露分支动作，并锁定 Composer 防止发送到其他分支', async () => {
@@ -260,6 +292,10 @@ describe('AgentView', () => {
     expect(adoptDisplayedBranch).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: '回到最新' }));
     expect(returnToActiveBranch).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: '查看证据面板' }));
+    const panel = await screen.findByLabelText('证据面板');
+    expect(panel).toHaveTextContent('历史回答 · V1');
+    expect(panel).toHaveTextContent('个股行情快照');
   });
 
   it('全新会话流式 V1 不误判为历史版本，Composer 仍可编辑草稿', async () => {
@@ -469,6 +505,35 @@ describe('AgentView', () => {
     expect(screen.queryByText(/此历史版本/)).not.toBeInTheDocument();
   });
 
+  it.each(['detail', 'messages'])(
+    '%s 单独失败时展示对应错误并仅重试失败的请求',
+    async (resource) => {
+      const refreshDetail = vi.fn();
+      const refreshMessages = vi.fn();
+      const detail = resource === 'detail';
+      mocks.useConversation.mockReturnValue({
+        conversation: agentMockConversation,
+        messages: [],
+        loadState: {
+          detailStatus: detail ? 'error' : 'ready',
+          detailError: detail ? '详情失败' : null,
+          messagesStatus: detail ? 'ready' : 'error',
+          messagesError: detail ? null : '消息失败',
+        },
+        refreshDetail,
+        refreshMessages,
+        loadOlder: vi.fn(),
+        hasOlder: false,
+      });
+      const { user } = renderAgent('/agent/cm_mock_1');
+      expect(await screen.findByText(detail ? '详情失败' : '消息失败')).toBeVisible();
+      expect(screen.queryByText('开始一次量化研究')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /重新加载/ }));
+      expect(refreshDetail).toHaveBeenCalledTimes(detail ? 1 : 0);
+      expect(refreshMessages).toHaveBeenCalledTimes(detail ? 0 : 1);
+    }
+  );
+
   it('深链无权限或不存在时展示页面错误，不回退到其他会话', async () => {
     mocks.useConversation.mockReturnValue({
       conversation: null,
@@ -476,7 +541,7 @@ describe('AgentView', () => {
       loadState: {
         detailStatus: 'error',
         messagesStatus: 'error',
-        error: '会话不存在或无权访问',
+        detailError: '会话不存在或无权访问',
       },
       refresh: vi.fn(),
       loadOlder: vi.fn(),

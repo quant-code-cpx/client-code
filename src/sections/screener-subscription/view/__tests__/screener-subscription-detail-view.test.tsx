@@ -10,6 +10,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { ScreenerSubscriptionDetailView } from '../screener-subscription-detail-view';
+import { ScreenerSubscriptionBuilderView } from '../screener-subscription-builder-view';
 
 const routeState = vi.hoisted(() => ({ id: '7' }));
 const routerPush = vi.hoisted(() => vi.fn());
@@ -31,8 +32,8 @@ const hookState = vi.hoisted(() => ({
   refresh: null as (() => void) | null,
 }));
 
-vi.mock('react-router-dom', async () => {
-  const original = await vi.importActual<Record<string, unknown>>('react-router-dom');
+vi.mock('react-router', async () => {
+  const original = await vi.importActual<Record<string, unknown>>('react-router');
   return { ...original, useParams: () => ({ id: routeState.id }) };
 });
 vi.mock('src/routes/hooks', () => ({ useRouter: () => ({ push: routerPush }) }));
@@ -83,6 +84,7 @@ const activeSubscription: ScreenerSubscription = {
   status: 'ACTIVE',
   lastRunAt: '2026-01-01T10:00:00.000Z',
   lastRunResult: {
+    runKey: 'run-101',
     tradeDate: '20260812',
     matchCount: 2,
     newEntryCount: 1,
@@ -96,6 +98,8 @@ const activeSubscription: ScreenerSubscription = {
 
 const log: SubscriptionLog = {
   id: 101,
+  runKey: 'run-101',
+  status: 'SUCCESS',
   tradeDate: '20260812',
   matchCount: 2,
   newEntryCount: 1,
@@ -109,18 +113,31 @@ const log: SubscriptionLog = {
 };
 
 const hit: SubscriptionHit = {
-  id: 1001,
+  id: '1001',
+  logId: 101,
+  subscriptionId: 7,
+  eventKey: 'run-101-ENTER',
   kind: 'ENTER',
   tradeDate: '20260812',
   createdAt: '2026-08-12T10:30:00.000Z',
   tsCode: '600519.SH',
-  metricId: 'roe',
-  metricLabel: 'ROE',
-  operator: 'GTE',
-  previousValue: null,
-  currentValue: 18.5,
-  compareValue: [15, 30],
-  reason: 'ROE 达到阈值',
+  evidence: {
+    tsCode: '600519.SH',
+    kind: 'ENTER',
+    reason: 'ROE 达到阈值',
+    details: {
+      conditions: [
+        {
+          factorId: 'roe',
+          label: 'ROE',
+          operator: 'BETWEEN',
+          currentValue: 18.5,
+          compareValue: [15, 30],
+          percentile: null,
+        },
+      ],
+    },
+  },
 };
 
 describe('ScreenerSubscriptionDetailView', () => {
@@ -130,8 +147,18 @@ describe('ScreenerSubscriptionDetailView', () => {
     hookState.runStatus = null;
     hookState.refresh = null;
     apiMocks.getSubscriptionById.mockResolvedValue(activeSubscription);
-    apiMocks.getSubscriptionLogs.mockResolvedValue({ logs: [log], total: 45, page: 1, pageSize: 20 });
-    apiMocks.getSubscriptionHits.mockResolvedValue({ hits: [hit], total: 1, page: 1, pageSize: 20 });
+    apiMocks.getSubscriptionLogs.mockResolvedValue({
+      logs: [log],
+      total: 45,
+      page: 1,
+      pageSize: 20,
+    });
+    apiMocks.getSubscriptionHits.mockResolvedValue({
+      hits: [hit],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
     apiMocks.pauseSubscription.mockResolvedValue({ ...activeSubscription, status: 'PAUSED' });
     apiMocks.resumeSubscription.mockResolvedValue({ ...activeSubscription, status: 'ACTIVE' });
     apiMocks.runSubscription.mockResolvedValue({ message: '任务已提交', jobId: 'job-7' });
@@ -172,6 +199,66 @@ describe('ScreenerSubscriptionDetailView', () => {
     expect(screen.getByText('15 ~ 30')).toBeInTheDocument();
     expect(screen.getByText('18.5')).toBeInTheDocument();
     expect(screen.getByText('—')).toBeInTheDocument();
+  });
+
+  it('历史翻页不改变最近执行，证据独立分页，日志大小改变重置历史页码', async () => {
+    apiMocks.getSubscriptionLogs
+      .mockResolvedValueOnce({
+        logs: [
+          { ...log, id: 103, status: 'RUNNING', success: false, runKey: 'next' },
+          { ...log, id: 102, runKey: 'skipped', success: false, status: 'SKIPPED_DATA_NOT_READY' },
+          log,
+        ],
+        total: 45,
+        page: 1,
+        pageSize: 20,
+      })
+      .mockResolvedValueOnce({
+        logs: [{ ...log, id: 99, runKey: 'old', newEntryCodes: ['600000.SH'] }],
+        total: 45,
+        page: 2,
+        pageSize: 20,
+      });
+    apiMocks.getSubscriptionHits
+      .mockResolvedValueOnce({ hits: [hit], total: 21, page: 1, pageSize: 20 })
+      .mockResolvedValueOnce({
+        hits: [{ ...hit, id: '1002', evidence: { ...hit.evidence, reason: '第二页证据' } }],
+        total: 21,
+        page: 2,
+        pageSize: 20,
+      });
+    const { user } = renderWithProviders(<ScreenerSubscriptionDetailView />);
+    await screen.findByText('执行中');
+    expect(screen.getByText('数据未就绪，已跳过')).toBeInTheDocument();
+    await user.click(screen.getByTitle('Go to next page'));
+    await screen.findByText('21–40 / 45');
+    expect(screen.getByRole('link', { name: '600519.SH' })).toBeInTheDocument();
+    expect(screen.queryByText('600000.SH')).toBeNull();
+    await user.click(screen.getByRole('combobox'));
+    await user.click(screen.getByRole('option', { name: '10' }));
+    await waitFor(() => expect(apiMocks.getSubscriptionLogs).toHaveBeenLastCalledWith(7, 1, 10));
+    await user.click(screen.getByText('查看触发证据'));
+    expect(apiMocks.getSubscriptionHits).toHaveBeenCalledWith(7, 101);
+    await screen.findByText('触发证据共 21 条');
+    await user.click(screen.getAllByTitle('Go to next page')[0]);
+    await screen.findByText('第二页证据');
+    expect(apiMocks.getSubscriptionHits).toHaveBeenLastCalledWith(7, 101, 2, 20);
+  });
+
+  it('编辑页详情为空时禁止误建新订阅', async () => {
+    apiMocks.getSubscriptionById.mockResolvedValueOnce(null);
+    renderWithProviders(<ScreenerSubscriptionBuilderView mode="edit" />);
+    expect(await screen.findByText(/未获取到当前订阅，无法编辑/)).toBeInTheDocument();
+    expect(screen.getByText('重试')).toBeInTheDocument();
+    expect(screen.queryByText('创建订阅')).toBeNull();
+  });
+
+  it('详情返回空值时说明并允许重试', async () => {
+    apiMocks.getSubscriptionById.mockResolvedValueOnce(null);
+    const { user } = renderWithProviders(<ScreenerSubscriptionDetailView />);
+    await screen.findByText(/未获取到订阅详情/);
+    await user.click(screen.getByText('重试'));
+    await screen.findByText('质量成长订阅');
   });
 
   it('日志分页使用一基页码，手动执行携带订阅 ID 并跟踪 job', async () => {
@@ -231,7 +318,12 @@ describe('ScreenerSubscriptionDetailView', () => {
     expect(await screen.findByRole('heading', { name: '质量成长订阅' })).toBeInTheDocument();
     expect(screen.getAllByText(/日志服务不可用/).length).toBeGreaterThanOrEqual(1);
 
-    apiMocks.getSubscriptionLogs.mockResolvedValueOnce({ logs: [log], total: 1, page: 1, pageSize: 20 });
+    apiMocks.getSubscriptionLogs.mockResolvedValueOnce({
+      logs: [log],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
     await user.click(screen.getAllByRole('button', { name: '重试' })[0]);
     expect(await screen.findByRole('button', { name: '查看触发证据' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '查看触发证据' }));
@@ -252,7 +344,9 @@ describe('ScreenerSubscriptionDetailView', () => {
       errorMessage: '行情源失败',
     };
     renderWithProviders(<ScreenerSubscriptionDetailView />);
-    expect(await screen.findByText(/手动执行任务 job-failed：失败 · 行情源失败/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/手动执行任务 job-failed：失败 · 行情源失败/)
+    ).toBeInTheDocument();
     expect(hookState.refresh).toBeTypeOf('function');
     hookState.refresh?.();
     await waitFor(() => expect(apiMocks.getSubscriptionById).toHaveBeenCalledTimes(2));

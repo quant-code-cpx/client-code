@@ -41,11 +41,6 @@ function portfolio(
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-08-12T08:00:00.000Z',
     isArchived: false,
-    todayPnl: null,
-    todayPnlPct: null,
-    totalMarketValue: null,
-    cumulativeReturn: null,
-    sparkline: [{ date: '20260812', nav: null }],
     ...patch,
     kind: 'PAPER',
     executionMode: 'RESEARCH_ONLY',
@@ -53,16 +48,7 @@ function portfolio(
   };
 }
 
-const primary = portfolio('primary-1', '研究核心', {
-  todayPnl: 1200,
-  todayPnlPct: 0.012,
-  totalMarketValue: 1120000,
-  cumulativeReturn: 0.12,
-  sparkline: [
-    { date: '20260811', nav: 1 },
-    { date: '20260812', nav: 1.02 },
-  ],
-});
+const primary = portfolio('primary-1', '研究核心');
 const paper = portfolio('paper-1', '模拟成长');
 const archived = portfolio('archived-1', '历史归档', { isArchived: true });
 
@@ -70,7 +56,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockCreatePortfolio.mockResolvedValue({});
   mockUpdatePortfolio.mockResolvedValue({});
-  mockDeletePortfolio.mockResolvedValue({ message: 'ok' });
+  mockDeletePortfolio.mockResolvedValue({ success: true });
 });
 
 describe('PortfolioListView', () => {
@@ -85,6 +71,30 @@ describe('PortfolioListView', () => {
     expect(screen.getByText('复制成熟模板')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '新建第一个组合' })).toBeEnabled();
     expect(mockListPortfolios).toHaveBeenCalledTimes(2);
+  });
+
+  it('排序只提供列表实际返回的指标，按更新时间、初始资金和持仓数量降序排列', async () => {
+    mockListPortfolios.mockResolvedValue([
+      { ...primary, initialCash: 250000, holdingCount: 0 },
+      { ...paper, initialCash: 0, holdingCount: 3, lastUpdated: '2026-09-01T00:00:00.000Z' },
+    ]);
+    const { user } = renderWithProviders(<PortfolioListView />);
+    await screen.findByText(primary.name);
+    const order = () =>
+      screen
+        .getAllByRole('link', { name: /查看投资组合/ })
+        .map((link) => link.getAttribute('href'));
+    expect(order()).toEqual(['/portfolio/paper-1', '/portfolio/primary-1']);
+    const sort = screen.getByRole('combobox', { name: '排序' });
+    await user.click(sort);
+    expect(
+      screen.queryByRole('option', { name: /今日盈亏|总市值|累计收益/ })
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: '初始资金' }));
+    expect(order()).toEqual(['/portfolio/primary-1', '/portfolio/paper-1']);
+    await user.click(sort);
+    await user.click(screen.getByRole('option', { name: '持仓数量' }));
+    expect(order()).toEqual(['/portfolio/paper-1', '/portfolio/primary-1']);
   });
 
   it('按研究/归档及关键词筛选，不把 archived 计入当前组合', async () => {

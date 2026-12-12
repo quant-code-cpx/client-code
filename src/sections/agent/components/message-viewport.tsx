@@ -10,14 +10,18 @@ import Skeleton from '@mui/material/Skeleton';
 import { ChatMessage } from '@mui/x-chat/ChatMessage';
 import { ChatMessageList } from '@mui/x-chat/ChatMessageList';
 
+import { preferredScrollBehavior } from 'src/utils/scroll-behavior';
+
 import { Iconify } from 'src/components/iconify';
 import { EmptyContent } from 'src/components/empty-content';
 
 import { MessageItem } from './message-item';
+import { isTerminalRunStatus } from '../state/agent-state.types';
 import { selectIsHistoricalBranchView } from '../state/agent-selectors';
 
 import type {
   AsyncStatus,
+  AgentAnswerAction,
   AgentMessageEntity,
   AgentRunProjection,
   AgentMessageProjectionState,
@@ -30,12 +34,15 @@ type MessageViewportProps = {
   status: AsyncStatus;
   error: string | null;
   hasOlder: boolean;
+  historyError?: string | null;
+  historyLoading?: boolean;
   onLoadOlder: () => void;
   onRetryLoad: () => void;
-  onRegenerate: (messageId: string) => void;
+  currentModel?: string | null;
+  pendingActionReason?: string | null;
+  onRegenerate: (messageId: string, action: AgentAnswerAction) => void;
   onRetryMessage: (message: AgentMessageEntity) => void;
   onSaveReport: (runId: string) => void;
-  onContinue: () => void;
   branchProjection?: AgentMessageProjectionState | null;
   branchChanging?: boolean;
   branchError?: string | null;
@@ -45,6 +52,7 @@ type MessageViewportProps = {
 };
 
 const AUTO_SCROLL_BUFFER = 24;
+const ignoreBranchAction = () => undefined;
 
 export function MessageViewport({
   messages,
@@ -53,18 +61,21 @@ export function MessageViewport({
   status,
   error,
   hasOlder,
+  historyError,
+  historyLoading = false,
   onLoadOlder,
   onRetryLoad,
+  currentModel,
+  pendingActionReason,
   onRegenerate,
   onRetryMessage,
   onSaveReport,
-  onContinue,
   branchProjection = null,
   branchChanging = false,
   branchError = null,
-  onViewBranch = () => undefined,
-  onAdoptDisplayedBranch = () => undefined,
-  onReturnToActiveBranch = () => undefined,
+  onViewBranch = ignoreBranchAction,
+  onAdoptDisplayedBranch = ignoreBranchAction,
+  onReturnToActiveBranch = ignoreBranchAction,
 }: MessageViewportProps) {
   const messageListRef = useRef<ElementRef<typeof ChatMessageList>>(null);
   const messageListContentRef = useRef<HTMLDivElement>(null);
@@ -147,6 +158,13 @@ export function MessageViewport({
     []
   );
 
+  const actionDisabledReason =
+    activeRun && !isTerminalRunStatus(activeRun.status)
+      ? '当前研究结束后可操作'
+      : branchChanging
+        ? '正在切换回答版本，请稍候'
+        : pendingActionReason;
+
   const renderItem = useCallback(
     ({ id }: { id: string; index: number }) => {
       const message = messageById.get(id);
@@ -174,10 +192,11 @@ export function MessageViewport({
           <MessageItem
             message={message}
             run={messageRun}
+            currentModel={currentModel}
+            actionDisabledReason={actionDisabledReason}
             onRegenerate={onRegenerate}
             onRetry={onRetryMessage}
             onSaveReport={onSaveReport}
-            onContinue={onContinue}
             onRetryFinalSnapshot={onRetryLoad}
             siblingGroup={siblingGroupByMessageId.get(message.messageId)}
             canMutateMessage={canMutateMessage}
@@ -189,8 +208,9 @@ export function MessageViewport({
     },
     [
       activeRun,
+      actionDisabledReason,
+      currentModel,
       messageById,
-      onContinue,
       onRegenerate,
       onRetryLoad,
       onRetryMessage,
@@ -275,6 +295,32 @@ export function MessageViewport({
 
   return (
     <Box sx={{ minHeight: 0, flex: 1, display: 'flex', flexDirection: 'column' }}>
+      {error && error !== branchError ? (
+        <Alert
+          severity="error"
+          sx={{ borderRadius: 0 }}
+          action={
+            <Button color="inherit" size="small" onClick={onRetryLoad}>
+              重试加载消息
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
+      ) : null}
+      {historyError ? (
+        <Alert
+          severity="error"
+          sx={{ borderRadius: 0 }}
+          action={
+            <Button color="inherit" size="small" onClick={onLoadOlder}>
+              重试加载更早消息
+            </Button>
+          }
+        >
+          {historyError}
+        </Alert>
+      ) : null}
       {branchError ? (
         <Alert severity="error" sx={{ borderRadius: 0 }}>
           {branchError}
@@ -318,7 +364,11 @@ export function MessageViewport({
         renderItem={renderItem}
         autoScroll={{ buffer: AUTO_SCROLL_BUFFER }}
         enableRovingFocus
-        onReachTop={hasOlder ? onLoadOlder : undefined}
+        onReachTop={
+          hasOlder && status !== 'loading' && !historyLoading && !historyError
+            ? onLoadOlder
+            : undefined
+        }
         overlay={
           !atBottom ? (
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', p: 2, pointerEvents: 'none' }}>
@@ -326,7 +376,9 @@ export function MessageViewport({
                 size="small"
                 variant="contained"
                 startIcon={<Iconify icon="solar:alt-arrow-down-bold" width={16} />}
-                onClick={() => messageListRef.current?.scrollToBottom({ behavior: 'smooth' })}
+                onClick={() =>
+                  messageListRef.current?.scrollToBottom({ behavior: preferredScrollBehavior() })
+                }
                 sx={{ boxShadow: 2, pointerEvents: 'auto' }}
               >
                 滚动到底部

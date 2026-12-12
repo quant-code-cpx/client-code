@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test';
 
 import { test, expect } from '@playwright/test';
 
+import { mockRunReadModels } from './helpers/agent-run-history';
+
 import type { MessageBlock } from '../src/types/agent/generated';
 
 const CONVERSATION_ID = 'cm_rich_e2e_1';
@@ -236,10 +238,12 @@ async function mockAgent(page: Page) {
       contentType: 'application/json',
       body: ok({
         payloadIncluded: false,
+        nextCursor: null,
         items: [
           {
             toolCallId: 'tool_rich_1',
             toolName: 'get_stock_overview',
+            toolDisplayName: '个股基础数据',
             toolVersion: '1.0.0',
             status: 'SUCCEEDED',
             attemptCount: 1,
@@ -261,6 +265,7 @@ async function mockAgent(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await mockAuth(page);
+  await mockRunReadModels(page);
   await mockAgent(page);
 });
 
@@ -282,8 +287,12 @@ test('富回答同时展示 Tool、引用、表格、图表、K 线、风险与�
   await expect(page.getByRole('table', { name: '核心指标' })).toBeVisible();
   await expect(page.getByRole('img', { name: /估值趋势/ })).toBeVisible();
   await expect(page.getByRole('img', { name: /600519.SH K 线图/ })).toBeVisible();
-  await page.getByRole('button', { name: '查看 Tool 执行记录' }).click();
-  await expect(page.getByRole('region', { name: 'Tool 执行记录' })).toBeVisible();
+  await expect(page.getByText('可用 2026-03-30 16:00')).toBeVisible();
+  await expect(page.getByText(/上海时间/)).toBeVisible();
+  await page.getByRole('button', { name: /思考过程/ }).click();
+  const tools = page.getByRole('list', { name: '完整工具调用记录' });
+  await expect(tools).toBeVisible();
+  await expect(tools).toContainText('个股基础数据');
   await expect(page.getByText('引用来源')).toBeVisible();
   await expect(page.getByText(/版本未知或结构不合法/)).toBeVisible();
   await expect(page.getByText('估值结果仅供研究，不构成投资建议。')).toBeVisible();

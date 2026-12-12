@@ -70,7 +70,11 @@ export function AnalysisContextBar({
       <Stack
         direction={{ xs: 'column', md: 'row' }}
         spacing={1.5}
-        sx={{ alignItems: { xs: 'stretch', md: 'center' }, flexWrap: 'wrap', pl: { xs: 1, md: 1.5 } }}
+        sx={{
+          alignItems: { xs: 'stretch', md: 'center' },
+          flexWrap: 'wrap',
+          pl: { xs: 1, md: 1.5 },
+        }}
       >
         <Stack
           direction={{ xs: 'row', md: 'column' }}
@@ -131,13 +135,7 @@ export function AnalysisContextBar({
             value.map((name, index) => {
               const { key, ...itemProps } = getItemProps({ index });
               return (
-                <Chip
-                  key={key}
-                  label={name}
-                  {...itemProps}
-                  size="small"
-                  sx={{ maxWidth: 160 }}
-                />
+                <Chip key={key} label={name} {...itemProps} size="small" sx={{ maxWidth: 160 }} />
               );
             })
           }

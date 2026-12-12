@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 import { createMockStockSearchItem } from 'src/test/factories/stock';
 
@@ -217,12 +219,61 @@ describe('StockSearchAutocomplete', () => {
   });
 
   describe('选择与回调', () => {
+    it('替换已选股票的文字立即撤销原选择，失焦时不能提交旧代码', async () => {
+      const initial = createMockStockSearchItem();
+      const next = createMockStockSearchItem({ tsCode: '600519.SH', name: '贵州茅台' });
+      mockSearchStocks.mockResolvedValue({ items: [next], total: 1 });
+      const submit = vi.fn();
+      function Form() {
+        const [value, setValue] = useState<typeof initial | null>(initial);
+        return (
+          <>
+            <StockSearchAutocomplete value={value} onChange={setValue} />
+            <button type="button" onClick={() => submit(value?.tsCode)}>
+              提交
+            </button>
+          </>
+        );
+      }
+      const { user } = renderWithProviders(<Form />);
+      const input = screen.getByRole('combobox') as HTMLInputElement;
+      await advanceDebounce();
+      expect(mockSearchStocks).not.toHaveBeenCalled();
+      await user.click(input);
+      input.select();
+      await user.paste('茅台');
+      await advanceDebounce();
+      expect(input).toHaveValue('茅台');
+      expect(screen.getByRole('option', { name: /贵州茅台/ })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '提交' }));
+      expect(submit).toHaveBeenLastCalledWith(undefined);
+      await user.click(input);
+      await user.keyboard('{ArrowDown}{Enter}');
+      await advanceDebounce();
+      expect(mockSearchStocks).toHaveBeenCalledTimes(1);
+      expect(input).toHaveValue('600519.SH 贵州茅台');
+      await user.click(screen.getByRole('button', { name: '提交' }));
+      expect(submit).toHaveBeenLastCalledWith('600519.SH');
+    });
+
+    it('新关键词防抖期间不能选中上一轮候选', async () => {
+      mockSearchStocks.mockResolvedValue({ items: [createMockStockSearchItem()], total: 1 });
+      const select = vi.fn();
+      const { user } = renderWithProviders(<StockSearchAutocomplete onChange={select} />);
+      const input = screen.getByRole('combobox') as HTMLInputElement;
+      await user.type(input, '平安');
+      await advanceDebounce();
+      expect(screen.getByRole('option')).toHaveTextContent('平安银行');
+      input.select();
+      await user.paste('茅台');
+      expect(screen.queryByRole('option')).not.toBeInTheDocument();
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(select).not.toHaveBeenCalled();
+    });
+
     it('受控 value 只有 tsCode 时输入框回显股票代码', () => {
       renderWithProviders(
-        <StockSearchAutocomplete
-          onChange={vi.fn()}
-          value={stockItemFromCode('688525.SH')}
-        />
+        <StockSearchAutocomplete onChange={vi.fn()} value={stockItemFromCode('688525.SH')} />
       );
 
       expect(screen.getByRole('combobox')).toHaveValue('688525.SH');
@@ -251,11 +302,3 @@ describe('StockSearchAutocomplete', () => {
     });
   });
 });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}

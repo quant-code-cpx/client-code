@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useDeferredValue } from 'react';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
@@ -16,6 +16,7 @@ type Props = {
   onChange: (content: string) => void;
   onImagePaste?: () => void;
   disabled?: boolean;
+  invalid?: boolean;
 };
 
 const SHORTCUT_WRAPS: Record<string, { before: string; after: string }> = {
@@ -24,7 +25,13 @@ const SHORTCUT_WRAPS: Record<string, { before: string; after: string }> = {
   k: { before: '[', after: '](url)' },
 };
 
-export function ResearchNoteEditor({ content, onChange, onImagePaste, disabled = false }: Props) {
+export function ResearchNoteEditor({
+  content,
+  onChange,
+  onImagePaste,
+  disabled = false,
+  invalid = false,
+}: Props) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [mobileTab, setMobileTab] = useState(0);
@@ -74,6 +81,8 @@ export function ResearchNoteEditor({ content, onChange, onImagePaste, disabled =
       <Box
         component="textarea"
         ref={textareaRef}
+        aria-label="正文"
+        aria-invalid={invalid}
         value={content}
         onChange={(e) => onChange((e.target as HTMLTextAreaElement).value)}
         onKeyDown={handleKeyDown}
@@ -90,7 +99,7 @@ export function ResearchNoteEditor({ content, onChange, onImagePaste, disabled =
           color: disabled ? 'text.disabled' : 'text.primary',
           bgcolor: disabled ? 'action.disabledBackground' : 'background.paper',
           border: '1px solid',
-          borderColor: 'divider',
+          borderColor: invalid ? 'error.main' : 'divider',
           borderRadius: 1,
           resize: 'vertical',
           outline: 'none',
@@ -110,6 +119,7 @@ export function ResearchNoteEditor({ content, onChange, onImagePaste, disabled =
     </Box>
   );
 
+  const previewContent = useDeferredValue(content);
   const previewPane = (
     <Box
       sx={{
@@ -122,7 +132,7 @@ export function ResearchNoteEditor({ content, onChange, onImagePaste, disabled =
         overflow: 'auto',
       }}
     >
-      <ResearchNotePreview content={content} />
+      <ResearchNotePreview content={previewContent} />
     </Box>
   );
 

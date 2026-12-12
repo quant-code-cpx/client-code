@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 
 import { factorApi } from 'src/api/factor';
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { FactorDetailIcChart } from '../factor-detail-ic-chart';
@@ -122,14 +123,6 @@ const decayResult: FactorDecayResult = {
   ],
 };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
-
 describe('factor detail analysis charts', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -169,7 +162,9 @@ describe('factor detail analysis charts', () => {
     });
     expect(screen.getByText('-8.00%')).toBeInTheDocument();
     expect(screen.getByText('25.00%')).toBeInTheDocument();
-    expect(screen.getByText('图表：line / 低分组:2,高分组:2,多空组合:2,基准:2')).toBeInTheDocument();
+    expect(
+      screen.getByText('图表：line / 低分组:2,高分组:2,多空组合:2,基准:2')
+    ).toBeInTheDocument();
     expect(screen.getByText('图表：bar / 年化收益:2')).toBeInTheDocument();
     expect(chartSpy.mock.calls[0][0].series[0].data[0].x).toBe('2026-01-05');
   });
@@ -196,15 +191,14 @@ describe('factor detail analysis charts', () => {
       factorApi.quantile,
     ],
     ['衰减', () => <FactorDetailDecayChart factorName="roe" params={params} />, factorApi.decay],
-  ] as Array<[string, () => ReactElement, ReturnType<typeof vi.fn>]>)('%s 分析保留 API 错误', async (
-    _label,
-    createView,
-    apiMock
-  ) => {
-    apiMock.mockRejectedValue(new Error('分析数据暂不可用'));
-    renderWithProviders(createView());
-    expect(await screen.findByText('分析数据暂不可用')).toBeInTheDocument();
-  });
+  ] as Array<[string, () => ReactElement, ReturnType<typeof vi.fn>]>)(
+    '%s 分析保留 API 错误',
+    async (_label, createView, apiMock) => {
+      apiMock.mockRejectedValue(new Error('分析数据暂不可用'));
+      renderWithProviders(createView());
+      expect(await screen.findByText('分析数据暂不可用')).toBeInTheDocument();
+    }
+  );
 
   it('空因子名不发送请求并保持明确空态', async () => {
     renderWithProviders(<FactorDetailIcChart factorName="" params={params} />);

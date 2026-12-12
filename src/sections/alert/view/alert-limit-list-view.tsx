@@ -6,17 +6,19 @@ import type {
   LimitNextDayResponse,
 } from 'src/api/alert';
 
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Grid from '@mui/material/Grid';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 
 import { fDate } from 'src/utils/format-time';
+import { preferredScrollBehavior } from 'src/utils/scroll-behavior';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { fetchLimitList, fetchLimitSummary, fetchLimitNextDayPerf } from 'src/api/alert';
@@ -34,6 +36,11 @@ import { AlertLimitMainstreamBar } from '../limit/mainstream-bar';
 import { AlertLimitNextDayMatrix } from '../limit/next-day-matrix';
 import { useLimitFilters } from '../limit/hooks/use-limit-filters';
 import { AlertLimitSealTimeHistogram } from '../limit/seal-time-histogram';
+import {
+  getStreakDays,
+  marketValueBucket,
+  resolvePctChgLimit,
+} from '../limit/utils/limit-glossary';
 
 // ----------------------------------------------------------------------
 
@@ -48,7 +55,7 @@ function formatYYYYMMDD(value: string | undefined | null): string {
 export function AlertLimitListView() {
   const { state, update, reset } = useLimitFilters();
 
-  const [items, setItems] = useState<LimitListItem[]>([]);
+  const [sourceItems, setItems] = useState<LimitListItem[]>([]);
   const [meta, setMeta] = useState<LimitListMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -67,53 +74,72 @@ export function AlertLimitListView() {
 
   const tradeDateStr = state.tradeDate ? state.tradeDate.format('YYYYMMDD') : undefined;
 
+  const listId = useRef(0);
+  const summaryId = useRef(0);
+  const nextDayId = useRef(0);
   const fetchList = useCallback(async () => {
+    const id = ++listId.current;
     setLoading(true);
     setError('');
+    setMeta(null);
+    setDrawerItem(null);
     try {
-      const result = await fetchLimitList({
-        trade_date: tradeDateStr,
-        limit_type: state.limitType === 'ALL' ? undefined : state.limitType,
-        min_consecutive: typeof state.minStreak === 'number' ? state.minStreak : undefined,
-        industry: state.industry || undefined,
-        concept: state.concept || undefined,
-        mv_bucket: state.mvBucket || undefined,
-        pct_chg_limit: state.pctChgLimit || undefined,
-        seal_pattern: state.sealPattern || undefined,
-      });
+      const result = await fetchLimitList({ trade_date: tradeDateStr });
+      if (id !== listId.current) return;
       setItems(result.items);
       setMeta(result.meta ?? null);
     } catch (err) {
+      if (id !== listId.current) return;
+      setItems([]);
       setError(err instanceof Error ? err.message : '加载涨跌停数据失败');
     } finally {
-      setLoading(false);
+      if (id === listId.current) setLoading(false);
     }
-  }, [
-    tradeDateStr,
-    state.limitType,
-    state.minStreak,
-    state.industry,
-    state.concept,
-    state.mvBucket,
-    state.pctChgLimit,
-    state.sealPattern,
-  ]);
+  }, [tradeDateStr]);
+
+  const items = useMemo(
+    () =>
+      sourceItems.filter(
+        (item) =>
+          (state.limitType === 'ALL' || item.limitType === state.limitType) &&
+          (!state.minStreak || getStreakDays(item) >= state.minStreak) &&
+          (!state.industry || item.industry === state.industry) &&
+          (!state.concept || item.concepts?.includes(state.concept)) &&
+          (!state.mvBucket || marketValueBucket(item.floatMv) === state.mvBucket) &&
+          (!state.pctChgLimit || resolvePctChgLimit(item) === state.pctChgLimit) &&
+          (!state.sealPattern || item.sealPattern === state.sealPattern)
+      ),
+    [sourceItems, state]
+  );
+  const filtered =
+    state.limitType !== 'ALL' ||
+    Boolean(
+      state.minStreak ||
+        state.industry ||
+        state.concept ||
+        state.mvBucket ||
+        state.pctChgLimit ||
+        state.sealPattern
+    );
 
   const fetchSummary = useCallback(async () => {
+    const id = ++summaryId.current;
     setSummaryLoading(true);
     setSummaryError('');
     try {
       const result = await fetchLimitSummary({ trade_date: tradeDateStr, range: 5 });
-      setSummary(result);
+      if (id === summaryId.current) setSummary(result);
     } catch (err) {
+      if (id !== summaryId.current) return;
       setSummaryError(err instanceof Error ? err.message : '加载汇总失败');
       setSummary(null);
     } finally {
-      setSummaryLoading(false);
+      if (id === summaryId.current) setSummaryLoading(false);
     }
   }, [tradeDateStr]);
 
   const fetchNextDay = useCallback(async () => {
+    const id = ++nextDayId.current;
     setNextDayLoading(true);
     setNextDayError('');
     try {
@@ -122,12 +148,13 @@ export function AlertLimitListView() {
         limit_type: state.limitType === 'ALL' ? undefined : state.limitType,
         min_consecutive: typeof state.minStreak === 'number' ? state.minStreak : undefined,
       });
-      setNextDay(result);
+      if (id === nextDayId.current) setNextDay(result);
     } catch (err) {
+      if (id !== nextDayId.current) return;
       setNextDayError(err instanceof Error ? err.message : '加载次日表现失败');
       setNextDay(null);
     } finally {
-      setNextDayLoading(false);
+      if (id === nextDayId.current) setNextDayLoading(false);
     }
   }, [tradeDateStr, state.limitType, state.minStreak]);
 
@@ -148,19 +175,19 @@ export function AlertLimitListView() {
   // 行业 / 概念候选项（基于当前 items 聚合）
   const industries = useMemo(() => {
     const set = new Set<string>();
-    items.forEach((it) => {
+    sourceItems.forEach((it) => {
       if (it.industry) set.add(it.industry);
     });
     return Array.from(set).sort();
-  }, [items]);
+  }, [sourceItems]);
 
   const concepts = useMemo(() => {
     const set = new Set<string>();
-    items.forEach((it) => {
+    sourceItems.forEach((it) => {
       it.concepts?.forEach((c) => set.add(c));
     });
     return Array.from(set).sort();
-  }, [items]);
+  }, [sourceItems]);
 
   const handleSelect = (item: LimitListItem) => {
     setDrawerItem(item);
@@ -174,7 +201,7 @@ export function AlertLimitListView() {
   const handleScrollToLadder = () => {
     document
       .getElementById('limit-streak-ladder')
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      ?.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' });
   };
 
   const showHolidayNotice =
@@ -184,7 +211,9 @@ export function AlertLimitListView() {
     <DashboardContent>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
         <Stack>
-          <Typography variant="h4">涨跌停明细</Typography>
+          <Typography component="h1" variant="h4">
+            涨跌停明细
+          </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary', mt: 0.5 }}>
             显示日期：{formatYYYYMMDD(meta?.actualDate ?? tradeDateStr ?? null)}
             {meta?.actualDate && !meta.requestedDate ? '（最近交易日）' : ''}
@@ -202,29 +231,43 @@ export function AlertLimitListView() {
         state={state}
         onChange={update}
         onReset={reset}
-        onRefresh={fetchList}
+        onRefresh={() => {
+          fetchList();
+          fetchSummary();
+          if (state.tab === 'next-day') fetchNextDay();
+        }}
         industries={industries}
         concepts={concepts}
       />
 
       {error ? (
-        <Alert severity="error" sx={{ mb: 2 }}>
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" onClick={fetchList}>
+              重试
+            </Button>
+          }
+        >
           {error}
         </Alert>
       ) : null}
 
       {/* KPI 摘要 */}
-      <Stack sx={{ mb: 3 }}>
-        {loading && !summary ? (
-          <Skeleton variant="rectangular" height={88} sx={{ borderRadius: 1.5 }} />
-        ) : (
-          <AlertLimitTopSummary
-            items={items}
-            summary={summaryLoading ? null : summary}
-            onMaxStreakClick={handleScrollToLadder}
-          />
-        )}
-      </Stack>
+      {state.tab === 'today' && !error && (loading || items.length > 0) && (
+        <Stack sx={{ mb: 3 }}>
+          {loading ? (
+            <Skeleton variant="rectangular" height={88} sx={{ borderRadius: 1.5 }} />
+          ) : (
+            <AlertLimitTopSummary
+              items={items}
+              summary={summaryLoading || filtered ? null : summary}
+              onMaxStreakClick={handleScrollToLadder}
+            />
+          )}
+        </Stack>
+      )}
 
       <Tabs
         value={state.tab}
@@ -236,7 +279,25 @@ export function AlertLimitListView() {
         <Tab value="history" label="历史回溯" />
       </Tabs>
 
-      {state.tab === 'today' ? (
+      {state.tab === 'today' && !error && !loading && !items.length && (
+        <Alert
+          severity="info"
+          action={
+            filtered ? (
+              <Button color="inherit" onClick={reset}>
+                重置筛选
+              </Button>
+            ) : undefined
+          }
+        >
+          {meta?.actualDate || tradeDateStr
+            ? formatYYYYMMDD(meta?.actualDate ?? tradeDateStr)
+            : '最近交易日'}{' '}
+          暂无{filtered ? '匹配筛选条件的' : ''}涨跌停记录
+        </Alert>
+      )}
+
+      {state.tab === 'today' && !loading && !error && items.length > 0 ? (
         <Stack spacing={3}>
           <Grid container spacing={3}>
             <Grid size={{ xs: 12, md: 6 }}>
@@ -254,15 +315,11 @@ export function AlertLimitListView() {
             <AlertLimitStreakLadder items={items} onSelect={handleSelect} />
           </div>
 
-          {loading ? (
-            <Skeleton variant="rectangular" height={320} sx={{ borderRadius: 2 }} />
-          ) : (
-            <AlertLimitListTableV2
-              items={items}
-              onSelect={handleSelect}
-              onCreateAlert={handleCreateAlert}
-            />
-          )}
+          <AlertLimitListTableV2
+            items={items}
+            onSelect={handleSelect}
+            onCreateAlert={handleCreateAlert}
+          />
         </Stack>
       ) : null}
 

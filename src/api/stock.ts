@@ -164,6 +164,8 @@ export type StockDetailLatestExpress = {
 
 /** 股票详情 - 总览（基础信息 + 公司简介 + 最新行情 + 最新估值） */
 export type StockDetailOverviewData = {
+  quoteStatus: 'LIVE' | 'STALE' | 'MISSING';
+  latestTradeDate?: string | null;
   basic: StockDetailBasic | null;
   company: StockDetailCompany | null;
   latestQuote: StockDetailLatestQuote | null;
@@ -200,11 +202,11 @@ export type StockChartData = {
 /** 资金流向汇总 */
 export type StockMoneyFlowSummary = {
   /** 5日净流入累计（万元） */
-  netMfAmount5d: number;
+  netMfAmount5d: number | null;
   /** 20日净流入累计（万元） */
-  netMfAmount20d: number;
+  netMfAmount20d: number | null;
   /** 60日净流入累计（万元） */
-  netMfAmount60d: number;
+  netMfAmount60d: number | null;
 };
 
 /** 资金流向单日数据 */
@@ -277,12 +279,26 @@ export type StockFinancialsData = {
   recentExpress: Record<string, unknown>[];
 };
 
+export type StockHolderItem = {
+  holderName: string;
+  holdAmount: number | null;
+  holdRatio: number | null;
+  holdFloatRatio: number | null;
+  holdChange: number | null;
+  holderType: string | null;
+  annDate: string | null;
+};
+
+export type StockHolderGroup = {
+  endDate: string | null;
+  holders: StockHolderItem[];
+};
+
 /** 股本股东数据 */
 export type StockShareholdersData = {
   tsCode: string;
-  dividendHistory: Record<string, unknown>[];
-  top10Holders: Record<string, unknown>;
-  top10FloatHolders: Record<string, unknown>;
+  top10Holders: StockHolderGroup;
+  top10FloatHolders: StockHolderGroup;
 };
 
 /** 融资记录条目 */
@@ -299,6 +315,9 @@ export type StockFinancingItem = {
 export type StockFinancingData = {
   tsCode: string;
   items: StockFinancingItem[];
+  available?: boolean;
+  unavailableReason?: string | null;
+  replacementPath?: string | null;
 };
 
 // ========== 分析 Tab — 技术指标 ==========
@@ -688,45 +707,62 @@ export const stockDetailApi = {
     }),
 
   /** 分析 - 择时信号 */
-  timingSignals: (tsCode: string, days?: number): Promise<StockTimingSignalsData> =>
-    apiClient.post<StockTimingSignalsData>('/api/stock/detail/analysis/timing-signals', {
-      tsCode,
-      days,
-    }),
+  timingSignals: (
+    tsCode: string,
+    days?: number,
+    signal?: AbortSignal
+  ): Promise<StockTimingSignalsData> =>
+    apiClient.post<StockTimingSignalsData>(
+      '/api/stock/detail/analysis/timing-signals',
+      { tsCode, days },
+      signal
+    ),
 
   /** 分析 - 筹码分布 */
-  chipDistribution: (tsCode: string, tradeDate?: string): Promise<ChipDistributionData> =>
-    apiClient.post<ChipDistributionData>('/api/stock/detail/analysis/chip-distribution', {
-      tsCode,
-      tradeDate,
-    }),
+  chipDistribution: (
+    tsCode: string,
+    tradeDate?: string,
+    signal?: AbortSignal
+  ): Promise<ChipDistributionData> =>
+    apiClient.post<ChipDistributionData>(
+      '/api/stock/detail/analysis/chip-distribution',
+      { tsCode, tradeDate },
+      signal
+    ),
 
   /** 分析 - 融资融券 */
-  marginData: (tsCode: string, days?: number): Promise<StockMarginData> =>
-    apiClient.post<StockMarginData>('/api/stock/detail/analysis/margin', { tsCode, days }),
+  marginData: (tsCode: string, days?: number, signal?: AbortSignal): Promise<StockMarginData> =>
+    apiClient.post<StockMarginData>('/api/stock/detail/analysis/margin', { tsCode, days }, signal),
 
   /** 分析 - 相对强弱 */
   relativeStrength: (
     tsCode: string,
     benchmarkCode?: string,
-    days?: number
+    days?: number,
+    signal?: AbortSignal
   ): Promise<StockRelativeStrengthData> =>
-    apiClient.post<StockRelativeStrengthData>('/api/stock/detail/analysis/relative-strength', {
-      tsCode,
-      benchmarkCode,
-      days,
-    }),
+    apiClient.post<StockRelativeStrengthData>(
+      '/api/stock/detail/analysis/relative-strength',
+      { tsCode, benchmarkCode, days },
+      signal
+    ),
 };
 
 // ─── 股票搜索 ──────────────────────────────────
 
-export type StockSearchItem = {
+type StockSearchResponseItem = {
   tsCode: string;
-  symbol: string;
-  name: string;
+  symbol: string | null;
+  name: string | null;
+  exchange: string | null;
   market: string | null;
   industry: string | null;
-  listStatus: string | null;
+};
+
+/** 受控选项也可由已有持仓或代码初始化，此时可能只有上市状态，缺少交易所。 */
+export type StockSearchItem = Omit<StockSearchResponseItem, 'exchange'> & {
+  exchange?: string | null;
+  listStatus?: string | null;
 };
 
 export type StockSearchResult = {
@@ -758,7 +794,7 @@ export type MainMoneyFlowSummary = {
   /** 20日主力净流入累计 */
   mainNetInflow20d: number | null;
   /** 主力控盘度 */
-  controlDegree: string | null;
+  controlDegree: number | null;
   /** 趋势判断 */
   trend: string | null;
 };
@@ -774,6 +810,7 @@ export type StockMainMoneyFlowData = {
 export type ShareCapitalItem = {
   endDate?: string;
   changeDate?: string;
+  changeReason?: string | null;
   announceDate?: string;
   /** 总股本（万股） */
   totalShare: number | null;
@@ -829,7 +866,7 @@ export async function searchStocks(query: {
   keyword: string;
   limit?: number;
 }): Promise<StockSearchResult> {
-  const arr = await apiClient.post<StockSearchItem[]>('/api/stock/search', query);
+  const arr = await apiClient.post<StockSearchResponseItem[]>('/api/stock/search', query);
   const items = arr ?? [];
   return { items, total: items.length };
 }

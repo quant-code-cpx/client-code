@@ -10,6 +10,7 @@ import Grid from '@mui/material/Grid';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -199,6 +200,7 @@ export function SectorFlowRankingPanel({
   const [outflowSectors, setOutflowSectors] = useState<SectorFlowRankingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [selectedSector, setSelectedSector] = useState<SectorFlowRankingItem | null>(null);
 
   const contentType = CONTENT_TABS[contentTypeIndex]?.value ?? 'INDUSTRY';
@@ -223,6 +225,8 @@ export function SectorFlowRankingPanel({
     setLoading(true);
     setError('');
     setSelectedSector(null);
+    setInflowSectors([]);
+    setOutflowSectors([]);
     onConceptSelectedRef.current?.(null);
 
     fetchSectorFlowRanking({
@@ -248,21 +252,21 @@ export function SectorFlowRankingPanel({
     return () => {
       cancelled = true;
     };
-  }, [tradeDate, contentType, sortBy, topN]);
+  }, [tradeDate, contentType, sortBy, topN, attempt]);
 
-  const topInflow = inflowSectors;
-  const topOutflow = outflowSectors;
+  const metric =
+    sortBy === 'net_amount' ? 'netAmount' : sortBy === 'pct_change' ? 'pctChange' : 'buyElgAmount';
+  const topInflow = inflowSectors.filter((row) => row[metric] != null && row[metric] > 0);
+  const topOutflow = outflowSectors.filter((row) => row[metric] != null && row[metric] < 0);
 
   const handleRowClick = (item: SectorFlowRankingItem) => {
-    setSelectedSector((prev) => {
-      const next = prev?.tsCode === item.tsCode ? null : item;
-      if (contentType === 'CONCEPT') {
-        onConceptSelectedRef.current?.(
-          next ? { tsCode: next.tsCode, name: next.name ?? next.tsCode } : null
-        );
-      }
-      return next;
-    });
+    const next = selectedSector?.tsCode === item.tsCode ? null : item;
+    setSelectedSector(next);
+    if (contentType === 'CONCEPT') {
+      onConceptSelectedRef.current?.(
+        next ? { tsCode: next.tsCode, name: next.name ?? next.tsCode } : null
+      );
+    }
   };
 
   return (
@@ -318,7 +322,11 @@ export function SectorFlowRankingPanel({
           </Tabs>
 
           {error && (
-            <Alert severity="error" sx={{ mb: 2 }}>
+            <Alert
+              severity="error"
+              action={<Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>}
+              sx={{ mb: 2 }}
+            >
               {error}
             </Alert>
           )}
@@ -350,6 +358,8 @@ export function SectorFlowRankingPanel({
 
       {selectedSector != null && (
         <SectorFlowTrendChart
+          key={selectedSector.tsCode}
+          tradeDate={tradeDate}
           tsCode={selectedSector.tsCode}
           sectorName={selectedSector.name ?? selectedSector.tsCode}
           contentType={contentType}

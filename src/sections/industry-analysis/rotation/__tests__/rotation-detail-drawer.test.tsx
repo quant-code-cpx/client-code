@@ -9,7 +9,10 @@ import { RotationDetailDrawer } from '../rotation-detail-drawer';
 const apiMock = vi.hoisted(() => ({ fetchRotationDetail: vi.fn() }));
 const routerMock = vi.hoisted(() => ({ push: vi.fn() }));
 
-vi.mock('src/api/market', () => ({ fetchRotationDetail: apiMock.fetchRotationDetail }));
+vi.mock('src/api/market', () => ({
+  fetchRotationDetail: apiMock.fetchRotationDetail,
+  fetchReturnComparison: vi.fn().mockResolvedValue({ sectors: [] }),
+}));
 vi.mock('src/routes/hooks', () => ({ useRouter: () => routerMock }));
 vi.mock('src/components/chart', () => ({ Chart: () => null, useChart: () => ({}) }));
 vi.mock('src/components/scrollbar', () => ({

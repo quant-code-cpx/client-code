@@ -40,6 +40,7 @@ import { PortfolioTradeLogTab } from '../portfolio-trade-log-tab';
 import { PortfolioDeleteDialog } from '../portfolio-delete-dialog';
 import { PortfolioDetailHeader } from '../portfolio-detail-header';
 import { PortfolioSummaryCards } from '../portfolio-summary-cards';
+import { PortfolioMutationContext } from '../use-portfolio-mutation';
 import { PortfolioCashLedgerTab } from '../portfolio-cash-ledger-tab';
 import { PortfolioPerformanceTab } from '../portfolio-performance-tab';
 
@@ -47,6 +48,11 @@ import { PortfolioPerformanceTab } from '../portfolio-performance-tab';
 
 export function PortfolioDetailView() {
   const { id } = useParams<{ id: string }>();
+  return <PortfolioDetailContent key={id} id={id} />;
+}
+
+function PortfolioDetailContent({ id }: { id?: string }) {
+  const [pending] = useState(() => new WeakMap<object, Map<string, string>>());
   const router = useRouter();
   const [detail, setDetail] = useState<PortfolioDetail | null>(null);
   const [pnlToday, setPnlToday] = useState<PnlToday | null>(null);
@@ -169,67 +175,74 @@ export function PortfolioDetailView() {
         onGenerateReport={() => setReportDialogOpen(true)}
       />
 
-      <PortfolioSummaryCards summary={detail.summary} pnlToday={pnlToday} />
+      <PortfolioMutationContext.Provider value={pending}>
+        <PortfolioSummaryCards summary={detail.summary} pnlToday={pnlToday} />
 
-      <TabContext value={activeTab}>
-        <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
-          <TabList onChange={handleTabChange}>
-            {DETAIL_TABS.map((tab) => (
-              <Tab key={tab.value} value={tab.value} label={tab.label} />
-            ))}
-          </TabList>
-        </Box>
-        <TabPanel value="holdings" sx={{ p: 0 }}>
-          {visitedTabs.current.has('holdings') && (
-            <PortfolioHoldingTab
-              key={`holdings-${refreshKey}`}
-              portfolioId={id!}
-              holdings={detail.holdings}
-              onRefresh={handleRefreshAll}
-            />
-          )}
-        </TabPanel>
-        <TabPanel value="pnl" sx={{ p: 0 }}>
-          {visitedTabs.current.has('pnl') && (
-            <PortfolioPnlTab key={`pnl-${refreshKey}`} portfolioId={id!} />
-          )}
-        </TabPanel>
-        <TabPanel value="risk" sx={{ p: 0 }}>
-          {visitedTabs.current.has('risk') && (
-            <PortfolioRiskTab key={`risk-${refreshKey}`} portfolioId={id!} />
-          )}
-        </TabPanel>
-        <TabPanel value="rules" sx={{ p: 0 }}>
-          {visitedTabs.current.has('rules') && (
-            <PortfolioRiskRuleTab key={`rules-${refreshKey}`} portfolioId={id!} />
-          )}
-        </TabPanel>
-        <TabPanel value="performance" sx={{ p: 0 }}>
-          {visitedTabs.current.has('performance') && (
-            <PortfolioPerformanceTab key={`performance-${refreshKey}`} portfolioId={id!} />
-          )}
-        </TabPanel>
-        <TabPanel value="cash-ledger" sx={{ p: 0 }}>
-          {visitedTabs.current.has('cash-ledger') && (
-            <PortfolioCashLedgerTab
-              key={`cash-ledger-${refreshKey}`}
-              portfolioId={id!}
-              holdings={detail.holdings}
-              onPortfolioRefresh={handleRefreshAll}
-            />
-          )}
-        </TabPanel>
-        <TabPanel value="trade-log" sx={{ p: 0 }}>
-          {visitedTabs.current.has('trade-log') && (
-            <PortfolioTradeLogTab key={`trade-log-${refreshKey}`} portfolioId={id!} />
-          )}
-        </TabPanel>
-        <TabPanel value="drift" sx={{ p: 0 }}>
-          {visitedTabs.current.has('drift') && (
-            <PortfolioDriftTab key={`drift-${refreshKey}`} portfolioId={id!} />
-          )}
-        </TabPanel>
-      </TabContext>
+        <TabContext value={activeTab}>
+          <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
+            <TabList onChange={handleTabChange}>
+              {DETAIL_TABS.map((tab) => (
+                <Tab key={tab.value} value={tab.value} label={tab.label} />
+              ))}
+            </TabList>
+          </Box>
+          <TabPanel value="holdings" sx={{ p: 0 }}>
+            {visitedTabs.current.has('holdings') && (
+              <PortfolioHoldingTab
+                key={`holdings-${refreshKey}`}
+                portfolioId={id!}
+                holdings={detail.holdings}
+                totalAssets={
+                  detail.summary.qualityFlags?.includes('POSITION_PRICE_MISSING')
+                    ? undefined
+                    : (detail.summary.totalAssets ?? undefined)
+                }
+                onRefresh={handleRefreshAll}
+              />
+            )}
+          </TabPanel>
+          <TabPanel value="pnl" sx={{ p: 0 }}>
+            {visitedTabs.current.has('pnl') && (
+              <PortfolioPnlTab key={`pnl-${refreshKey}`} portfolioId={id!} />
+            )}
+          </TabPanel>
+          <TabPanel value="risk" sx={{ p: 0 }}>
+            {visitedTabs.current.has('risk') && (
+              <PortfolioRiskTab key={`risk-${refreshKey}`} portfolioId={id!} />
+            )}
+          </TabPanel>
+          <TabPanel value="rules" sx={{ p: 0 }}>
+            {visitedTabs.current.has('rules') && (
+              <PortfolioRiskRuleTab key={`rules-${refreshKey}`} portfolioId={id!} />
+            )}
+          </TabPanel>
+          <TabPanel value="performance" sx={{ p: 0 }}>
+            {visitedTabs.current.has('performance') && (
+              <PortfolioPerformanceTab key={`performance-${refreshKey}`} portfolioId={id!} />
+            )}
+          </TabPanel>
+          <TabPanel value="cash-ledger" sx={{ p: 0 }}>
+            {visitedTabs.current.has('cash-ledger') && (
+              <PortfolioCashLedgerTab
+                key={`cash-ledger-${refreshKey}`}
+                portfolioId={id!}
+                holdings={detail.holdings}
+                onPortfolioRefresh={handleRefreshAll}
+              />
+            )}
+          </TabPanel>
+          <TabPanel value="trade-log" sx={{ p: 0 }}>
+            {visitedTabs.current.has('trade-log') && (
+              <PortfolioTradeLogTab key={`trade-log-${refreshKey}`} portfolioId={id!} />
+            )}
+          </TabPanel>
+          <TabPanel value="drift" sx={{ p: 0 }}>
+            {visitedTabs.current.has('drift') && (
+              <PortfolioDriftTab key={`drift-${refreshKey}`} portfolioId={id!} />
+            )}
+          </TabPanel>
+        </TabContext>
+      </PortfolioMutationContext.Provider>
 
       <PortfolioEditDialog
         open={editOpen}

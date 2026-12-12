@@ -149,6 +149,11 @@ describe('IndustryAnalysisView', () => {
     });
   });
 
+  it('小数标签页参数回退到默认轮动页', () => {
+    renderWithProviders(<IndustryAnalysisView />, { initialEntries: ['/market/industry?tab=0.5'] });
+    expect(screen.getByTestId('rotation-view')).toBeInTheDocument();
+  });
+
   it('无效 tab 回退到轮动，并把 YYYYMMDD 日期和刷新序号传给当前面板', async () => {
     const { user } = renderWithProviders(<IndustryAnalysisView />, {
       initialEntries: ['/market/industry?tab=invalid'],
@@ -188,20 +193,19 @@ describe('IndustryAnalysisView', () => {
   });
 
   it('字典失败且行业无法映射时保留热力图并给出明确降级提示', async () => {
+    const refetch = vi.fn();
     hookMock.mockReturnValue({
       items: [],
       indexes: null,
       coverage: null,
       status: 'error',
-      refetch: vi.fn(),
+      refetch,
     });
     const { user } = renderWithProviders(<IndustryAnalysisView />, {
       initialEntries: ['/market/industry?tab=0'],
     });
 
-    expect(
-      screen.getByText('行业字典暂不可用，跨 Tab 跳转将使用降级逻辑')
-    ).toBeInTheDocument();
+    expect(screen.getByText('行业字典暂不可用，跨 Tab 跳转将使用降级逻辑')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '选中未映射行业' }));
 
     expect(screen.getByTestId('heatmap-view')).toBeInTheDocument();
@@ -209,5 +213,8 @@ describe('IndustryAnalysisView', () => {
       screen.getByText('该行业在轮动数据中暂未找到对应板块（行业字典差异）')
     ).toBeInTheDocument();
     expect(screen.queryByTestId('rotation-view')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '刷新' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/未找到对应板块/)).not.toBeInTheDocument();
   });
 });

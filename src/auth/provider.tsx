@@ -16,7 +16,12 @@ import type { AuthContextValue } from './context';
 // ----------------------------------------------------------------------
 
 /** BroadcastChannel 消息类型：跨标签页同步 token 刷新与登出事件 */
-type AuthBroadcastMessage = { type: 'TOKEN_REFRESHED'; token: string } | { type: 'SIGNED_OUT' };
+type TokenMessage = {
+  type: 'TOKEN_REFRESHED' | 'SIGNED_IN';
+  token: string;
+  mustChangePassword?: boolean;
+};
+type AuthBroadcastMessage = TokenMessage | { type: 'SIGNED_OUT' };
 
 const BROADCAST_CHANNEL_NAME = 'quant-auth';
 const AUTH_SYNC_GRACE_MS = 250;
@@ -28,51 +33,81 @@ type AuthProviderProps = {
 // ----------------------------------------------------------------------
 
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [{ accessToken, userProfile, isLoading }, dispatch] = useReducer(authReducer, {
-    accessToken: null,
-    userProfile: null,
-    isLoading: true,
-  });
+  const [{ accessToken, userProfile, isLoading, mustChangePassword, passwordChanged }, dispatch] =
+    useReducer(authReducer, {
+      accessToken: null,
+      userProfile: null,
+      isLoading: true,
+    });
 
   // BroadcastChannel 实例引用，用于跨标签页广播 token 变更
   const channelRef = useRef<BroadcastChannel | null>(null);
-  const latestSynchronizedTokenRef = useRef<string | null>(null);
-  const sessionEpochRef = useRef(0);
-  const sessionRestoreRef = useRef<
-    Promise<{ accessToken: string; userProfile: Awaited<ReturnType<typeof userManageApi.getProfile>> | null }> | null
-  >(null);
+  // 身份变化重建业务子树，令牌轮换只更新凭据。资料另按请求顺序判定。
+  const [sessionKey, resetSession] = useReducer((value: number) => value + 1, 0);
+  const hasSession = useRef(false);
+  const tokenRevision = useRef(0);
+  const profileRevision = useRef(0);
+  const sessionRestoreRef = useRef<Promise<{
+    accessToken: string;
+    mustChangePassword?: boolean;
+    profileRequest?: number;
+    userProfile: Awaited<ReturnType<typeof userManageApi.getProfile>> | null;
+  }> | null>(null);
 
-  const clearLocalSession = useCallback((broadcast: boolean) => {
-    sessionEpochRef.current += 1;
-    latestSynchronizedTokenRef.current = null;
-    tokenStorage.clear();
-    destroySocket();
-    clearAgentDrafts();
-    clearResearchNoteDrafts();
-    dispatch({ type: 'SIGN_OUT' });
-    if (broadcast) channelRef.current?.postMessage({ type: 'SIGNED_OUT' });
-  }, []);
+  const clearLocalSession = useCallback(
+    (reason: 'logout' | 'password-changed' | 'remote-logout' | 'session-ended') => {
+      tokenRevision.current += 1;
+      profileRevision.current += 1;
+      if (hasSession.current) resetSession();
+      hasSession.current = false;
+      tokenStorage.clear();
+      destroySocket();
+      // 刷新失败可能只是临时断网，保留按用户隔离的本地草稿供同一用户恢复。
+      if (reason !== 'session-ended') {
+        clearAgentDrafts();
+        clearResearchNoteDrafts();
+      }
+      dispatch({ type: 'SIGN_OUT', passwordChanged: reason === 'password-changed' });
+      if (reason === 'logout' || reason === 'password-changed')
+        channelRef.current?.postMessage({ type: 'SIGNED_OUT' });
+    },
+    []
+  );
 
-  const synchronizeToken = useCallback((token: string, broadcast: boolean, loadProfile = false) => {
-    const synchronizationEpoch = sessionEpochRef.current + 1;
-    sessionEpochRef.current = synchronizationEpoch;
-    latestSynchronizedTokenRef.current = token;
-    tokenStorage.set(token);
-    refreshSocketAuth();
-    dispatch({ type: 'TOKEN_REFRESHED', accessToken: token });
-    if (broadcast) channelRef.current?.postMessage({ type: 'TOKEN_REFRESHED', token });
-
-    if (loadProfile) {
-      void userManageApi
-        .getProfile()
-        .then((profile) => {
-          if (sessionEpochRef.current === synchronizationEpoch) {
-            dispatch({ type: 'PROFILE_LOADED', userProfile: profile });
-          }
-        })
-        .catch(() => {});
+  const loadProfile = useCallback(async () => {
+    const request = ++profileRevision.current;
+    const profile = await userManageApi.getProfile().catch(() => null);
+    if (profileRevision.current === request) {
+      dispatch({ type: 'PROFILE_LOADED', userProfile: profile });
     }
   }, []);
+
+  const synchronizeToken = useCallback(
+    (message: TokenMessage, broadcast: boolean) => {
+      const { token, mustChangePassword: required, type } = message;
+      tokenRevision.current += 1;
+      const switching = hasSession.current && type === 'SIGNED_IN';
+      const newSession = !hasSession.current || type === 'SIGNED_IN';
+      if (type === 'SIGNED_IN' || required) {
+        profileRevision.current += 1;
+        if (hasSession.current) resetSession();
+      }
+      hasSession.current = true;
+      if (type === 'SIGNED_IN') tokenStorage.clear();
+      tokenStorage.set(token);
+      if (required || switching) destroySocket();
+      else refreshSocketAuth();
+      dispatch({
+        type: type === 'SIGNED_IN' ? 'SIGN_IN' : 'TOKEN_REFRESHED',
+        accessToken: token,
+        mustChangePassword: required,
+      });
+      if (broadcast) channelRef.current?.postMessage(message);
+
+      if (!broadcast && !required && newSession) void loadProfile();
+    },
+    [loadProfile]
+  );
 
   // 跨标签页同步：监听其他标签页的 token 刷新 / 登出事件
   useEffect(() => {
@@ -83,12 +118,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     channel.onmessage = (event: MessageEvent<AuthBroadcastMessage>) => {
       const msg = event.data;
-      if (msg.type === 'TOKEN_REFRESHED') {
+      if (msg.type === 'TOKEN_REFRESHED' || msg.type === 'SIGNED_IN') {
         // 其他标签页刷新了 token，同步到本标签页内存
-        synchronizeToken(msg.token, false, true);
+        synchronizeToken(msg, false);
       } else if (msg.type === 'SIGNED_OUT') {
         // 其他标签页已登出，本标签页同步清除状态
-        clearLocalSession(false);
+        clearLocalSession('remote-logout');
       }
     };
 
@@ -101,11 +136,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // 注册 API 客户端的回调，使 token 刷新和强制登出能同步到 React 状态及其他标签页
   useEffect(() => {
     setAuthCallbacks({
-      onTokenRefreshed: (token) => {
-        synchronizeToken(token, true);
+      onTokenRefreshed: (token, required) => {
+        synchronizeToken({ type: 'TOKEN_REFRESHED', token, mustChangePassword: required }, true);
       },
       onUnauthorized: () => {
-        clearLocalSession(false);
+        clearLocalSession('session-ended');
         // 当前标签刷新失败不等于用户主动登出，不能让陈旧标签清空其他标签的会话。
       },
     });
@@ -116,55 +151,69 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // 使用单次 dispatch 将 accessToken / userProfile / isLoading 一起更新，避免多次
   // 独立 setState 触发多余渲染，从而减少子组件（如用户管理列表）的重复请求。
   useEffect(() => {
-    const restoreEpoch = sessionEpochRef.current;
+    const restoreEpoch = tokenRevision.current;
 
     if (!sessionRestoreRef.current) {
-      sessionRestoreRef.current = authApi.refresh().then(async ({ accessToken: newToken }) => {
-        // profile 接口受 Bearer 保护；必须先把刚刷新出的 token 写入内存，
-        // 否则它会触发第二次 refresh，进而使本次 restore 的 epoch 失效。
-        // 在显式登录/登出已改变会话后，陈旧 refresh 不得写入 token。
-        if (sessionEpochRef.current !== restoreEpoch) {
-          return { accessToken: newToken, userProfile: null };
-        }
+      sessionRestoreRef.current = authApi
+        .refresh()
+        .then(async ({ accessToken: newToken, mustChangePassword: required }) => {
+          // profile 接口受 Bearer 保护；必须先把刚刷新出的 token 写入内存，
+          // 否则它会触发第二次 refresh，进而使本次 restore 的 epoch 失效。
+          // 在显式登录/登出已改变会话后，陈旧 refresh 不得写入 token。
+          if (tokenRevision.current !== restoreEpoch) {
+            return { accessToken: newToken, userProfile: null };
+          }
 
-        tokenStorage.set(newToken);
-        const profile = await userManageApi.getProfile().catch(() => null);
-        return { accessToken: newToken, userProfile: profile };
-      });
+          hasSession.current = true;
+          tokenStorage.set(newToken);
+          if (required)
+            return { accessToken: newToken, mustChangePassword: true, userProfile: null };
+          const profileRequest = ++profileRevision.current;
+          const profile = await userManageApi.getProfile().catch(() => null);
+          return { accessToken: newToken, userProfile: profile, profileRequest };
+        });
     }
 
     let active = true;
     sessionRestoreRef.current
-      .then(({ accessToken: newToken, userProfile: profile }) => {
-        if (!active || sessionEpochRef.current !== restoreEpoch) return;
-        latestSynchronizedTokenRef.current = newToken;
-        refreshSocketAuth();
-        channelRef.current?.postMessage({ type: 'TOKEN_REFRESHED', token: newToken });
-        // 单次 dispatch → 单次渲染，auth 状态原子更新
-        dispatch({ type: 'AUTH_SUCCESS', accessToken: newToken, userProfile: profile });
-      })
+      .then(
+        ({
+          accessToken: newToken,
+          userProfile: profile,
+          mustChangePassword: required,
+          profileRequest,
+        }) => {
+          if (!active) return;
+          if (tokenRevision.current !== restoreEpoch) {
+            // 资料请求可能经 401 刷新凭据后成功。只接受同一身份的最新资料。
+            if (profileRequest !== undefined && profileRevision.current === profileRequest) {
+              dispatch({ type: 'PROFILE_LOADED', userProfile: profile });
+            }
+            return;
+          }
+          if (!required) refreshSocketAuth();
+          channelRef.current?.postMessage({
+            type: 'TOKEN_REFRESHED',
+            token: newToken,
+            ...(required && { mustChangePassword: true }),
+          });
+          // 单次 dispatch → 单次渲染，auth 状态原子更新
+          dispatch({
+            type: 'AUTH_SUCCESS',
+            accessToken: newToken,
+            userProfile: profile,
+            mustChangePassword: required,
+          });
+        }
+      )
       .catch(async () => {
-        if (!active || sessionEpochRef.current !== restoreEpoch) return;
+        if (!active || tokenRevision.current !== restoreEpoch) return;
 
         // 并发标签可能刚完成轮换并广播新 Token。给广播一个极短窗口；若收到，
         // 复用它恢复当前标签，避免先失败的旧请求把成功登录态覆盖成登出。
         await new Promise((resolve) => setTimeout(resolve, AUTH_SYNC_GRACE_MS));
-        if (!active) return;
-        const synchronizedToken = latestSynchronizedTokenRef.current;
-        if (synchronizedToken) {
-          const profile = await userManageApi.getProfile().catch(() => null);
-          if (active && latestSynchronizedTokenRef.current === synchronizedToken) {
-            dispatch({
-              type: 'AUTH_SUCCESS',
-              accessToken: synchronizedToken,
-              userProfile: profile,
-            });
-          }
-          return;
-        }
-
-        // refresh token 已过期或不存在，清除状态，由 AuthGuard 重定向到登录页
-        clearLocalSession(false);
+        if (!active || tokenRevision.current !== restoreEpoch) return;
+        clearLocalSession('session-ended');
       });
 
     return () => {
@@ -172,43 +221,51 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
   }, [clearLocalSession]);
 
-  const signIn = useCallback((token: string) => {
-    sessionEpochRef.current += 1;
-    latestSynchronizedTokenRef.current = token;
-    tokenStorage.set(token);
-    refreshSocketAuth();
-    dispatch({ type: 'SIGN_IN', accessToken: token });
-    channelRef.current?.postMessage({ type: 'TOKEN_REFRESHED', token });
-  }, []);
+  const signIn = useCallback(
+    (token: string, required = false) => {
+      synchronizeToken({ type: 'SIGNED_IN', token, mustChangePassword: required }, true);
+    },
+    [synchronizeToken]
+  );
 
-  const loadProfile = useCallback(async () => {
-    const profileEpoch = sessionEpochRef.current;
-    const profile = await userManageApi.getProfile().catch(() => null);
-    if (sessionEpochRef.current !== profileEpoch) return;
-    dispatch({ type: 'PROFILE_LOADED', userProfile: profile });
-  }, []);
+  const signOut = useCallback(
+    async (reason?: 'password-changed') => {
+      // 先让请求同步读取本次会话的令牌，不等待网络响应就清理本地状态。
+      const logout = authApi.logout();
+      clearLocalSession(reason ?? 'logout');
+      await logout.catch(() => undefined);
+    },
+    [clearLocalSession]
+  );
 
-  const signOut = useCallback(async () => {
-    clearLocalSession(true);
-    try {
-      await authApi.logout();
-    } catch {
-      // 本地状态已在网络请求前清除；注销接口失败不应恢复会话。
-    }
-  }, [clearLocalSession]);
-
+  const isAuthenticated = Boolean(accessToken);
   const value: AuthContextValue = useMemo(
     () => ({
-      isAuthenticated: !!accessToken,
+      isAuthenticated,
       isLoading,
+      mustChangePassword,
+      passwordChanged,
       role: userProfile?.role ?? null,
       userProfile,
       signIn,
       loadProfile,
       signOut,
     }),
-    [accessToken, isLoading, userProfile, signIn, loadProfile, signOut]
+    [
+      isAuthenticated,
+      isLoading,
+      mustChangePassword,
+      passwordChanged,
+      userProfile,
+      signIn,
+      loadProfile,
+      signOut,
+    ]
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider key={sessionKey} value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
 }

@@ -2,6 +2,7 @@ import type { SectorFlowItem } from 'src/api/market';
 
 import { useMemo } from 'react';
 import { varAlpha } from 'minimal-shared/utils';
+import { escape as escapeHtml } from 'es-toolkit/string';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -12,12 +13,14 @@ import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
+import { getAShareChartColor } from 'src/utils/market-color';
+import { yuanToYi, fFlowAxisYi, fSignedFlowYi } from 'src/utils/format-number';
+
 import { Chart, useChart } from 'src/components/chart';
 
 import { HeatmapScatterInsightPanel } from './heatmap-scatter-insight-panel';
 import { signedScatterYi, signedScatterPercent } from './heatmap-scatter-formatters';
 import {
-  yuanToYi,
   getScatterColor,
   getScatterSectorKey,
   pickScatterLabelKeys,
@@ -42,22 +45,6 @@ type TooltipPalette = {
   negative: string;
 };
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function tooltipColor(value: number | null, palette: TooltipPalette): string {
-  if (value == null || !Number.isFinite(value)) return palette.muted;
-  if (value > 0) return palette.positive;
-  if (value < 0) return palette.negative;
-  return palette.muted;
-}
-
 // 构建 tooltip HTML 字符串
 function buildTooltipHtml(
   sector: SectorFlowItem,
@@ -65,10 +52,9 @@ function buildTooltipHtml(
   topInflows: Array<{ name: string; mainNetInflow: number }>,
   palette: TooltipPalette
 ): string {
-  const netYi = Number.isFinite(sector.netAmount) ? yuanToYi(sector.netAmount) : null;
   const chgValue = Number.isFinite(sector.pctChange) ? sector.pctChange : null;
-  const chgColor = tooltipColor(chgValue, palette);
-  const flowTextColor = tooltipColor(netYi, palette);
+  const chgColor = getAShareChartColor(chgValue, palette);
+  const flowTextColor = getAShareChartColor(sector.netAmount, palette);
 
   const gainersHtml =
     topGainers.length > 0
@@ -78,7 +64,7 @@ function buildTooltipHtml(
             .slice(0, 5)
             .map((stock, index) => {
               const stockPct = stock.pctChg;
-              return `<div>${index + 1}. ${escapeHtml(stock.name)} <span style="color:${tooltipColor(stockPct, palette)}">${signedScatterPercent(stockPct)}</span></div>`;
+              return `<div>${index + 1}. ${escapeHtml(stock.name)} <span style="color:${getAShareChartColor(stockPct, palette)}">${signedScatterPercent(stockPct)}</span></div>`;
             })
             .join('')}
         </div>`
@@ -91,9 +77,9 @@ function buildTooltipHtml(
           ${topInflows
             .slice(0, 5)
             .map((stock, index) => {
-              // mainNetInflow 单位是万元，与 toYi 匹配
+              // mainNetInflow 单位为万元
               const inflowYi = stock.mainNetInflow / 10_000;
-              return `<div>${index + 1}. ${escapeHtml(stock.name)} <span style="color:${tooltipColor(inflowYi, palette)}">${inflowYi >= 0 ? '+' : ''}${inflowYi.toFixed(2)}亿</span></div>`;
+              return `<div>${index + 1}. ${escapeHtml(stock.name)} <span style="color:${getAShareChartColor(inflowYi, palette)}">${fSignedFlowYi(inflowYi)}</span></div>`;
             })
             .join('')}
         </div>`
@@ -223,7 +209,7 @@ export function HeatmapScatterChart({
   // ApexCharts 每个 series 都有独立 DOM 开销，减少 series 数量可大幅提升渲染速度
   const { series, pointToSector } = useMemo(() => {
     // 按颜色分组
-    const colorGroupMap = new Map<string, SectorFlowItem[]>();
+    const colorGroupMap = new Map<string, typeof scatterSectors>();
     for (const sector of scatterSectors) {
       const color = getScatterColor(sector.netAmount, colorPalette);
       if (!colorGroupMap.has(color)) colorGroupMap.set(color, []);
@@ -240,8 +226,8 @@ export function HeatmapScatterChart({
         data: items.map(
           (sector) =>
             [
-              sector.pctChange as number,
-              (sector.netAmount as number) / 100_000_000, // Y：仅做元→亿元单位换算，不预先舍入
+              sector.pctChange,
+              yuanToYi(sector.netAmount), // Y：仅做元→亿元单位换算，不预先舍入
               1, // 接口没有可信的规模字段，所有气泡使用固定尺寸。
             ] as [number, number, number]
         ),
@@ -259,7 +245,7 @@ export function HeatmapScatterChart({
       { min: -5, max: 5 }
     );
     const yBounds = computeLinearAxisBounds(
-      scatterSectors.map((sector) => sector.netAmount / 100_000_000),
+      scatterSectors.map((sector) => yuanToYi(sector.netAmount)),
       { min: -20, max: 20 }
     );
 
@@ -303,7 +289,7 @@ export function HeatmapScatterChart({
       max: yMax,
       tickAmount: 6,
       title: { text: '资金净流入 (亿元)' },
-      labels: { formatter: (value: number) => `${value.toFixed(0)}亿` },
+      labels: { formatter: fFlowAxisYi },
     },
     plotOptions: {
       bubble: {
@@ -415,7 +401,7 @@ export function HeatmapScatterChart({
           <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
             <LegendItem color="error" label="净流入" />
             <LegendItem color="success" label="净流出" />
-            <LegendItem color="text" label="低波动" />
+            <LegendItem color="text" label="净额为零" />
           </Stack>
         </Stack>
 
@@ -486,7 +472,7 @@ export function HeatmapScatterChart({
               />
             </Box>
 
-        <HeatmapScatterInsightPanel
+            <HeatmapScatterInsightPanel
               sectors={scatterSectors}
               insights={insights}
               onSectorClick={onSectorClick}

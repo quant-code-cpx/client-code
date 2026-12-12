@@ -115,7 +115,7 @@ export function StockTableToolbar({
   if (filters.highLiquidity === true) {
     conditionChips.push({
       key: 'highLiquidity',
-      label: '高流动性（成交额>1亿）',
+      label: '高流动性（成交额≥1亿）',
       onDelete: () => onFilterChange({ highLiquidity: false }),
     });
   }
@@ -138,7 +138,7 @@ export function StockTableToolbar({
     <Box sx={{ px: 2.5, py: 2 }}>
       <Toolbar
         disableGutters
-        sx={{ gap: 1.5, flexWrap: 'wrap', height: 'auto', minHeight: 'auto' }}
+        sx={{ gap: 1.5, flexWrap: 'nowrap', height: 'auto', minHeight: 'auto' }}
       >
         {/* 关键词搜索 */}
         <OutlinedInput
@@ -151,7 +151,7 @@ export function StockTableToolbar({
               <Iconify width={18} icon="eva:search-fill" sx={{ color: 'text.disabled' }} />
             </InputAdornment>
           }
-          sx={{ maxWidth: 240 }}
+          sx={{ minWidth: 0, flex: '1.25 1 0' }}
         />
 
         {/* 交易所 */}
@@ -205,6 +205,7 @@ export function StockTableToolbar({
         {/* 行业（多选） */}
         <Autocomplete
           multiple
+          limitTags={1}
           size="small"
           disableCloseOnSelect
           options={industries.map((it) => it.name)}
@@ -232,12 +233,13 @@ export function StockTableToolbar({
             );
           }}
           renderInput={(params) => <TextField {...params} label="行业" placeholder="多选" />}
-          sx={{ minWidth: 200 }}
+          sx={{ minWidth: 0, flex: 1 }}
         />
 
         {/* 地域（多选） */}
         <Autocomplete
           multiple
+          limitTags={1}
           size="small"
           disableCloseOnSelect
           options={areas.map((it) => it.name)}
@@ -265,28 +267,12 @@ export function StockTableToolbar({
             );
           }}
           renderInput={(params) => <TextField {...params} label="地域" placeholder="多选" />}
-          sx={{ minWidth: 180 }}
+          sx={{ minWidth: 0, flex: 1 }}
         />
-
-        <Box sx={{ flexGrow: 1 }} />
-
-        <StockColumnSettings visibleColumns={visibleColumns} onChange={onVisibleColumnsChange} />
-
-        <Button
-          variant="outlined"
-          startIcon={<Iconify icon="ic:round-filter-list" />}
-          onClick={onOpenScreener}
-        >
-          选股器
-        </Button>
       </Toolbar>
 
       {/* 第二行：快捷条件 + 已选条件 chips + 一键清空 */}
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{ mt: 1.5, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}
-      >
+      <Stack direction="row" sx={{ mt: 1.5, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
         <Chip
           label="高流动性"
           size="small"
@@ -309,29 +295,39 @@ export function StockTableToolbar({
           onClick={() => onFilterChange({ highDividend: !filters.highDividend })}
         />
 
-        {conditionChips.length > 0 && (
-          <>
-            <Box sx={{ width: '1px', height: 20, bgcolor: 'divider', mx: 0.5 }} />
-            {conditionChips.map((c) => (
-              <Chip
-                key={c.key}
-                label={c.label}
-                size="small"
-                variant="outlined"
-                onDelete={c.onDelete}
-              />
-            ))}
-            <Button
-              size="small"
-              color="inherit"
-              startIcon={<Iconify icon="solar:close-circle-bold" width={14} />}
-              onClick={onResetFilters}
-            >
-              清空全部
-            </Button>
-          </>
-        )}
+        <Box sx={{ flexGrow: 1 }} />
+
+        <StockColumnSettings visibleColumns={visibleColumns} onChange={onVisibleColumnsChange} />
+
+        <Button
+          variant="outlined"
+          startIcon={<Iconify icon="ic:round-filter-list" />}
+          onClick={onOpenScreener}
+        >
+          选股器
+        </Button>
       </Stack>
+      {conditionChips.length > 0 && (
+        <Stack direction="row" sx={{ mt: 1, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+          {conditionChips.map((c) => (
+            <Chip
+              key={c.key}
+              label={c.label}
+              size="small"
+              variant="outlined"
+              onDelete={c.onDelete}
+            />
+          ))}
+          <Button
+            size="small"
+            color="inherit"
+            startIcon={<Iconify icon="solar:close-circle-bold" width={14} />}
+            onClick={onResetFilters}
+          >
+            清空全部
+          </Button>
+        </Stack>
+      )}
     </Box>
   );
 }

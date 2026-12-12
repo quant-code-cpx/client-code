@@ -1,8 +1,4 @@
-import type {
-  SignalHistoryGroup,
-  SignalForwardWindow,
-  SignalHistoryViewMode,
-} from 'src/api/signal';
+import type { SignalHistoryGroup, SignalForwardWindow } from 'src/api/signal';
 
 import { useState } from 'react';
 import { varAlpha } from 'minimal-shared/utils';
@@ -35,7 +31,6 @@ type Props = {
   index: number;
   forwardWindow: SignalForwardWindow;
   showHold: boolean;
-  viewMode: SignalHistoryViewMode;
   alertThreshold?: number;
   onOpenDay: (group: SignalHistoryGroup) => void;
 };
@@ -45,7 +40,6 @@ export function SignalHistoryGroupCard({
   index,
   forwardWindow,
   showHold,
-  viewMode,
   alertThreshold,
   onOpenDay,
 }: Props) {
@@ -96,11 +90,6 @@ export function SignalHistoryGroupCard({
               <Label color="default" variant="soft">
                 持有 {counts.hold}
               </Label>
-              {viewMode === 'position' && (
-                <Label color="info" variant="soft">
-                  持仓状态
-                </Label>
-              )}
             </Box>
             {group.generatedAt && (
               <Typography variant="caption" color="text.secondary">
@@ -157,10 +146,8 @@ export function SignalHistoryGroupCard({
                   <TableCell align="right">现权重</TableCell>
                   <TableCell align="right">目标W</TableCell>
                   <TableCell align="right">置信度</TableCell>
-                  <TableCell align="right">T+1</TableCell>
-                  <TableCell align="right">T+5</TableCell>
-                  <TableCell align="right">T+20</TableCell>
-                  <TableCell align="right">超额</TableCell>
+                  <TableCell align="right">T+{forwardWindow} 收益</TableCell>
+                  <TableCell align="right">T+{forwardWindow} 超额</TableCell>
                   <TableCell align="right">
                     <Box
                       component="span"
@@ -178,7 +165,6 @@ export function SignalHistoryGroupCard({
                     key={`${signal.tsCode}-${signal.action}`}
                     signal={signal}
                     tradeDate={group.tradeDate}
-                    forwardWindow={forwardWindow}
                     alertThreshold={alertThreshold}
                   />
                 ))}

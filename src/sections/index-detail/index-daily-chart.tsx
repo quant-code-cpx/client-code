@@ -82,7 +82,7 @@ export function IndexDailyChart({ tsCode }: Props) {
     {
       name: '成交额（亿）',
       type: 'column' as const,
-      data: data.map((d) => Number((d.amount / 100000).toFixed(2))),
+      data: data.map((d) => (d.amount == null ? null : Number((d.amount / 100000).toFixed(2)))),
     },
   ];
 
@@ -116,7 +116,7 @@ export function IndexDailyChart({ tsCode }: Props) {
       <CardContent sx={{ p: 3 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-            日K线走势
+            指数日线与成交额
           </Typography>
           <ToggleButtonGroup
             size="small"

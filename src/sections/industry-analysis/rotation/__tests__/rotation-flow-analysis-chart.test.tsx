@@ -7,6 +7,10 @@ import { renderWithProviders } from 'src/test/test-utils';
 import { RotationFlowAnalysisChart } from '../rotation-flow-analysis-chart';
 
 type ChartMockProps = {
+  options: {
+    dataLabels: { formatter: (value: number) => string };
+    tooltip: { custom: (point: { dataPointIndex: number }) => string };
+  };
   series: Array<{ name: string; data: number[] }>;
 };
 
@@ -53,6 +57,7 @@ describe('RotationFlowAnalysisChart', () => {
           outflowAmountYuan: 250_000_000,
         }),
         flow({ name: '电子', netInflowYuan: 100_000_000 }),
+        flow({ name: '银行&保险', netInflowYuan: -300_000 }),
       ],
     });
 
@@ -61,6 +66,10 @@ describe('RotationFlowAnalysisChart', () => {
     await screen.findByTestId('rotation-flow-analysis-chart');
     const latestCall = chartMock.mock.calls.at(-1);
 
-    expect(latestCall?.[0].series).toEqual([{ name: '净流入', data: [1, -2.5] }]);
+    expect(latestCall?.[0].series).toEqual([{ name: '净流入', data: [1, -0.003, -2.5] }]);
+    expect(latestCall?.[0].options.dataLabels.formatter(-0.003)).toBe('-30.00万');
+    const tip = latestCall?.[0].options.tooltip.custom({ dataPointIndex: 1 });
+    expect(tip).toContain('银行&amp;保险');
+    expect(tip).toContain('-30.00万');
   });
 });

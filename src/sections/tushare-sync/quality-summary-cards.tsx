@@ -24,7 +24,7 @@ function StatCard({ label, value, color, subLabel }: StatCardProps) {
         {label}
       </Typography>
       {subLabel && (
-        <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           {subLabel}
         </Typography>
       )}
@@ -72,17 +72,19 @@ export function QualitySummaryCards({ summary, loading, showEmptyState = true }:
   const crossTotal =
     summary.crossTableCounts.pass + summary.crossTableCounts.warn + summary.crossTableCounts.fail;
   const crossStatus =
-    summary.crossTableCounts.fail > 0
-      ? {
-          label: `${summary.crossTableCounts.fail} 项失败`,
-          color: 'error.main',
-        }
-      : summary.crossTableCounts.warn > 0
+    crossTotal === 0
+      ? { label: '尚未检查', color: 'text.secondary' }
+      : summary.crossTableCounts.fail > 0
         ? {
-            label: `${summary.crossTableCounts.warn} 项警告`,
-            color: 'warning.main',
+            label: `${summary.crossTableCounts.fail} 项失败`,
+            color: 'error.main',
           }
-        : { label: '全部通过', color: 'success.main' };
+        : summary.crossTableCounts.warn > 0
+          ? {
+              label: `${summary.crossTableCounts.warn} 项警告`,
+              color: 'warning.main',
+            }
+          : { label: '全部通过', color: 'success.main' };
 
   return (
     <Grid container spacing={2} sx={{ mb: 3 }}>

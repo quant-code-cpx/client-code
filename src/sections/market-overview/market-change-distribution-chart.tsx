@@ -32,6 +32,7 @@ export function MarketChangeDistributionChart({ tradeDate, refreshKey }: Props) 
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData(null);
 
     fetchChangeDistribution({ trade_date: tradeDate })
       .then((res) => {
@@ -92,17 +93,6 @@ export function MarketChangeDistributionChart({ tradeDate, refreshKey }: Props) 
           sx={{ mb: 2, flexShrink: 0 }}
         >
           <Typography variant="h6">涨跌幅分布</Typography>
-
-          {data != null && (
-            <Stack direction="row" spacing={2}>
-              <Typography variant="caption" sx={{ color: 'error.main' }}>
-                涨停&nbsp;{data.limitUp ?? 0}&nbsp;家
-              </Typography>
-              <Typography variant="caption" sx={{ color: 'success.main' }}>
-                跌停&nbsp;{data.limitDown ?? 0}&nbsp;家
-              </Typography>
-            </Stack>
-          )}
         </Stack>
 
         {error && (

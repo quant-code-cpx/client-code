@@ -19,58 +19,21 @@ import { Chart, useChart } from 'src/components/chart';
 
 // ----------------------------------------------------------------------
 
-const DEFAULT_SECTOR_OPTIONS = [
-  '银行',
-  '非银金融',
-  '电力设备',
-  '计算机',
-  '医药生物',
-  '食品饮料',
-  '汽车',
-  '机械设备',
-  '建筑材料',
-  '建筑装饰',
-  '农林牧渔',
-  '钢铁',
-  '有色金属',
-  '化工',
-  '煤炭',
-  '石油石化',
-  '通信',
-  '传媒',
-  '电子',
-  '纺织服装',
-  '家用电器',
-  '商贸零售',
-  '国防军工',
-  '轻工制造',
-  '美容护理',
-  '房地产',
-  '公用事业',
-  '交通运输',
-  '环保',
-  '综合',
-];
-
 const MAX_SECTORS = 8;
 
-// Period label for chart series name: "5d" → "5天"
-function periodLabel(key: string): string {
-  const n = Number(key.replace('d', ''));
-  if (n >= 250) return '1年';
-  if (n >= 120) return '6月';
-  if (n >= 60) return '3月';
-  if (n >= 20) return '1月';
-  if (n >= 5) return '1周';
-  return `${n}天`;
+function periodLabel(days: number): string {
+  const labels: Record<number, string> = { 5: '1周', 20: '1月', 60: '3月', 120: '6月', 250: '1年' };
+  return labels[days] ?? `${days}天`;
 }
 
 function formatChartPercent(value: string | number | number[] | null | undefined): string {
+  if (value == null) return '-';
   const num = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(num) ? `${num > 0 ? '+' : ''}${num.toFixed(1)}%` : '-';
 }
 
 function formatTooltipPercent(value: string | number | number[] | null | undefined): string {
+  if (value == null) return '-';
   const num = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(num) ? `${num > 0 ? '+' : ''}${num.toFixed(2)}%` : '-';
 }
@@ -94,6 +57,7 @@ export function RotationReturnComparisonChart({ tradeDate, period, refreshKey }:
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData(null);
 
     const periodDays = period ? periodToDays(period) : undefined;
 
@@ -124,19 +88,21 @@ export function RotationReturnComparisonChart({ tradeDate, period, refreshKey }:
 
   // Apply sector filter; if nothing selected use top 15 (by first period return)
   const allSectors = data?.sectors ?? [];
+  const names = new Map(allSectors.map((s) => [s.tsCode ?? s.name, s.name]));
+  const options = Array.from(names.keys());
   const filteredSectors =
     selectedSectors.length > 0
-      ? allSectors.filter((s) => selectedSectors.includes(s.name))
+      ? allSectors.filter((s) => selectedSectors.includes(s.tsCode ?? s.name))
       : allSectors.slice(0, 15);
 
   // 后端当前不提供基准序列；周期键取自行业数据，避免伪造 0 收益基准。
-  const periodKeys = data?.sectors[0]?.data.map((d) => d.tradeDate) ?? [];
+  const periodKeys = data?.periods ?? [];
 
   // Build grouped bar series: one series per period
   const barSeries = periodKeys.map((pk) => ({
     name: periodLabel(pk),
     data: filteredSectors.map((s) => {
-      const point = s.data.find((d) => d.tradeDate === pk);
+      const point = s.data.find((d) => d.periodDays === pk);
       return point?.cumReturn == null ? null : Math.round(point.cumReturn * 100) / 100;
     }),
   }));
@@ -195,19 +161,28 @@ export function RotationReturnComparisonChart({ tradeDate, period, refreshKey }:
         <Autocomplete
           multiple
           size="small"
-          options={DEFAULT_SECTOR_OPTIONS}
+          options={options}
+          loading={loading}
+          getOptionLabel={(code) => names.get(code) ?? code}
           value={selectedSectors}
           onChange={handleSectorChange}
-          freeSolo
           renderValue={(value, getItemProps) =>
             value.map((option, index) => {
               const { key, ...itemProps } = getItemProps({ index });
-              return <Chip key={key} label={option} size="small" {...itemProps} />;
+              return (
+                <Chip
+                  key={key}
+                  label={names.get(option) ?? (loading ? option : option + '（本期无数据）')}
+                  size="small"
+                  {...itemProps}
+                />
+              );
             })
           }
           renderInput={(params) => (
             <TextField
               {...params}
+              label="选择行业"
               placeholder={selectedSectors.length === 0 ? '不选默认显示前15个行业，可搜索' : ''}
               size="small"
             />

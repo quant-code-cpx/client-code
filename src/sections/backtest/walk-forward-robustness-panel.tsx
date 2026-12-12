@@ -72,12 +72,14 @@ function RatioLine({ label, value }: { label: string; value: number | null }) {
 export function WalkForwardRobustnessPanel({ detail }: Props) {
   const stats = computeRobustnessStats(detail);
   const paramKeys = getEnabledParamKeys(detail.windows);
-  const completedWindows = detail.windows.filter((item) => item.oosReturn !== null);
+  const completedWindows = detail.windows.filter(
+    (item) => item.status !== 'FAILED' && Number.isFinite(item.oosReturn)
+  );
 
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, md: 4 }}>
-        <DiagnosticCard title="综合评级" helper="结合 WFE、负窗口占比与 OOS 夏普生成前端兜底评级">
+        <DiagnosticCard title="综合评级" helper="结合 WFE、负窗口占比与 OOS 夏普估算评级">
           <Stack spacing={2}>
             <Box
               sx={(theme) => ({
@@ -94,14 +96,16 @@ export function WalkForwardRobustnessPanel({ detail }: Props) {
                 {formatPercentValue(stats.wfe, 1)}
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                {stats.wfeEstimated ? 'WFE 暂由窗口均值估算' : '后端返回 WFE'}
+                {stats.wfeEstimated
+                  ? 'WFE 用配对窗口的 30 日等效收益均值估算，样本内均值须为正'
+                  : '后端返回 WFE'}
               </Typography>
             </Box>
             <RatioLine
               label="负 OOS 窗口占比"
               value={detail.oosNegativeWindowRate ?? stats.negativeWindowRate}
             />
-            <RatioLine label="IS-OOS 衰减" value={stats.degradation} />
+            <RatioLine label="30 日 IS-OOS 衰减" value={stats.degradation} />
           </Stack>
         </DiagnosticCard>
       </Grid>

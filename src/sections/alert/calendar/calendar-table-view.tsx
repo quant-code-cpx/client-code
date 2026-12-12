@@ -19,6 +19,8 @@ import Typography from '@mui/material/Typography';
 import TableSortLabel from '@mui/material/TableSortLabel';
 import TableContainer from '@mui/material/TableContainer';
 
+import { compareNullableNumber } from 'src/utils/compare-nullable-number';
+
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
@@ -80,7 +82,7 @@ export function CalendarTableView({ events, onSelectEvent, onBatchSubscribe }: P
       if (sortKey === 'date') cmp = a.event.date.localeCompare(b.event.date);
       else if (sortKey === 'tsCode') cmp = a.event.tsCode.localeCompare(b.event.tsCode);
       else if (sortKey === 'impact') {
-        cmp = (a.event.impactScore ?? 0) - (b.event.impactScore ?? 0);
+        return compareNullableNumber(a.event.impactScore, b.event.impactScore, sortOrder);
       }
       return sortOrder === 'asc' ? cmp : -cmp;
     });

@@ -52,10 +52,30 @@ describe('SignalLatestSummary', () => {
     expect(screen.getByText('总信号').nextElementSibling).toHaveTextContent('3');
   });
 
+  it('关联信息缺失时不推断为未关联', () => {
+    renderWithProviders(
+      <SignalLatestSummary
+        data={{
+          ...data,
+          portfolioId: undefined,
+          portfolioName: undefined,
+          benchmarkName: undefined,
+          benchmarkTsCode: undefined,
+        }}
+      />
+    );
+    expect(screen.getByText('关联组合').nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText('基准').nextElementSibling).toHaveTextContent('—');
+    expect(screen.queryByText('未关联')).not.toBeInTheDocument();
+  });
+
   it('鼠标与键盘均可下钻操作类别，总计不可点击', async () => {
     const onJump = vi.fn();
     const { user } = renderWithProviders(
-      <SignalLatestSummary data={{ ...data, portfolioName: null, benchmarkName: null }} onJumpToAction={onJump} />
+      <SignalLatestSummary
+        data={{ ...data, portfolioId: null, portfolioName: null, benchmarkName: null }}
+        onJumpToAction={onJump}
+      />
     );
 
     const buy = screen.getByRole('button', { name: '查看买入信号：1' });

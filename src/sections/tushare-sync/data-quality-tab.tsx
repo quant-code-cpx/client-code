@@ -1,14 +1,14 @@
 import type { SyntheticEvent } from 'react';
 import type {
+  QualityJob,
   RepairSummary,
   ValidationLogItem,
   RepairQueueStatus,
   QualityCheckSummary,
   QualityHealthStatus,
-  DataQualityCheckItem,
 } from 'src/api/tushare-sync';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -26,8 +26,12 @@ import AccordionDetails from '@mui/material/AccordionDetails';
 import CircularProgress from '@mui/material/CircularProgress';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
+import { useListRequest } from 'src/hooks/use-list-request';
+
+import { fDateTime } from 'src/utils/format-time';
+
 import { tushareSyncApi } from 'src/api/tushare-sync';
-import { useSyncNotification } from 'src/contexts/sync-notification-context';
+import { useLastQualitySummary } from 'src/contexts/sync-notification-context';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -38,8 +42,25 @@ import { CrossTableCheckPanel } from './cross-table-check-panel';
 import { QualityHealthAccordion } from './quality-health-accordion';
 import { DataQualityReportTable } from './data-quality-report-table';
 
+import type { ManualCheckResult } from './cross-table-check-panel';
+
+const JOB_STATUS: Record<QualityJob['status'], string> = {
+  PENDING: '排队中',
+  RUNNING: '检查中',
+  RETRY: '等待重试',
+  COMPLETED: '已完成',
+  DEAD: '检查失败',
+};
+
+type SubmittedCheck = {
+  id: string;
+  job?: QualityJob;
+  loading?: boolean;
+  error?: string;
+};
+
 type QualityPanel = 'health' | 'tools' | 'results';
-type QualityErrorKey = 'health' | 'summary' | 'report' | 'validation' | 'repair';
+type QualityErrorKey = 'health' | 'summary' | 'validation' | 'repair';
 
 type Props = {
   isReadOnly?: boolean;
@@ -61,15 +82,44 @@ function getInitialPanel(): QualityPanel {
   return 'health';
 }
 
+function useQualityReport(refreshKey: number) {
+  const [qualityDays, setQualityDays] = useState(7);
+  const load = useCallback(
+    (signal: AbortSignal) => tushareSyncApi.getQualityReport(qualityDays, signal),
+    [qualityDays]
+  );
+  const {
+    data,
+    loading: reportLoading,
+    error: reportError,
+    reload: fetchQualityReport,
+  } = useListRequest(load, { refreshKey, errorMessage: '获取质量报告失败' });
+  return {
+    qualityDays,
+    setQualityDays,
+    qualityReport: data ?? [],
+    reportLoading,
+    reportError,
+    fetchQualityReport,
+  };
+}
+
 export function DataQualityTab({
   isReadOnly = false,
   refreshKey = 0,
   focusPanel,
   focusRequest = 0,
 }: Props) {
-  const [qualityDays, setQualityDays] = useState(7);
-  const [qualityReport, setQualityReport] = useState<DataQualityCheckItem[]>([]);
-  const [reportLoading, setReportLoading] = useState(true);
+  const [jobs, setJobs] = useState<SubmittedCheck[]>([]);
+  const [manualResult, setManualResult] = useState<ManualCheckResult | null>(null);
+  const {
+    qualityDays,
+    setQualityDays,
+    qualityReport,
+    reportLoading,
+    reportError,
+    fetchQualityReport,
+  } = useQualityReport(refreshKey);
   const [checkTriggering, setCheckTriggering] = useState(false);
 
   const [validationLogs, setValidationLogs] = useState<ValidationLogItem[]>([]);
@@ -100,7 +150,7 @@ export function DataQualityTab({
     severity: 'success' | 'info' | 'warning' | 'error' = 'info'
   ) => setSnackbar({ open: true, message, severity });
 
-  const { lastQualitySummary } = useSyncNotification();
+  const lastQualitySummary = useLastQualitySummary();
 
   const setBlockError = useCallback((key: QualityErrorKey, message: string) => {
     setErrors((current) => ({ ...current, [key]: message }));
@@ -151,19 +201,6 @@ export function DataQualityTab({
     }
   }, [clearBlockError, setBlockError]);
 
-  const fetchQualityReport = useCallback(async (days: number) => {
-    setReportLoading(true);
-    clearBlockError('report');
-    try {
-      const data = await tushareSyncApi.getQualityReport(days);
-      setQualityReport(data);
-    } catch (err) {
-      setBlockError('report', err instanceof Error ? err.message : '获取质量报告失败');
-    } finally {
-      setReportLoading(false);
-    }
-  }, [clearBlockError, setBlockError]);
-
   const fetchValidationLogs = useCallback(async () => {
     setValidationLoading(true);
     clearBlockError('validation');
@@ -193,18 +230,9 @@ export function DataQualityTab({
   useEffect(() => {
     fetchHealthStatus();
     fetchQualitySummary();
-    fetchQualityReport(qualityDays);
     fetchValidationLogs();
     fetchRepairStatus();
-  }, [
-    fetchHealthStatus,
-    fetchQualityReport,
-    fetchQualitySummary,
-    fetchRepairStatus,
-    fetchValidationLogs,
-    qualityDays,
-    refreshKey,
-  ]);
+  }, [fetchHealthStatus, fetchQualitySummary, fetchRepairStatus, fetchValidationLogs, refreshKey]);
 
   useEffect(() => {
     if (!focusPanel || focusRequest === 0) return;
@@ -216,25 +244,48 @@ export function DataQualityTab({
     }
   }, [focusPanel, focusRequest]);
 
+  const previousSummary = useRef(lastQualitySummary);
   useEffect(() => {
-    if (!lastQualitySummary) return;
+    if (!lastQualitySummary || previousSummary.current === lastQualitySummary) return;
+    previousSummary.current = lastQualitySummary;
     setQualitySummary(lastQualitySummary);
-    fetchHealthStatus();
-    fetchQualityReport(qualityDays);
-    fetchRepairStatus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastQualitySummary]);
+    void fetchHealthStatus();
+    fetchQualityReport();
+    void fetchRepairStatus();
+  }, [lastQualitySummary, fetchHealthStatus, fetchQualityReport, fetchRepairStatus]);
 
   const handleTriggerCheck = async () => {
     if (isReadOnly) return;
     setCheckTriggering(true);
     try {
       const res = await tushareSyncApi.triggerQualityCheck();
-      showSnackbar(res.message || '检查已提交，结果稍后更新', 'info');
+      setJobs((current) => [{ id: res.jobId }, ...current.filter((item) => item.id !== res.jobId)]);
+      showSnackbar('质量检查已提交，可查询任务状态。', 'info');
     } catch (err) {
       showSnackbar(err instanceof Error ? err.message : '提交失败，请重试', 'error');
     } finally {
       setCheckTriggering(false);
+    }
+  };
+
+  const checkJobStatus = async (id: string) => {
+    const update = (changes: Partial<SubmittedCheck>) =>
+      setJobs((current) =>
+        current.map((item) => (item.id === id ? { ...item, ...changes } : item))
+      );
+    update({ loading: true, error: '' });
+    try {
+      const job = await tushareSyncApi.getQualityJob(id);
+      update({ job, loading: false });
+      if (job.status === 'COMPLETED') {
+        void fetchHealthStatus();
+        void fetchQualitySummary();
+      }
+    } catch (error) {
+      update({
+        loading: false,
+        error: error instanceof Error ? error.message : '任务状态查询失败',
+      });
     }
   };
 
@@ -243,8 +294,8 @@ export function DataQualityTab({
     setCrossCheckTriggering(true);
     try {
       const result = await tushareSyncApi.runCrossTableCheck(crossCheckMode);
-      setQualityReport((prev) => [...prev.filter((r) => r.checkType !== 'cross-table'), ...result]);
-      showSnackbar(`跨表对账完成（${crossCheckMode} 模式）`, 'success');
+      setManualResult({ mode: crossCheckMode, rows: result, receivedAt: new Date() });
+      showSnackbar(`本次对账返回 ${result.length} 项结果`, 'info');
     } catch {
       showSnackbar('跨表对账执行失败', 'error');
     } finally {
@@ -353,8 +404,35 @@ export function DataQualityTab({
             </Tooltip>
           </Box>
 
+          {jobs.map(({ id, job, loading, error }) => (
+            <Alert
+              key={id}
+              sx={{ mb: 2 }}
+              severity={
+                error || job?.status === 'DEAD'
+                  ? 'error'
+                  : job?.status === 'COMPLETED'
+                    ? 'success'
+                    : 'info'
+              }
+              action={
+                <Button size="small" loading={loading} onClick={() => checkJobStatus(id)}>
+                  查询任务状态
+                </Button>
+              }
+            >
+              质量检查 {id} · {job ? JOB_STATUS[job.status] : '已提交'}
+              {job?.completedAt && ` · ${fDateTime(job.completedAt)}`}
+              {error && ` · ${error}，请重试`}
+              {job?.status === 'DEAD' && job.lastError && ` · ${job.lastError}`}
+            </Alert>
+          ))}
+
           <Card sx={{ mb: 3, px: 3, py: 2 }}>
             <CrossTableCheckPanel
+              manualResult={manualResult}
+              historyError={reportError}
+              onRetryHistory={fetchQualityReport}
               rows={crossTableRows}
               loading={reportLoading}
               triggering={crossCheckTriggering}
@@ -424,17 +502,17 @@ export function DataQualityTab({
                 质量检查报告
               </Typography>
             </Box>
-            {errors.report && (
+            {reportError && (
               <Alert
                 severity="error"
                 sx={{ mx: 3, mb: 2 }}
                 action={
-                  <Button color="inherit" size="small" onClick={() => fetchQualityReport(qualityDays)}>
+                  <Button color="inherit" size="small" onClick={fetchQualityReport}>
                     重试
                   </Button>
                 }
               >
-                {errors.report}
+                {reportError}
                 {qualityReport.length > 0 ? '，当前展示上次成功快照。' : ''}
               </Alert>
             )}
@@ -442,7 +520,7 @@ export function DataQualityTab({
               rows={nonCrossRows}
               loading={reportLoading}
               days={qualityDays}
-              showEmptyState={!errors.report}
+              showEmptyState={!reportError}
             />
           </Card>
 

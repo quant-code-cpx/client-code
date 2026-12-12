@@ -1,7 +1,5 @@
 import type { FactorDef } from 'src/api/factor';
 
-import dayjs from 'dayjs';
-
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
@@ -16,8 +14,12 @@ import Typography from '@mui/material/Typography';
 import FormControl from '@mui/material/FormControl';
 import Autocomplete from '@mui/material/Autocomplete';
 
+import { parseTradeDate } from 'src/utils/format-time';
+
 import { Iconify } from 'src/components/iconify';
 import { DatePicker } from 'src/components/date-picker';
+
+import { shanghaiToday } from './factor-trade-date';
 
 // ----------------------------------------------------------------------
 
@@ -71,6 +73,8 @@ export function FactorCorrelationParams({
   onCalculate,
   hasResult,
 }: Props) {
+  const selectedDate = parseTradeDate(tradeDate);
+  const today = shanghaiToday();
   const allFactorNames = allFactors.map((f) => f.name);
   const reachedLimit = selectedFactors.length >= MAX_FACTORS;
   const tooFew = selectedFactors.length < MIN_FACTORS;
@@ -111,12 +115,7 @@ export function FactorCorrelationParams({
             value.map((name, index) => {
               const { key, ...itemProps } = getItemProps({ index });
               return (
-                <Chip
-                  key={key}
-                  label={factorLabelMap[name] ?? name}
-                  {...itemProps}
-                  size="small"
-                />
+                <Chip key={key} label={factorLabelMap[name] ?? name} {...itemProps} size="small" />
               );
             })
           }
@@ -132,9 +131,9 @@ export function FactorCorrelationParams({
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="flex-start">
         <DatePicker
           label="分析日期"
-          value={tradeDate ? dayjs(tradeDate) : null}
+          value={selectedDate}
           onChange={(v) => onChangeTradeDate(v?.format('YYYY-MM-DD') ?? '')}
-          maxDate={dayjs()}
+          maxDate={today}
         />
 
         <FormControl size="small" sx={{ minWidth: 140 }}>
@@ -185,7 +184,7 @@ export function FactorCorrelationParams({
         <Button
           variant="contained"
           onClick={onCalculate}
-          disabled={loading === true || tooFew}
+          disabled={loading === true || tooFew || !selectedDate || selectedDate.isAfter(today)}
           startIcon={<Iconify icon="solar:play-bold" />}
         >
           {paramsDirty && hasResult ? '重新计算' : '计算相关性'}

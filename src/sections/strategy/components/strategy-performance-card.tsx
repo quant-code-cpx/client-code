@@ -1,10 +1,12 @@
 import type { Strategy, StrategyPerformance } from 'src/api/strategy';
 
-import { useState, useEffect } from 'react';
+import { useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Tooltip from '@mui/material/Tooltip';
 import Skeleton from '@mui/material/Skeleton';
@@ -13,6 +15,9 @@ import Typography from '@mui/material/Typography';
 import CardHeader from '@mui/material/CardHeader';
 import CardContent from '@mui/material/CardContent';
 
+import { useListRequest } from 'src/hooks/use-list-request';
+
+import { fmtTradeDate } from 'src/utils/format-time';
 import { fRatioPercent } from 'src/utils/format-number';
 
 import { getStrategyPerformance } from 'src/api/strategy';
@@ -28,36 +33,22 @@ interface StrategyPerformanceCardProps {
 /** 最新一次回测的 4 大 KPI + NAV 迷你折线图（Sparkline） */
 export function StrategyPerformanceCard({ strategy }: StrategyPerformanceCardProps) {
   const theme = useTheme();
-  const [perf, setPerf] = useState<StrategyPerformance | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError('');
-    getStrategyPerformance(strategy.id)
-      .then((data) => {
-        if (!cancelled) setPerf(data);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        const message = err instanceof Error ? err.message : '';
-        // 后端尚未实现 /api/strategies/performance 时会返回 "Cannot POST ..."，
-        // 直接展示给用户体验不佳，改为统一文案。
-        if (/Cannot (POST|GET)/i.test(message) || /404/.test(message)) {
-          setError('业绩数据暂不可用');
-        } else {
-          setError(message || '加载业绩数据失败');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [strategy.id]);
+  const load = useCallback(
+    (signal: AbortSignal) => getStrategyPerformance(strategy.id, signal),
+    [strategy.id]
+  );
+  const { data, loading, error, reload } = useListRequest(load, {
+    errorMessage: '加载业绩快照失败',
+  });
+  const perf =
+    data &&
+    (data.navSeries?.length ||
+      data.baseline ||
+      [data.totalReturn, data.annualizedReturn, data.sharpeRatio, data.maxDrawdown].some(
+        (value) => value != null
+      ))
+      ? data
+      : null;
 
   return (
     <Card>
@@ -65,7 +56,7 @@ export function StrategyPerformanceCard({ strategy }: StrategyPerformanceCardPro
         title="业绩快照"
         subheader={
           perf?.navSeries?.length
-            ? `${perf.navSeries[0]?.date ?? ''} ~ ${perf.navSeries[perf.navSeries.length - 1]?.date ?? ''}`
+            ? `${fmtTradeDate(perf.navSeries[0].date)} ~ ${fmtTradeDate(perf.navSeries[perf.navSeries.length - 1].date)}`
             : undefined
         }
         slotProps={{
@@ -84,12 +75,19 @@ export function StrategyPerformanceCard({ strategy }: StrategyPerformanceCardPro
         )}
 
         {!loading && error && (
-          <Typography variant="body2" color="text.secondary">
-            {error}
-          </Typography>
+          <Alert
+            severity="error"
+            action={
+              <Button onClick={reload} color="inherit" size="small">
+                重试
+              </Button>
+            }
+          >
+            {/Cannot (POST|GET)|404/i.test(error) ? '业绩数据暂不可用' : error}
+          </Alert>
         )}
 
-        {!loading && !error && (
+        {!loading && !error && perf && (
           <>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 2, mb: 2 }}>
               <KpiItem label="累计收益" value={perf?.totalReturn ?? null} format="percent" />
@@ -187,6 +185,47 @@ function KpiItem({ label, value, format, isDrawdown }: KpiItemProps) {
 
 // ----------------------------------------------------------------------
 
+const W = 280;
+const H = 60;
+const PAD = 4;
+
+export function buildNavPaths(
+  series: StrategyPerformance['navSeries'],
+  baseline: StrategyPerformance['navSeries'] | null
+) {
+  const normalize = (points: StrategyPerformance['navSeries']) => {
+    const sorted = points
+      .filter((point) => Number.isFinite(point.nav))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (sorted.length < 2 || sorted[0].nav <= 0) return [];
+    return sorted.map(({ date, nav }) => ({ date, nav: nav / sorted[0].nav }));
+  };
+  const strategy = normalize(series);
+  const benchmark = normalize(baseline ?? []);
+  const all = [...strategy, ...benchmark];
+  const dates = new Map(
+    [...new Set(all.map((point) => point.date))].sort().map((date, i) => [date, i])
+  );
+  const values = all.map((point) => point.nav);
+  const min = Math.min(...values);
+  const range = Math.max(...values) - min;
+  const path = (points: typeof strategy) =>
+    points
+      .map(({ date, nav }, i) => {
+        const x = PAD + ((dates.get(date) ?? 0) / Math.max(1, dates.size - 1)) * (W - 2 * PAD);
+        const y = range ? H - PAD - ((nav - min) / range) * (H - 2 * PAD) : H / 2;
+        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+  return {
+    strategyPath: path(strategy),
+    benchmarkPath: path(benchmark),
+    baselineChange: benchmark.length
+      ? ((benchmark[benchmark.length - 1].nav - 1) * 100).toFixed(2)
+      : null,
+  };
+}
+
 /** 简易 SVG Sparkline，不引入额外图表库 */
 function NavSparkline({
   series,
@@ -198,35 +237,14 @@ function NavSparkline({
   color: string | undefined;
 }) {
   const theme = useTheme();
-  const W = 280;
-  const H = 60;
-  const PAD = 4;
-
-  const toPath = (data: Array<{ nav: number }>) => {
-    const minV = Math.min(...data.map((d) => d.nav));
-    const maxV = Math.max(...data.map((d) => d.nav));
-    const range = maxV - minV || 1;
-    return data
-      .map((d, i) => {
-        const x = PAD + (i / (data.length - 1)) * (W - PAD * 2);
-        const y = H - PAD - ((d.nav - minV) / range) * (H - PAD * 2);
-        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
-  };
-
-  const baselineChange = baseline?.length
-    ? (((baseline[baseline.length - 1]?.nav ?? 1) / (baseline[0]?.nav ?? 1) - 1) * 100).toFixed(
-        2
-      )
-    : null;
-
+  const { strategyPath, benchmarkPath, baselineChange } = buildNavPaths(series, baseline);
+  if (!strategyPath) return null;
   return (
     <Box>
       <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', overflow: 'visible' }}>
-        {baseline && baseline.length > 1 && (
+        {benchmarkPath && (
           <path
-            d={toPath(baseline)}
+            d={benchmarkPath}
             fill="none"
             stroke={theme.palette.text.disabled}
             strokeWidth={1}
@@ -234,7 +252,7 @@ function NavSparkline({
           />
         )}
         <path
-          d={toPath(series)}
+          d={strategyPath}
           fill="none"
           stroke={color ?? theme.palette.text.primary}
           strokeWidth={1.5}

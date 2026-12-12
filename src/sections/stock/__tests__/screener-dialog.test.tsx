@@ -1,8 +1,14 @@
-import type { ScreenerPreset, ScreenerStrategy, StockScreenerItem } from 'src/api/screener';
+import type {
+  ScreenerResult,
+  ScreenerPreset,
+  ScreenerStrategy,
+  StockScreenerItem,
+} from 'src/api/screener';
 
 import { useState } from 'react';
-import { screen, within, waitFor, fireEvent } from '@testing-library/react';
+import { act, screen, within, waitFor, fireEvent } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { ScreenerDialog } from '../screener-dialog';
@@ -151,6 +157,48 @@ beforeEach(() => {
 });
 
 describe('ScreenerDialog 请求与快照', () => {
+  it('重新打开后不接收上次翻页的迟到结果', async () => {
+    const pending = deferred<ScreenerResult>();
+    apiMocks.fetchScreener
+      .mockResolvedValueOnce({ page: 1, pageSize: 20, total: 21, items: [resultItems[0]] })
+      .mockReturnValueOnce(pending.promise);
+    const { user } = renderWithProviders(<ReopenHarness />);
+    await screen.findByText('1-20 共 21 只');
+    await user.click(screen.getByRole('button', { name: /下一页|next page/i }));
+    expect(apiMocks.fetchScreener).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: '重开选股器' }));
+    await screen.findByText('1-2 共 2 只');
+    await act(async () =>
+      pending.resolve({ page: 2, pageSize: 20, total: 21, items: [resultItems[1]] })
+    );
+    expect(screen.getByText('1-2 共 2 只')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: '个股详情' })).toHaveLength(2);
+  });
+
+  it('翻页后重新选股只请求一次第一页，市值从亿元换算为万元', async () => {
+    apiMocks.fetchScreener
+      .mockResolvedValueOnce({ page: 1, pageSize: 20, total: 21, items: [resultItems[0]] })
+      .mockResolvedValueOnce({ page: 2, pageSize: 20, total: 21, items: [resultItems[1]] });
+    const { user } = renderWithProviders(<ScreenerDialog open onClose={vi.fn()} />);
+    await screen.findByText('1-20 共 21 只');
+    await user.click(screen.getByRole('button', { name: /下一页|next page/i }));
+    await screen.findByText('21-21 共 21 只');
+    await user.click(screen.getByText('估值'));
+    await user.type(screen.getByLabelText('总市值下限'), '12');
+    await user.click(screen.getByRole('button', { name: '开始选股' }));
+    await screen.findByText('1-2 共 2 只');
+    expect(apiMocks.fetchScreener).toHaveBeenCalledTimes(3);
+    expect(apiMocks.fetchScreener).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 20,
+      sortBy: 'totalMv',
+      sortOrder: 'desc',
+      minTotalMv: 120000,
+    });
+  });
+
   it('首次打开只发一次默认结果请求，并按服务端顺序保留集合与详情入口', async () => {
     renderWithProviders(<ScreenerDialog open onClose={vi.fn()} />);
 
@@ -280,5 +328,53 @@ describe('ScreenerDialog 策略删除', () => {
 
     expect(apiMocks.deleteStrategy).toHaveBeenCalledTimes(1);
     expect(apiMocks.deleteStrategy).toHaveBeenCalledWith(7);
+  });
+});
+
+describe('选股策略写入', () => {
+  it('新增期间禁止关闭，失败保留原输入，重试后仅成功一次', async () => {
+    const pending = deferred<ScreenerStrategy>();
+    apiMocks.createStrategy
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ ...historicalStrategy, id: 8, name: '自选筛选' });
+    renderWithProviders(<ScreenerDialog open onClose={vi.fn()} />);
+    await screen.findByRole('button', { name: '管理策略 历史策略' });
+    fireEvent.click(screen.getByRole('button', { name: '保存策略' }));
+    const modal = screen.getByRole('dialog', { name: '保存选股策略' });
+    const form = within(modal);
+    const field = form.getByRole('textbox', { name: /策略名称/ });
+    fireEvent.change(field, { target: { value: '自选筛选' } });
+    fireEvent.click(form.getByText('保存'));
+    fireEvent.keyDown(modal, { key: 'Escape' });
+    expect(form.getByText('取消')).toBeDisabled();
+    expect(modal).toBeInTheDocument();
+    expect(apiMocks.createStrategy).toHaveBeenCalledOnce();
+    await act(async () => pending.reject(new Error('同名策略')));
+    expect(form.getByText('同名策略')).toBeInTheDocument();
+    expect(field).toHaveValue('自选筛选');
+    fireEvent.click(form.getByText('保存'));
+    expect(await screen.findByRole('button', { name: '管理策略 自选筛选' })).toBeInTheDocument();
+    expect(apiMocks.createStrategy).toHaveBeenCalledTimes(2);
+  });
+
+  it('更新历史策略保留原目标与兼容过滤字段', async () => {
+    apiMocks.updateStrategy.mockResolvedValueOnce({ ...historicalStrategy, name: '新名' });
+    renderWithProviders(<ScreenerDialog open onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: '管理策略 历史策略' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '覆盖更新' }));
+    const form = within(screen.getByRole('dialog', { name: '更新策略' }));
+    fireEvent.change(form.getByRole('textbox', { name: /策略名称/ }), {
+      target: { value: '新名' },
+    });
+    fireEvent.click(form.getByText('保存'));
+    expect(await screen.findByRole('button', { name: '管理策略 新名' })).toBeInTheDocument();
+    expect(apiMocks.updateStrategy).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        name: '新名',
+        filters: expect.objectContaining({ minCircMv: 100000 }),
+      })
+    );
+    expect(apiMocks.createStrategy).not.toHaveBeenCalled();
   });
 });

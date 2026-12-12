@@ -1,3 +1,4 @@
+import type { LabelColor } from 'src/components/label';
 import type { ReportType, ReportFormat, ReportStatus } from 'src/api/report';
 
 // ── 报告类型中文标签 ──────────────────────────────────────────
@@ -11,7 +12,7 @@ export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
 
 // ── 报告类型颜色 ──────────────────────────────────────────────
 
-export const REPORT_TYPE_COLORS: Record<ReportType, string> = {
+export const REPORT_TYPE_COLORS: Record<ReportType, LabelColor> = {
   BACKTEST: 'primary',
   STOCK: 'info',
   PORTFOLIO: 'warning',

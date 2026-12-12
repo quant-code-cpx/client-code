@@ -153,8 +153,32 @@ export function fWanYi(value: InputNumberValue, suffix = '', decimals = 2): stri
 }
 
 /** 将人民币元换算为亿元；只做单位换算，不负责舍入。 */
-export function yuanToYi(value: number): number {
-  return value / 100_000_000;
+export function yuanToYi(value: number): number;
+export function yuanToYi(value: number | null | undefined): number | null;
+export function yuanToYi(value: number | null | undefined): number | null {
+  return value == null || !Number.isFinite(value) ? null : value / 100_000_000;
+}
+
+/** 图表序列单位为亿元。小额资金改用万元或元，避免显示为带错误方向的零。 */
+function formatFlowYi(yi: number | null | undefined, signed: boolean): string {
+  if (yi == null || !Number.isFinite(yi)) return '—';
+  const magnitude = Math.abs(yi);
+  const [value, unit] =
+    magnitude === 0 || magnitude >= 0.01
+      ? ([yi, '亿'] as const)
+      : magnitude >= 0.0001
+        ? ([yi * 10_000, '万'] as const)
+        : ([yi * 100_000_000, '元'] as const);
+  const rounded = value.toFixed(2);
+  return signed ? `${yi > 0 ? '+' : ''}${rounded}${unit}` : `${Number(rounded)}${unit}`;
+}
+
+export function fSignedFlowYi(yi: number | null | undefined): string {
+  return formatFlowYi(yi, true);
+}
+
+export function fFlowAxisYi(yi: number): string {
+  return formatFlowYi(yi, false);
 }
 
 /**

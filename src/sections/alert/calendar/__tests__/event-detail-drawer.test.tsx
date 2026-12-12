@@ -39,7 +39,11 @@ const trend: CalendarHistoryTrend = {
   average: { D1: 0.05, D3: 0, D5: -0.03, D10: null },
 };
 
-function DrawerHarness({ onSubscribe = vi.fn() }: { onSubscribe?: (value: CalendarEvent) => void }) {
+function DrawerHarness({
+  onSubscribe = vi.fn(),
+}: {
+  onSubscribe?: (value: CalendarEvent) => void;
+}) {
   const [open, setOpen] = useState(true);
   return (
     <EventDetailDrawer
@@ -98,9 +102,9 @@ describe('EventDetailDrawer', () => {
       <EventDetailDrawer open event={event} onClose={vi.fn()} onSubscribe={vi.fn()} />
     );
 
-    expect(await screen.findByText('+5.00%')).toHaveStyle({ color: 'var(--palette-error-main)' });
+    expect(await screen.findByText('+5.00%')).toHaveStyle({ color: 'var(--palette-text-rise)' });
     expect(screen.getByText('0.00%')).toHaveStyle({ color: 'var(--palette-text-secondary)' });
-    expect(screen.getByText('-3.00%')).toHaveStyle({ color: 'var(--palette-success-main)' });
+    expect(screen.getByText('-3.00%')).toHaveStyle({ color: 'var(--palette-text-fall)' });
     expect(screen.getByText('D10').nextElementSibling).toHaveTextContent('—');
     expect(screen.queryByText('+0.00%')).not.toBeInTheDocument();
     expect(formatCalendarReturn(null)).toBe('—');

@@ -1,9 +1,10 @@
 import { apiClient } from './client';
+import { invalidateBacktestLists } from './backtest-list';
 
 // ─── 模板 ────────────────────────────────────────
 
 export type StrategyTemplate = {
-  id: 'MA_CROSS_SINGLE' | 'SCREENING_ROTATION' | 'FACTOR_RANKING' | 'CUSTOM_POOL_REBALANCE';
+  id: StrategyTypeValue;
   name: string;
   description: string;
   category: 'TECHNICAL' | 'SCREENING' | 'FACTOR' | 'CUSTOM';
@@ -36,12 +37,11 @@ export type ValidateBacktestRunQuery = {
   endDate: string;
   benchmarkTsCode?: string;
   universe?: string;
+  customUniverseTsCodes?: string[];
   initialCapital: number;
   rebalanceFrequency?: string;
   priceMode?: string;
   enableTradeConstraints?: boolean;
-  enableT1Restriction?: boolean;
-  partialFillEnabled?: boolean;
 };
 
 export type ValidateBacktestRunResponse = {
@@ -81,18 +81,8 @@ export type ValidateBacktestRunResponse = {
   };
 };
 
-export type CreateBacktestRunQuery = {
+export type CreateBacktestRunQuery = ValidateBacktestRunQuery & {
   name?: string;
-  strategyType: string;
-  strategyConfig: Record<string, unknown>;
-  startDate: string;
-  endDate: string;
-  benchmarkTsCode?: string;
-  universe?: string;
-  customUniverseTsCodes?: string[];
-  initialCapital: number;
-  rebalanceFrequency?: string;
-  priceMode?: string;
   commissionRate?: number;
   stampDutyRate?: number;
   minCommission?: number;
@@ -100,7 +90,6 @@ export type CreateBacktestRunQuery = {
   maxPositions?: number;
   maxWeightPerStock?: number;
   minDaysListed?: number;
-  enableTradeConstraints?: boolean;
   enableT1Restriction?: boolean;
   partialFillEnabled?: boolean;
 };
@@ -175,10 +164,6 @@ export type BacktestRunListQuery = {
   order?: 'asc' | 'desc';
   archived?: boolean;
   starred?: boolean;
-  failedReasonCode?: string;
-  tagIds?: string[];
-  creatorId?: number;
-  mineOnly?: boolean;
 };
 
 export type BacktestRunListResponse = {
@@ -208,7 +193,7 @@ export type BacktestRunDetailResponse = {
   runId: string;
   jobId: string | null;
   name: string | null;
-  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCEL_REQUESTED' | 'CANCELLED';
   progress: number;
   failedReason: string | null;
   strategyType: string;
@@ -220,6 +205,17 @@ export type BacktestRunDetailResponse = {
   initialCapital: number;
   rebalanceFrequency: string;
   priceMode: string;
+  customUniverseTsCodes?: string[] | null;
+  commissionRate?: number | null;
+  stampDutyRate?: number | null;
+  minCommission?: number | null;
+  slippageBps?: number | null;
+  maxPositions?: number;
+  maxWeightPerStock?: number;
+  minDaysListed?: number;
+  enableTradeConstraints?: boolean;
+  enableT1Restriction?: boolean;
+  partialFillEnabled?: boolean;
   engineVersion?: string | null;
   dataContractVersion?: string | null;
   universePolicyVersion?: string | null;
@@ -296,9 +292,9 @@ export type BacktestPositionItem = {
   quantity: number;
   costPrice: number;
   closePrice: number;
-  marketValue: number;
+  marketValue: number | null;
   weight: number;
-  unrealizedPnl: number;
+  unrealizedPnl: number | null;
   holdingDays: number;
 };
 
@@ -329,15 +325,15 @@ export function validateRun(query: ValidateBacktestRunQuery) {
 }
 
 export function createRun(query: CreateBacktestRunQuery) {
-  return apiClient.post<CreateBacktestRunResponse>('/api/backtests/runs', query);
+  return apiClient
+    .post<CreateBacktestRunResponse>('/api/backtests/runs', query)
+    .finally(invalidateBacktestLists);
 }
 
-export function listRuns(query: BacktestRunListQuery) {
-  return apiClient.post<BacktestRunListResponse>('/api/backtests/runs/list', query);
-}
+export { listRuns, listWalkForwardRuns } from './backtest-list';
 
-export function getRunStats(query: BacktestRunListQuery) {
-  return apiClient.post<BacktestRunStatsResponse>('/api/backtests/runs/stats', query);
+export function getRunStats() {
+  return apiClient.post<BacktestRunStatsResponse>('/api/backtests/runs/stats', {});
 }
 
 export function getRunDetail(runId: string) {
@@ -372,38 +368,51 @@ export function getRunRebalanceLogs(runId: string) {
 }
 
 export function cancelRun(runId: string) {
-  return apiClient.post<{ runId: string; status: 'CANCELLED' }>('/api/backtests/runs/cancel', {
-    runId,
-  });
+  return apiClient
+    .post<{ runId: string; status: 'CANCELLED' | 'CANCEL_REQUESTED' }>(
+      '/api/backtests/runs/cancel',
+      {
+        runId,
+      }
+    )
+    .finally(invalidateBacktestLists);
 }
 
 export function renameRun(query: { runId: string; name: string }) {
-  return apiClient.post<{ runId: string; name: string; updatedAt?: string }>(
-    '/api/backtests/runs/rename',
-    query
-  );
+  return apiClient
+    .post<{ runId: string; name: string; updatedAt?: string }>('/api/backtests/runs/rename', query)
+    .finally(invalidateBacktestLists);
 }
 
-export function deleteRun(query: { runId: string; hard?: boolean }) {
-  return apiClient.post<{ runId: string; deletedAt?: string; archived?: boolean }>(
-    '/api/backtests/runs/delete',
-    query
-  );
+export function deleteRun({ runId }: { runId: string }) {
+  return apiClient
+    .post<{ runId: string; deleted: boolean }>('/api/backtests/runs/delete', {
+      runId,
+    })
+    .finally(invalidateBacktestLists);
 }
 
 export function archiveRun(query: { runId: string; archived: boolean }) {
-  return apiClient.post<{ runId: string; archived: boolean }>('/api/backtests/runs/archive', query);
+  return apiClient
+    .post<{ runId: string; archived: boolean }>('/api/backtests/runs/archive', query)
+    .finally(invalidateBacktestLists);
 }
 
 export function starRun(query: { runId: string; starred: boolean }) {
-  return apiClient.post<{ runId: string; starred: boolean }>('/api/backtests/runs/star', query);
+  return apiClient
+    .post<{ runId: string; starred: boolean }>('/api/backtests/runs/star', query)
+    .finally(invalidateBacktestLists);
 }
 
 export function retryRun(query: { runId: string }) {
-  return apiClient.post<{ sourceRunId?: string; runId: string; jobId: string; status: string }>(
-    '/api/backtests/runs/retry',
-    query
-  );
+  return apiClient
+    .post<{
+      sourceRunId?: string;
+      runId: string;
+      jobId: string;
+      status: string;
+    }>('/api/backtests/runs/retry', query)
+    .finally(invalidateBacktestLists);
 }
 
 // ─── Walk-Forward 类型 ────────────────────────────
@@ -425,8 +434,6 @@ export type ParamSearchSpaceItem = {
 
 export type CreateWalkForwardRunQuery = {
   name?: string;
-  mode?: 'WF' | 'ROLLING';
-  windowMode?: 'ROLLING' | 'ANCHORED' | 'EXPANDING';
   baseStrategyType: StrategyTypeValue;
   baseStrategyConfig: Record<string, unknown>;
   paramSearchSpace: Record<string, ParamSearchSpaceItem>;
@@ -441,9 +448,6 @@ export type CreateWalkForwardRunQuery = {
   customUniverseTsCodes?: string[];
   initialCapital: number; // 最小 1000
   rebalanceFrequency?: string; // 默认 'MONTHLY'
-  purgeDays?: number;
-  embargoDays?: number;
-  minOosTrades?: number;
 };
 
 export type CreateWalkForwardRunResponse = {
@@ -477,7 +481,7 @@ export type WalkForwardRunListQuery = {
   q?: string;
   statuses?: string[];
   strategyTypes?: string[];
-  sortBy?: 'createdAt' | 'oosSharpeRatio' | 'oosAnnualizedReturn' | 'oosMaxDrawdown' | 'wfe';
+  sortBy?: 'createdAt' | 'oosSharpeRatio' | 'oosAnnualizedReturn' | 'oosMaxDrawdown';
   sortDir?: 'asc' | 'desc';
 };
 
@@ -590,11 +594,9 @@ export type WalkForwardWindowRebalanceLog = BacktestRebalanceLogItem & {
 // ─── Walk-Forward API ─────────────────────────────
 
 export function createWalkForwardRun(query: CreateWalkForwardRunQuery) {
-  return apiClient.post<CreateWalkForwardRunResponse>('/api/backtests/walk-forward/runs', query);
-}
-
-export function listWalkForwardRuns(query: WalkForwardRunListQuery) {
-  return apiClient.post<WalkForwardRunListResponse>('/api/backtests/walk-forward/runs/list', query);
+  return apiClient
+    .post<CreateWalkForwardRunResponse>('/api/backtests/walk-forward/runs', query)
+    .finally(invalidateBacktestLists);
 }
 
 export function getWalkForwardRunDetail(wfRunId: string) {
@@ -603,28 +605,28 @@ export function getWalkForwardRunDetail(wfRunId: string) {
   });
 }
 
-export function getWalkForwardEquity(wfRunId: string) {
-  return apiClient.post<WalkForwardEquityResponse>('/api/backtests/walk-forward/runs/equity', {
-    wfRunId,
-  });
+export function getWalkForwardEquity(wfRunId: string, signal?: AbortSignal) {
+  return apiClient.post<WalkForwardEquityResponse>(
+    '/api/backtests/walk-forward/runs/equity',
+    { wfRunId },
+    ...(signal ? [signal] : [])
+  );
 }
 
 export function cancelWalkForwardRun(wfRunId: string) {
-  return apiClient.post<{ wfRunId: string; status: string }>(
-    '/api/backtests/walk-forward/runs/cancel',
-    {
+  return apiClient
+    .post<{ wfRunId: string; status: string }>('/api/backtests/walk-forward/runs/cancel', {
       wfRunId,
-    }
-  );
+    })
+    .finally(invalidateBacktestLists);
 }
 
 export function deleteWalkForwardRun(wfRunId: string) {
-  return apiClient.post<{ wfRunId: string; deletedAt?: string }>(
-    '/api/backtests/walk-forward/runs/delete',
-    {
+  return apiClient
+    .post<{ wfRunId: string; deletedAt?: string }>('/api/backtests/walk-forward/runs/delete', {
       wfRunId,
-    }
-  );
+    })
+    .finally(invalidateBacktestLists);
 }
 
 // ─── 多策略对比类型 ────────────────────────────────
@@ -634,9 +636,6 @@ export type ComparisonStrategyItem = {
   strategyType: StrategyTypeValue | string;
   strategyConfig: Record<string, unknown>;
   rebalanceFrequency?: string;
-  priceMode?: string;
-  costOverride?: Partial<ComparisonCostConfig>;
-  constraintOverride?: Partial<ComparisonConstraintConfig>;
 };
 
 export type ComparisonCostConfig = {
@@ -665,14 +664,6 @@ export type CreateComparisonQuery = {
   universe?: string;
   customUniverseTsCodes?: string[];
   initialCapital: number;
-  priceMode?: string;
-  commissionRate?: number;
-  stampDutyRate?: number;
-  minCommission?: number;
-  slippageBps?: number;
-  maxPositions?: number;
-  maxWeightPerStock?: number;
-  minDaysListed?: number;
 };
 
 export type CreateComparisonResponse = {
@@ -749,19 +740,11 @@ export type ComparisonEquityResponse = {
   series: ComparisonEquitySeries[];
 };
 
-export type ComparisonEquityQuery = {
-  mode?: 'NAV' | 'CUM_RET' | 'EXCESS';
-  maxPoints?: number;
-};
-
 export type ComparisonListQuery = {
   page?: number;
   pageSize?: number;
   status?: string;
   keyword?: string;
-  startDate?: string;
-  endDate?: string;
-  strategyType?: string;
 };
 
 export type ComparisonListItem = {
@@ -809,6 +792,7 @@ export type ComparisonConfigResponse = {
     endDate: string;
     benchmarkTsCode?: string | null;
     universe?: string | null;
+    customUniverseTsCodes?: string[] | null;
     initialCapital?: number | null;
     priceMode?: string | null;
   };
@@ -859,7 +843,9 @@ export type ComparisonEnvelopeResponse = {
 // ─── 多策略对比 API ────────────────────────────────
 
 export function createComparison(query: CreateComparisonQuery) {
-  return apiClient.post<CreateComparisonResponse>('/api/backtests/comparisons', query);
+  return apiClient
+    .post<CreateComparisonResponse>('/api/backtests/comparisons', query)
+    .finally(invalidateBacktestLists);
 }
 
 export function listComparisons(query: ComparisonListQuery) {
@@ -870,10 +856,9 @@ export function getComparisonDetail(groupId: string) {
   return apiClient.post<ComparisonGroupDetail>('/api/backtests/comparisons/detail', { groupId });
 }
 
-export function getComparisonEquity(groupId: string, query: ComparisonEquityQuery = {}) {
+export function getComparisonEquity(groupId: string) {
   return apiClient.post<ComparisonEquityResponse>('/api/backtests/comparisons/equity', {
     groupId,
-    ...query,
   });
 }
 
@@ -899,7 +884,9 @@ export type CreateRollingBacktestQuery = {
 // ─── 滚动窗口回测 API ─────────────────────────────
 
 export function createRollingBacktest(query: CreateRollingBacktestQuery) {
-  return apiClient.post<CreateWalkForwardRunResponse>('/api/backtests/rolling/runs', query);
+  return apiClient
+    .post<CreateWalkForwardRunResponse>('/api/backtests/rolling/runs', query)
+    .finally(invalidateBacktestLists);
 }
 
 // ─── 归因分析类型 ──────────────────────────────────
@@ -925,25 +912,30 @@ export type BrinsonIndustryDetail = {
 };
 
 export type BrinsonPeriodItem = {
-  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  portfolioReturn: number;
+  benchmarkReturn: number;
+  allocationEffect: number;
+  selectionEffect: number;
+  interactionEffect: number;
+  excessReturn: number;
+};
+export type BrinsonAttributionResponse = {
+  runId: string;
+  benchmarkTsCode: string;
+  industryLevel: string;
+  granularity: string;
+  startDate: string;
+  endDate: string;
+  portfolioReturn: number;
+  benchmarkReturn: number;
+  excessReturn: number;
   totalAllocationEffect: number;
   totalSelectionEffect: number;
   totalInteractionEffect: number;
-  totalActiveReturn: number;
   industries: BrinsonIndustryDetail[];
-};
-
-export type BrinsonAttributionResponse = {
-  runId: string;
-  granularity: string;
-  industryLevel: string;
   periods: BrinsonPeriodItem[];
-  cumulative: {
-    totalAllocationEffect: number;
-    totalSelectionEffect: number;
-    totalInteractionEffect: number;
-    totalActiveReturn: number;
-  };
 };
 
 // ─── 成本敏感性类型 ────────────────────────────────
@@ -973,11 +965,18 @@ export type CostSensitivityResponse = {
 
 // ─── 参数敏感性类型 ────────────────────────────────
 
+export type SweepMetric =
+  | 'sharpeRatio'
+  | 'annualizedReturn'
+  | 'totalReturn'
+  | 'maxDrawdown'
+  | 'sortinoRatio';
+type SweepAxis = { paramKey: string; label?: string; values: number[] };
 export type ParamSensitivityRequest = {
   runId: string;
-  paramX: { paramKey: string; label?: string; values: (string | number | boolean)[] };
-  paramY?: { paramKey: string; label?: string; values: (string | number | boolean)[] };
-  metric?: string;
+  paramX: SweepAxis;
+  paramY: SweepAxis;
+  metric?: SweepMetric;
 };
 
 export type ParamSensitivityCreateResponse = {
@@ -987,17 +986,19 @@ export type ParamSensitivityCreateResponse = {
   metric: string;
 };
 
+type SweepResultAxis = { key: string; label?: string; values: number[] };
 export type ParamSensitivityResult = {
   sweepId: string;
   baseRunId: string;
-  status: string;
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED';
   totalCombinations: number;
   completedCount: number;
-  metric: string;
-  paramX: { paramKey: string; label?: string; values: (string | number | boolean)[] };
-  paramY?: { paramKey: string; label?: string; values: (string | number | boolean)[] };
-  heatmap: number[][];
-  best?: Record<string, unknown>;
+  metric: SweepMetric;
+  paramX: SweepResultAxis;
+  paramY: SweepResultAxis;
+  /** 以 X 索引为行，Y 索引为列。 */
+  heatmap: (number | null)[][];
+  best: { xValue: number; yValue: number; metricValue: number } | null;
 };
 
 // ─── 归因 / 成本 / 参数敏感性 API ─────────────────

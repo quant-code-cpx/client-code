@@ -27,8 +27,8 @@ import { DashboardContent } from 'src/layouts/dashboard';
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
-import { STATUS_LABEL, STATUS_OPTIONS } from '../constants';
 import { ComparisonListCard } from '../comparison-list-card';
+import { STATUS_LABEL, STATUS_OPTIONS, BACKTEST_PAGINATION_LABELS } from '../constants';
 
 // ----------------------------------------------------------------------
 
@@ -121,7 +121,9 @@ export function ComparisonListView() {
     <DashboardContent>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 3 }}>
         <Box sx={{ flexGrow: 1 }}>
-          <Typography variant="h4">多策略对比 · 历史</Typography>
+          <Typography component="h1" variant="h4">
+            多策略对比 · 历史
+          </Typography>
           <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
             复盘历史对比、取消跑错的任务，并把上一次实验配置复制回来继续迭代。
           </Typography>
@@ -254,6 +256,7 @@ export function ComparisonListView() {
           </Grid>
 
           <TablePagination
+            {...BACKTEST_PAGINATION_LABELS}
             component="div"
             count={result.total}
             page={page}

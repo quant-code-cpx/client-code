@@ -1,12 +1,13 @@
-import type { StockShareholdersData } from 'src/api/stock';
+import type { StockHolderGroup, StockShareholdersData } from 'src/api/stock';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -25,32 +26,8 @@ import { stockDetailApi } from 'src/api/stock';
 
 type Props = { tsCode: string };
 
-function str(v: unknown): string {
-  return v != null ? String(v) : '-';
-}
-
-function num(v: unknown): string {
-  const n = Number(v);
-  return Number.isNaN(n) ? '-' : fNumber(n);
-}
-
-function pct(v: unknown): string {
-  const n = Number(v);
-  return Number.isNaN(n) ? '-' : fRatePercent(n);
-}
-
-// 前十大股东表
-function HoldersTable({
-  title,
-  data,
-}: {
-  title: string;
-  data: Record<string, unknown> | undefined;
-}) {
-  const holders = (data?.holders ?? data?.items ?? (Array.isArray(data) ? data : [])) as Record<
-    string,
-    unknown
-  >[];
+function HoldersTable({ title, data }: { title: string; data?: StockHolderGroup }) {
+  const holders = data?.holders ?? [];
 
   if (!holders.length) {
     return (
@@ -73,37 +50,42 @@ function HoldersTable({
         <Typography variant="h6" sx={{ mb: 1.5 }}>
           {title}
         </Typography>
-        {data?.announceDate != null && (
+        {data?.endDate != null && (
           <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 1 }}>
-            公告日期：{fDate(data.announceDate as string, 'YYYY-MM-DD')}
+            报告期 {fDate(data.endDate, 'YYYY-MM-DD')}
           </Typography>
         )}
         <TableContainer>
-          <Table size="small">
+          <Table size="small" aria-label={title}>
             <TableHead>
               <TableRow>
                 <TableCell>排名</TableCell>
                 <TableCell>股东名称</TableCell>
                 <TableCell>股东性质</TableCell>
                 <TableCell align="right">持股数量(股)</TableCell>
-                <TableCell align="right">持股比例(%)</TableCell>
+                <TableCell align="right">占总股本比例</TableCell>
+                <TableCell align="right">占流通股比例</TableCell>
                 <TableCell align="right">较上期变动(股)</TableCell>
+                <TableCell>公告日</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {holders.map((row, i) => (
                 <TableRow key={i} hover>
                   <TableCell>{i + 1}</TableCell>
-                  <TableCell>{str(row.holderName ?? row.name)}</TableCell>
-                  <TableCell>{str(row.holderType ?? row.holderCat)}</TableCell>
-                  <TableCell align="right">{num(row.holdAmount ?? row.holdVol)}</TableCell>
+                  <TableCell>{row.holderName}</TableCell>
+                  <TableCell>{row.holderType ?? '-'}</TableCell>
                   <TableCell align="right">
-                    {pct(row.holdRatio ?? row.holdRat ?? row.pct)}
+                    {row.holdAmount == null ? '-' : fNumber(row.holdAmount)}
                   </TableCell>
+                  <TableCell align="right">{fRatePercent(row.holdRatio)}</TableCell>
+                  <TableCell align="right">{fRatePercent(row.holdFloatRatio)}</TableCell>
                   <TableCell align="right">
-                    {str(row.changeType ?? row.change)}
-                    {row.holdChange != null ? ` (${num(row.holdChange)})` : ''}
+                    {row.holdChange == null
+                      ? '-'
+                      : fNumber(row.holdChange, { signDisplay: 'exceptZero' })}
                   </TableCell>
+                  <TableCell>{row.annDate ? fDate(row.annDate, 'YYYY-MM-DD') : '-'}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -118,26 +100,32 @@ function HoldersTable({
 
 export function StockDetailShareholdersTab({ tsCode }: Props) {
   const [data, setData] = useState<StockShareholdersData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const fetchData = useCallback(async () => {
-    if (!tsCode) return;
-    setLoading(true);
-    setError('');
-    try {
-      const result = await stockDetailApi.shareholders(tsCode);
-      setData(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '获取股东数据失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [tsCode]);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    setLoading(Boolean(tsCode));
+    setError('');
+    setData(null);
+    if (tsCode) {
+      stockDetailApi
+        .shareholders(tsCode)
+        .then((result) => {
+          if (active) setData(result);
+        })
+        .catch((err: unknown) => {
+          if (active) setError(err instanceof Error ? err.message : '获取股东数据失败');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [tsCode, retry]);
 
   if (loading) {
     return (
@@ -151,7 +139,15 @@ export function StockDetailShareholdersTab({ tsCode }: Props) {
 
   if (error) {
     return (
-      <Alert severity="error" sx={{ mt: 2 }}>
+      <Alert
+        severity="error"
+        sx={{ mt: 2 }}
+        action={
+          <Button color="inherit" onClick={() => setRetry((count) => count + 1)}>
+            重试
+          </Button>
+        }
+      >
         {error}
       </Alert>
     );
@@ -159,14 +155,8 @@ export function StockDetailShareholdersTab({ tsCode }: Props) {
 
   return (
     <Stack spacing={3}>
-      <HoldersTable
-        title="前十大股东"
-        data={data?.top10Holders as Record<string, unknown> | undefined}
-      />
-      <HoldersTable
-        title="前十大流通股东"
-        data={data?.top10FloatHolders as Record<string, unknown> | undefined}
-      />
+      <HoldersTable title="前十大股东" data={data?.top10Holders} />
+      <HoldersTable title="前十大流通股东" data={data?.top10FloatHolders} />
     </Stack>
   );
 }

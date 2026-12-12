@@ -24,7 +24,8 @@ vi.mock('src/components/scrollbar', () => ({
 }));
 
 vi.mock('@mui/material/Drawer', () => ({
-  default: ({ children, open }: { children: ReactNode; open: boolean }) => (open ? <div>{children}</div> : null),
+  default: ({ children, open }: { children: ReactNode; open: boolean }) =>
+    open ? <div>{children}</div> : null,
 }));
 
 const group: SignalPeriodStatistics = {

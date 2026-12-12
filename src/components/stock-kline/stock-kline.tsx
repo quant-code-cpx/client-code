@@ -28,6 +28,8 @@ const ADJUSTMENT_LABELS = {
   BACKWARD: '后复权',
 } as const;
 
+const FREQUENCY_LABELS = { DAILY: '日线', WEEKLY: '周线', MONTHLY: '月线' } as const;
+
 function finite(value: number | null): value is number {
   return value !== null && Number.isFinite(value);
 }
@@ -69,6 +71,7 @@ export function normalizeKlineSeries(block: KlineBlock): NormalizedKlineSeries {
 
   return {
     tsCode: block.tsCode,
+    frequency: block.frequency,
     adjustment: block.adjustment,
     timezone: block.provenance.timezone,
     priceUnit: block.priceUnit,
@@ -200,9 +203,11 @@ export function StockKline({
     legend: { show: false },
   });
 
-  if (chartBars.length === 0) {
-    return <Alert severity="warning">无完整 OHLC 数据，K 线已降级为数据表。</Alert>;
+  if (series.bars.length === 0) {
+    return <Alert severity="info">暂无 K 线数据</Alert>;
   }
+  const chartLabel = `${FREQUENCY_LABELS[series.frequency]} · ${ADJUSTMENT_LABELS[series.adjustment]}`;
+  const tableOnly = chartBars.length === 0;
 
   return (
     <Stack spacing={1.25}>
@@ -210,10 +215,14 @@ export function StockKline({
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
           <Typography variant="subtitle2">{series.tsCode}</Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            {ADJUSTMENT_LABELS[series.adjustment]} · {series.timezone}
+            {chartLabel} · {series.timezone}
           </Typography>
           {onOpenStockDetail ? (
-            <Button size="small" onClick={() => onOpenStockDetail(series.tsCode)} sx={{ ml: 'auto' }}>
+            <Button
+              size="small"
+              onClick={() => onOpenStockDetail(series.tsCode)}
+              sx={{ ml: 'auto' }}
+            >
               打开股票详情
             </Button>
           ) : null}
@@ -224,22 +233,35 @@ export function StockKline({
           {warning}
         </Alert>
       ))}
-      {chartContent ?? (
-        <Box role="img" aria-label={`${series.tsCode} K 线图，${ADJUSTMENT_LABELS[series.adjustment]}`}>
-          <Chart
-            type={'candlestick' as never}
-            series={candleSeries as never}
-            options={candleOptions}
-            sx={{ height: priceHeight }}
-          />
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            成交量（{series.volumeUnit}）
-          </Typography>
-          <Chart type="bar" series={volumeSeries} options={volumeOptions} sx={{ height: 110 }} />
-        </Box>
-      )}
-      <Box component="details">
-        <Typography component="summary" variant="caption" sx={{ cursor: 'pointer', fontWeight: 700 }}>
+      {tableOnly
+        ? null
+        : (chartContent ?? (
+            <Box role="img" aria-label={`${series.tsCode} K 线图，${chartLabel}`}>
+              <Chart
+                type={'candlestick' as never}
+                series={candleSeries as never}
+                options={candleOptions}
+                sx={{ height: priceHeight }}
+              />
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                成交量（{series.volumeUnit}）
+              </Typography>
+              {/* 成交量序列的横坐标为数字索引，静态刻度还依赖交易日。 */}
+              <Chart
+                key={categories.join('|')}
+                type="bar"
+                series={volumeSeries}
+                options={volumeOptions}
+                sx={{ height: 110 }}
+              />
+            </Box>
+          ))}
+      <Box component="details" open={tableOnly || undefined}>
+        <Typography
+          component="summary"
+          variant="caption"
+          sx={{ cursor: 'pointer', fontWeight: 700 }}
+        >
           查看 K 线数据表{series.bars.length > tableBars.length ? '（最近 200 条）' : ''}
         </Typography>
         <TableContainer sx={{ mt: 1, maxHeight: 320 }}>

@@ -140,7 +140,12 @@ describe('事件查询与信号历史工作流', () => {
         },
       ],
     });
-    vi.mocked(listSignalRules).mockResolvedValue({ items: [rule], total: 1, page: 1, pageSize: 200 });
+    vi.mocked(listSignalRules).mockResolvedValue({
+      items: [rule],
+      total: 1,
+      page: 1,
+      pageSize: 100,
+    });
     vi.mocked(querySignals).mockResolvedValue({ items: [signal], total: 1, page: 1, pageSize: 50 });
   });
 
@@ -152,11 +157,8 @@ describe('事件查询与信号历史工作流', () => {
     await user.click(screen.getByRole('option', { name: '业绩预告' }));
     await user.click(screen.getByRole('button', { name: '股票代码' }));
 
-    const combos = screen.getAllByRole('combobox');
-    await user.click(combos[1]);
-    await user.click(screen.getByRole('option', { name: '银行' }));
-    await user.click(combos[2]);
-    await user.click(screen.getByRole('option', { name: /中盘/ }));
+    expect(screen.queryByText('行业')).not.toBeInTheDocument();
+    expect(screen.queryByText('市值档位')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '开始日期' }));
     await user.click(screen.getByRole('button', { name: '结束日期' }));
     await user.click(screen.getByRole('button', { name: '查询' }));
@@ -164,16 +166,17 @@ describe('事件查询与信号历史工作流', () => {
     expect(await screen.findByText('2026-08-12')).toBeInTheDocument();
     expect(screen.getByText('2026-06-30')).toBeInTheDocument();
     expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(2);
-    expect(queryEvents).toHaveBeenCalledWith({
-      eventType: 'FORECAST',
-      tsCode: '000001.SZ',
-      industry: '银行',
-      marketCapBucket: 'mid',
-      startDate: '20260801',
-      endDate: '20260801',
-      page: 1,
-      pageSize: 50,
-    });
+    expect(queryEvents).toHaveBeenCalledWith(
+      {
+        eventType: 'FORECAST',
+        tsCode: '000001.SZ',
+        startDate: '20260801',
+        endDate: '20260801',
+        page: 1,
+        pageSize: 50,
+      },
+      expect.any(AbortSignal)
+    );
 
     const row = screen.getByRole('button', { name: '查看第 1 条事件详情' });
     row.focus();
@@ -189,7 +192,12 @@ describe('事件查询与信号历史工作流', () => {
 
   it('事件查询区分 loading、empty 和真实错误，并以分页页码重新请求', async () => {
     let resolve!: (value: EventStudyApi.EventsQueryResult) => void;
-    vi.mocked(queryEvents).mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+    vi.mocked(queryEvents).mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        })
+    );
     const { user, container } = renderWithProviders(<EventQueryTab eventTypes={eventTypes} />);
     await user.click(screen.getAllByRole('combobox')[0]);
     await user.click(screen.getByRole('option', { name: '业绩预告' }));
@@ -205,8 +213,19 @@ describe('事件查询与信号历史工作流', () => {
     vi.mocked(queryEvents).mockResolvedValueOnce({ total: 51, items: [{ tsCode: '000001.SZ' }] });
     await user.click(screen.getByRole('button', { name: '查询' }));
     const next = await screen.findByRole('button', { name: 'Go to next page' });
+    vi.mocked(queryEvents).mockResolvedValueOnce({ total: 51, items: [{ tsCode: '600000.SH' }] });
     await user.click(next);
-    expect(queryEvents).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 50 }));
+    expect(queryEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2, pageSize: 50 }),
+      expect.any(AbortSignal)
+    );
+    await user.click(screen.getAllByRole('combobox').at(-1)!);
+    await user.click(screen.getByRole('option', { name: '20' }));
+    expect(queryEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, pageSize: 20 }),
+      expect.any(AbortSignal)
+    );
+    expect(await screen.findByText('000001.SZ')).toBeInTheDocument();
   });
 
   it('信号历史首屏加载、筛选查询、日期格式化和详情展开均正确', async () => {
@@ -215,16 +234,22 @@ describe('事件查询与信号历史工作流', () => {
     expect(await screen.findByText('高增长预告')).toBeInTheDocument();
     expect(screen.getByText('2026-08-12')).toBeInTheDocument();
     expect(screen.getByText('买入')).toBeInTheDocument();
-    expect(listSignalRules).toHaveBeenCalledWith({ page: 1, pageSize: 200 });
-    expect(querySignals).toHaveBeenCalledWith({
-      page: 1,
-      pageSize: 50,
-      tsCode: undefined,
-      ruleId: undefined,
-      signalType: undefined,
-      startDate: undefined,
-      endDate: undefined,
-    });
+    expect(listSignalRules).toHaveBeenCalledWith(
+      { page: 1, pageSize: 100 },
+      expect.any(AbortSignal)
+    );
+    expect(querySignals).toHaveBeenCalledWith(
+      {
+        page: 1,
+        pageSize: 50,
+        tsCode: undefined,
+        ruleId: undefined,
+        signalType: undefined,
+        startDate: undefined,
+        endDate: undefined,
+      },
+      expect.any(AbortSignal)
+    );
 
     await user.click(screen.getByRole('button', { name: '股票代码' }));
     const combos = screen.getAllByRole('combobox');
@@ -235,36 +260,112 @@ describe('事件查询与信号历史工作流', () => {
     await user.click(screen.getByRole('button', { name: '开始日期' }));
     await user.click(screen.getByRole('button', { name: '结束日期' }));
     await user.click(screen.getByRole('button', { name: '查询' }));
-    expect(querySignals).toHaveBeenLastCalledWith({
-      page: 1,
-      pageSize: 50,
-      tsCode: '000001.SZ',
-      ruleId: 7,
-      signalType: 'SELL',
-      startDate: '20260801',
-      endDate: '20260801',
-    });
+    expect(querySignals).toHaveBeenLastCalledWith(
+      {
+        page: 1,
+        pageSize: 50,
+        tsCode: '000001.SZ',
+        ruleId: 7,
+        signalType: 'SELL',
+        startDate: '20260801',
+        endDate: '20260801',
+      },
+      expect.any(AbortSignal)
+    );
 
     await user.click(screen.getByRole('button', { name: '展开行' }));
     expect(screen.getByText(/"profitMin": 1000/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '展开行' }));
     await waitFor(() =>
-      expect(within(screen.getByText('事件详情').parentElement!).getByText(/profitMin/)).not.toBeVisible()
+      expect(
+        within(screen.getByText('事件详情').parentElement!).getByText(/profitMin/)
+      ).not.toBeVisible()
     );
   });
 
-  it('信号历史规则列表失败静默降级，查询错误可见，空结果不伪造数据', async () => {
+  it('信号历史规则列表失败可重试，查询错误可见，空结果不伪造数据', async () => {
     vi.mocked(listSignalRules).mockRejectedValueOnce(new Error('规则下拉失败'));
     vi.mocked(querySignals).mockRejectedValueOnce('unknown');
-    renderWithProviders(<SignalHistoryTab />);
+    const { user, unmount: close } = renderWithProviders(<SignalHistoryTab />);
 
     expect(await screen.findByText('查询失败')).toBeInTheDocument();
-    expect(screen.queryByText('规则下拉失败')).not.toBeInTheDocument();
+    expect(screen.getByText('规则下拉失败')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试加载规则' }));
+    expect(listSignalRules).toHaveBeenCalledTimes(2);
+    close();
 
     vi.mocked(querySignals).mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 50 });
     // 重新挂载用于验证空态，避免把前一次错误状态当成功结果。
     const { unmount } = renderWithProviders(<SignalHistoryTab />);
     expect(await screen.findByText('暂无信号历史')).toBeInTheDocument();
     unmount();
+  });
+
+  it('编辑事件查询日期和股票后，翻页和更改页容量沿用原条件，查询才提交草稿', async () => {
+    vi.mocked(queryEvents).mockResolvedValue({ total: 51, items: [{ tsCode: '600000.SH' }] });
+    const { user } = renderWithProviders(<EventQueryTab eventTypes={eventTypes} />);
+    await user.click(screen.getByRole('combobox', { name: '事件类型 *' }));
+    await user.click(screen.getByRole('option', { name: '业绩预告' }));
+    await user.click(screen.getByRole('button', { name: '查询' }));
+    await screen.findByText('600000.SH');
+    await user.click(screen.getByRole('button', { name: '股票代码' }));
+    await user.click(screen.getByRole('button', { name: '开始日期' }));
+    await user.click(screen.getByRole('button', { name: /next page/i }));
+    await user.click(screen.getByRole('combobox', { name: '每页行数' }));
+    await user.click(screen.getByRole('option', { name: '20' }));
+    await user.click(screen.getByRole('button', { name: '查询' }));
+    expect(
+      vi.mocked(queryEvents).mock.calls.map(([q]) => [q.page, q.pageSize, q.tsCode, q.startDate])
+    ).toEqual([
+      [1, 50, undefined, undefined],
+      [2, 50, undefined, undefined],
+      [1, 20, undefined, undefined],
+      [1, 20, '000001.SZ', '20260801'],
+    ]);
+  });
+
+  it('切换事件类型会取消在途查询，迟到结果不能恢复旧表格', async () => {
+    let resolve!: (data: EventStudyApi.EventsQueryResult) => void;
+    vi.mocked(queryEvents).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      })
+    );
+    const { user } = renderWithProviders(<EventQueryTab eventTypes={eventTypes} />);
+    const select = screen.getByRole('combobox', { name: '事件类型 *' });
+    await user.click(select);
+    await user.click(screen.getByRole('option', { name: '业绩预告' }));
+    await user.click(screen.getByRole('button', { name: '查询' }));
+    await user.click(select);
+    await user.click(screen.getByRole('option', { name: '股票回购' }));
+    expect(vi.mocked(queryEvents).mock.calls[0][1]?.aborted).toBe(true);
+    await act(async () => resolve({ total: 1, items: [{ tsCode: '600000.SH' }] }));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByText('600000.SH')).not.toBeInTheDocument();
+  });
+
+  it('历史信号编辑中的信号类型不影响翻页，显式查询回第一页', async () => {
+    vi.mocked(querySignals).mockResolvedValue({
+      items: [signal],
+      total: 51,
+      page: 1,
+      pageSize: 50,
+    });
+    const { user } = renderWithProviders(<SignalHistoryTab />);
+    await screen.findByText('高增长预告');
+    await user.click(screen.getByRole('combobox', { name: '信号类型' }));
+    await user.click(screen.getByRole('option', { name: '卖出' }));
+    await user.click(screen.getByRole('button', { name: /next page/i }));
+    await user.click(screen.getByRole('combobox', { name: '每页行数' }));
+    await user.click(screen.getByRole('option', { name: '20' }));
+    await user.click(screen.getByRole('button', { name: '查询' }));
+    expect(
+      vi.mocked(querySignals).mock.calls.map(([q]) => [q.page, q.pageSize, q.signalType])
+    ).toEqual([
+      [1, 50, undefined],
+      [2, 50, undefined],
+      [1, 20, undefined],
+      [1, 20, 'SELL'],
+    ]);
   });
 });

@@ -15,11 +15,16 @@ vi.mock('src/components/chart', () => ({
     series: Array<{ name: string; type?: string; data: Array<{ x: string; y: number | null }> }>;
     options: {
       colors?: string[];
-      yaxis?: { min?: number | ((value: number) => number); max?: number | ((value: number) => number) };
+      yaxis?: {
+        min?: number | ((value: number) => number);
+        max?: number | ((value: number) => number);
+      };
     };
   }) => {
-    const min = typeof options.yaxis?.min === 'function' ? options.yaxis.min(-12) : options.yaxis?.min;
-    const max = typeof options.yaxis?.max === 'function' ? options.yaxis.max(115) : options.yaxis?.max;
+    const min =
+      typeof options.yaxis?.min === 'function' ? options.yaxis.min(-12) : options.yaxis?.min;
+    const max =
+      typeof options.yaxis?.max === 'function' ? options.yaxis.max(115) : options.yaxis?.max;
     return (
       <div
         data-testid="indicator-chart"

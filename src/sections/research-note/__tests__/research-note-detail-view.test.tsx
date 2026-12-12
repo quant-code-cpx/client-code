@@ -1,12 +1,15 @@
 import type * as ReactRouterDomModule from 'react-router-dom';
 
 import { useState } from 'react';
-import { act, screen, waitFor, configure } from '@testing-library/react';
+import { act, screen, waitFor, fireEvent, configure } from '@testing-library/react';
 
 import { ApiError } from 'src/api/client';
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 import ResearchNoteDetailPage from 'src/pages/research-note-detail';
 import { createAuthenticatedContext } from 'src/test/factories/auth-context';
+
+import * as markdown from 'src/components/markdown/markdown';
 
 import { ResearchNoteEditor } from '../research-note-editor';
 import { ResearchNoteDetailView } from '../view/research-note-detail-view';
@@ -44,16 +47,6 @@ function renderDetail(noteId: string) {
   });
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 function ResearchNoteRouteHarness() {
   const [activeNoteId, setActiveNoteId] = useState('1');
   mocks.noteId = activeNoteId;
@@ -73,6 +66,56 @@ beforeEach(() => {
 });
 
 describe('ResearchNoteDetailView', () => {
+  it('标题和标签编辑不重绘预览或重绑快捷键，快速保存使用最新正文', async () => {
+    const content = '| 指标 | 值 |\n|---|---|\n|收益| $x^2$ |\n\n' + '市场记录'.repeat(500);
+    const markdownSpy = vi.spyOn(markdown, 'Markdown');
+    const listeners = vi.spyOn(window, 'addEventListener');
+    mocks.createNote.mockResolvedValueOnce({
+      id: 7,
+      title: '标题',
+      content,
+      tags: ['标签'],
+      isPinned: false,
+      tsCode: null,
+    });
+    try {
+      const { user } = renderDetail('new');
+      const editor = screen.getByLabelText('正文');
+      fireEvent.change(editor, { target: { value: content } });
+      await screen.findByRole('table');
+      expect(markdownSpy).toHaveBeenCalled();
+      markdownSpy.mockClear();
+      listeners.mockClear();
+      await user.type(screen.getByLabelText('标题'), '标题');
+      await user.type(screen.getByPlaceholderText('输入标签后按回车添加'), '标签{Enter}');
+      expect(markdownSpy).not.toHaveBeenCalled();
+      expect(listeners.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(0);
+      const latest = content + '\n\n最新段落';
+      fireEvent.change(editor, { target: { value: latest } });
+      fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+      await waitFor(() =>
+        expect(mocks.createNote).toHaveBeenCalledWith(
+          expect.objectContaining({ content: latest, title: '标题', tags: ['标签'] })
+        )
+      );
+      expect(await screen.findByText('最新段落')).toBeInTheDocument();
+    } finally {
+      markdownSpy.mockRestore();
+      listeners.mockRestore();
+    }
+  });
+
+  it('空白或只填标题时说明缺失字段，不发送请求或误提示网络问题', async () => {
+    const { user } = renderDetail('new');
+    await user.click(screen.getByRole('button', { name: '保存（⌘S）' }));
+    expect(await screen.findByText('请填写标题')).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: '标题' }), '标题');
+    await user.click(screen.getByRole('button', { name: '保存（⌘S）' }));
+    expect(await screen.findByText('请填写正文')).toBeInTheDocument();
+    expect(screen.queryByText(/网络/)).not.toBeInTheDocument();
+    expect(mocks.createNote).not.toHaveBeenCalled();
+  });
+
   it('笔记不存在时禁用所有编辑操作', async () => {
     mocks.getNoteById.mockRejectedValueOnce(new ApiError('笔记不存在', { status: 404 }));
 
@@ -127,6 +170,9 @@ describe('ResearchNoteDetailView', () => {
     expect(screen.getByRole('button', { name: '保存（⌘S）' })).toBeEnabled();
     expect(mocks.getNoteById).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('请求超时，请稍后重试')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '删除' }));
+    expect(await screen.findByText(/移入回收站，当前页面暂不支持恢复/)).toBeInTheDocument();
+    expect(screen.queryByText(/永久删除|30 天/)).not.toBeInTheDocument();
   });
 
   it('无效笔记 ID 不发起请求并禁用编辑', async () => {

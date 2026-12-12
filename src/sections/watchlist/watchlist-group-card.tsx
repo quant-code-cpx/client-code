@@ -96,22 +96,27 @@ export function WatchlistGroupCard({
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                 <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'error.main' }} />
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                  {summary.upCount}
+                  涨 {summary.upCount}
                 </Typography>
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                 <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'success.main' }} />
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                  {summary.downCount}
+                  跌 {summary.downCount}
                 </Typography>
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                 <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'text.disabled' }} />
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                  {summary.flatCount}
+                  平 {summary.flatCount}
                 </Typography>
               </Box>
             </Box>
+            {summary.staleCount ? (
+              <Typography variant="caption" color="warning.main">
+                行情陈旧或缺失 {summary.staleCount} 只
+              </Typography>
+            ) : null}
             <ColoredNumber
               value={summary.avgPctChg}
               format="percent"

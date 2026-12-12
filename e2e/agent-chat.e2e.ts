@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { test, expect } from '@playwright/test';
 
+import { mockRunReadModels } from './helpers/agent-run-history';
 import { AGENT_EVENT_FIXTURES } from '../src/types/agent/generated';
 
 import type { AgentSseEvent } from '../src/types/agent/generated';
@@ -548,6 +549,7 @@ async function mockBranchHistory(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await mockAuth(page);
+  await mockRunReadModels(page);
 });
 
 test('新建会话、发送并看到流式回答', async ({ page }) => {
@@ -579,7 +581,7 @@ test('显式停止进入取消中并禁用重复操作', async ({ page }) => {
   await expect(stop).toBeDisabled();
 });
 
-test('ACTIVE_BRANCH 可查看失败/历史版本，且不锁定继续提问', async ({ page }) => {
+test('ACTIVE_BRANCH 历史版本只读，回到最新或采纳可用版本后继续提问', async ({ page }) => {
   const branch = await mockBranchHistory(page);
   await page.goto(`/agent/${BRANCH_CONVERSATION_ID}`);
 
@@ -593,15 +595,25 @@ test('ACTIVE_BRANCH 可查看失败/历史版本，且不锁定继续提问', as
   await expect(page.getByRole('option')).toHaveCount(52);
   await page.getByRole('option', { name: 'V52 · 失败' }).click();
   await expect(page.getByText('分支失败尝试')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: '研究问题' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: '重新生成回答' })).toHaveCount(0);
-  await expect(page.getByText(/正在查看尚未成为|正在查看历史旁支/)).toHaveCount(0);
+  const input = page.getByRole('textbox', { name: '研究问题' });
+  await expect(input).toBeDisabled();
+  await expect(page.getByRole('button', { name: '从此版本继续' })).toHaveCount(0);
+  await page.getByRole('button', { name: '回到最新' }).click();
+  await expect(page.getByText('沿 A2 得到的追问回答 A3')).toBeVisible();
+  await expect(input).toBeEnabled();
 
   await page.getByRole('combobox', { name: '回答版本' }).click();
   await page.getByRole('option', { name: 'V1 · 历史' }).click();
   await expect(page.getByText('第一版历史回答 A1')).toBeVisible();
   await expect(page.getByText('第二版当前回答 A2')).toHaveCount(0);
-  await expect(page.getByRole('textbox', { name: '研究问题' })).toBeEnabled();
-  await expect(page.getByText(/正在查看尚未成为|正在查看历史旁支/)).toHaveCount(0);
+  await expect(input).toBeDisabled();
   expect(branch.getAdoptionRequest()).toBeNull();
+  await page.getByRole('button', { name: '从此版本继续' }).click();
+  await expect(input).toBeEnabled();
+  expect(branch.getAdoptionRequest()).toMatchObject({
+    conversationId: BRANCH_CONVERSATION_ID,
+    messageId: BRANCH_ANSWER_V1_ID,
+    expectedBranchVersion: 5,
+  });
+  await expect(page.getByText('第一版历史回答 A1')).toBeVisible();
 });

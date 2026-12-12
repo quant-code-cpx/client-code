@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from 'react';
-import type { FactorDef } from 'src/api/factor';
+import type { FactorDetail } from 'src/api/factor';
 
 import userEvent from '@testing-library/user-event';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
@@ -11,6 +11,7 @@ import { Link, Route, Routes, MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from '@mui/material/styles';
 
 import { factorApi } from 'src/api/factor';
+import { deferred } from 'src/test/deferred';
 import { createTheme } from 'src/theme/create-theme';
 
 import { FactorDetailView } from '../factor-detail-view';
@@ -25,7 +26,9 @@ vi.mock('src/components/iconify', () => ({ Iconify: () => null }));
 
 vi.mock('src/sections/factor/factor-backtest-panel', () => ({ FactorBacktestPanel: () => null }));
 vi.mock('src/sections/factor/factor-detail-ic-chart', () => ({ FactorDetailIcChart: () => null }));
-vi.mock('src/sections/factor/factor-detail-decay-chart', () => ({ FactorDetailDecayChart: () => null }));
+vi.mock('src/sections/factor/factor-detail-decay-chart', () => ({
+  FactorDetailDecayChart: () => null,
+}));
 vi.mock('src/sections/factor/factor-detail-params-panel', () => ({
   FactorDetailParamsPanel: () => null,
 }));
@@ -39,15 +42,7 @@ vi.mock('src/sections/factor/factor-detail-cross-section-table', () => ({
   FactorDetailCrossSectionTable: () => null,
 }));
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
-
-function factor(name: string, label: string): FactorDef {
+function factor(name: string, label: string): FactorDetail {
   return {
     id: name,
     name,
@@ -55,6 +50,7 @@ function factor(name: string, label: string): FactorDef {
     category: 'TECHNICAL',
     sourceType: 'FIELD_REF',
     isBuiltin: true,
+    expression: null,
   };
 }
 
@@ -93,9 +89,11 @@ describe('FactorDetailView', () => {
   });
 
   it('cancels the old detail request before applying the next route response', async () => {
-    const first = deferred<FactorDef>();
-    const second = deferred<FactorDef>();
-    vi.mocked(factorApi.detail).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const first = deferred<FactorDetail>();
+    const second = deferred<FactorDetail>();
+    vi.mocked(factorApi.detail)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
 
     const { user } = renderDetailHarness();
 

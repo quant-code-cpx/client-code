@@ -46,6 +46,8 @@ type DateBounds = {
 
 interface BacktestConfigFormProps {
   form: BacktestRunForm;
+  costRevision?: number;
+  onCostValidChange?: (valid: boolean) => void;
   dateBounds?: DateBounds;
   fieldErrors?: Record<string, string>;
   onChange: (updates: Partial<BacktestRunForm>) => void;
@@ -66,6 +68,8 @@ function SectionTitle({ title }: { title: string }) {
 
 export function BacktestConfigForm({
   form,
+  costRevision,
+  onCostValidChange,
   dateBounds,
   fieldErrors,
   onChange,
@@ -280,7 +284,13 @@ export function BacktestConfigForm({
           </Grid>
         </Grid>
 
-        <BacktestExecutionConfig form={form} fieldErrors={fieldErrors} onChange={onChange} />
+        <BacktestExecutionConfig
+          costRevision={costRevision}
+          onCostValidChange={onCostValidChange}
+          form={form}
+          fieldErrors={fieldErrors}
+          onChange={onChange}
+        />
       </CardContent>
     </Card>
   );

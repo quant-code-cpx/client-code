@@ -7,7 +7,7 @@ import { fDateTime } from 'src/utils/format-time';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
-import { safeMarkdownUrl } from 'src/components/markdown/markdown';
+import { safeMarkdownUrl } from 'src/components/markdown/safe-markdown-url';
 
 import {
   sourceTypeLabel,

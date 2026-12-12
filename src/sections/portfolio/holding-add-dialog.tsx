@@ -1,3 +1,4 @@
+import type { StockSearchItem } from 'src/api/stock';
 import type { AddHoldingInput } from 'src/api/portfolio';
 
 import { useState } from 'react';
@@ -8,48 +9,12 @@ import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import TextField from '@mui/material/TextField';
 import DialogTitle from '@mui/material/DialogTitle';
-import Autocomplete from '@mui/material/Autocomplete';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
-import { stockApi } from 'src/api/stock';
+import { StockSearchAutocomplete } from 'src/components/stock-search-autocomplete';
 
-// ----------------------------------------------------------------------
-
-interface StockOption {
-  tsCode: string;
-  label: string;
-}
-
-function useStockSearch() {
-  const [options, setOptions] = useState<StockOption[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const search = async (keyword: string) => {
-    if (!keyword || keyword.length < 1) {
-      setOptions([]);
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await stockApi.list({ keyword, pageSize: 20 });
-      setOptions(
-        (res.items ?? []).map((s) => ({
-          tsCode: s.tsCode,
-          label: `${s.tsCode} ${s.name ?? ''}`.trim(),
-        }))
-      );
-    } catch {
-      setOptions([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return { options, loading, search };
-}
-
-// ----------------------------------------------------------------------
+import { parsePortfolioAmount } from './portfolio-amount';
 
 interface HoldingAddDialogProps {
   open: boolean;
@@ -66,8 +31,7 @@ export function HoldingAddDialog({
   onConfirm,
   submitting,
 }: HoldingAddDialogProps) {
-  const { options, loading, search } = useStockSearch();
-  const [selectedStock, setSelectedStock] = useState<StockOption | null>(null);
+  const [selectedStock, setSelectedStock] = useState<StockSearchItem | null>(null);
   const [quantity, setQuantity] = useState('');
   const [avgCost, setAvgCost] = useState('');
   const [error, setError] = useState('');
@@ -85,19 +49,28 @@ export function HoldingAddDialog({
       setError('请选择股票');
       return;
     }
-    const qty = parseInt(quantity, 10);
-    if (Number.isNaN(qty) || qty <= 0) {
-      setError('请输入有效的持仓数量');
+    const qty = Number(quantity);
+    if (
+      !/^\d+$/.test(quantity.trim()) ||
+      !Number.isSafeInteger(qty) ||
+      qty <= 0 ||
+      qty > 2_147_483_647
+    ) {
+      setError('持仓数量必须是正整数');
       return;
     }
-    const cost = parseFloat(avgCost);
-    if (Number.isNaN(cost) || cost <= 0) {
-      setError('请输入有效的平均成本');
+    const cost = parsePortfolioAmount(avgCost);
+    if (cost === null) {
+      setError('平均成本应为非负数，最多 4 位小数');
       return;
     }
     setError('');
-    await onConfirm({ portfolioId, tsCode: selectedStock.tsCode, quantity: qty, avgCost: cost });
-    handleClose();
+    try {
+      await onConfirm({ portfolioId, tsCode: selectedStock.tsCode, quantity: qty, avgCost: cost });
+      handleClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存持仓失败，请重试');
+    }
   };
 
   return (
@@ -106,24 +79,19 @@ export function HoldingAddDialog({
       <DialogContent>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
           {error && <Alert severity="error">{error}</Alert>}
-          <Autocomplete
-            options={options}
-            loading={loading}
-            getOptionLabel={(o) => o.label}
-            filterOptions={(x) => x}
+          <StockSearchAutocomplete
+            fullWidth
+            disabled={submitting}
+            label="搜索股票"
             value={selectedStock}
-            onChange={(_, v) => setSelectedStock(v)}
-            onInputChange={(_, v) => search(v)}
-            renderInput={(params) => (
-              <TextField {...params} label="搜索股票" placeholder="输入代码或名称" required />
-            )}
+            onChange={setSelectedStock}
           />
           <TextField
             label="持仓数量（股）"
             type="number"
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
-            slotProps={{ htmlInput: { min: 1, step: 100 } }}
+            slotProps={{ htmlInput: { min: 1, step: 1 } }}
             disabled={submitting}
           />
           <TextField
@@ -131,7 +99,7 @@ export function HoldingAddDialog({
             type="number"
             value={avgCost}
             onChange={(e) => setAvgCost(e.target.value)}
-            slotProps={{ htmlInput: { min: 0.01, step: 0.01 } }}
+            slotProps={{ htmlInput: { min: 0, step: 0.0001 } }}
             disabled={submitting}
           />
         </Box>

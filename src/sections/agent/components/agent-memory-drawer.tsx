@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -19,6 +19,7 @@ import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 
+import { loadCursorPages } from '../lib/load-cursor-pages';
 import { AgentMemoryEditorDialog } from './agent-memory-editor-dialog';
 import {
   STATUS_LABELS,
@@ -42,21 +43,33 @@ export function AgentMemoryDrawer({ open, onClose }: AgentMemoryDrawerProps) {
   const [deleteTarget, setDeleteTarget] = useState<AgentMemory | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const request = useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
     setLoading(true);
     setError(null);
     try {
-      const response = await agentApi.listMemories({ cursor: null, limit: 100, includeInactive: false });
-      setItems(response.items);
+      const records = await loadCursorPages<AgentMemory>(
+        (cursor) => agentApi.listMemories({ cursor, limit: 100, includeInactive: false }, signal),
+        (item) => item.memoryId,
+        signal
+      );
+      if (!signal.aborted) setItems(records);
     } catch (caught) {
+      if (signal.aborted) return;
       setError(caught instanceof Error ? caught.message : '加载长期记忆失败');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (open) void load();
+    return () => request.current?.abort();
   }, [load, open]);
 
   const handleSaved = useCallback((saved: AgentMemory) => {
@@ -120,6 +133,7 @@ export function AgentMemoryDrawer({ open, onClose }: AgentMemoryDrawerProps) {
             size="small"
             variant="contained"
             aria-label="保存长期记忆"
+            disabled={loading}
             startIcon={<Iconify icon="solar:add-circle-bold" width={18} />}
             onClick={() => setEditorMemory(null)}
           >
@@ -173,7 +187,11 @@ export function AgentMemoryDrawer({ open, onClose }: AgentMemoryDrawerProps) {
         ) : null}
 
         {error ? (
-          <Alert severity="error" action={<Button onClick={load}>重试</Button>} sx={{ borderRadius: 0 }}>
+          <Alert
+            severity="error"
+            action={<Button onClick={load}>重试</Button>}
+            sx={{ borderRadius: 0 }}
+          >
             {error}
           </Alert>
         ) : null}
@@ -184,9 +202,13 @@ export function AgentMemoryDrawer({ open, onClose }: AgentMemoryDrawerProps) {
               Array.from({ length: 3 }).map((_, index) => (
                 <Skeleton key={index} variant="rounded" height={164} />
               ))
-            ) : items.length === 0 ? (
+            ) : error && items.length === 0 ? null : items.length === 0 ? (
               <Box sx={{ textAlign: 'center', px: 2, py: 8 }}>
-                <Iconify icon="solar:notebook-bookmark-bold" width={40} sx={{ color: 'text.disabled', mb: 1.5 }} />
+                <Iconify
+                  icon="solar:notebook-bookmark-bold"
+                  width={40}
+                  sx={{ color: 'text.disabled', mb: 1.5 }}
+                />
                 <Typography variant="body2">还没有长期记忆</Typography>
                 <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                   仅保存你希望 Agent 在未来研究中沿用的信息。
@@ -208,7 +230,10 @@ export function AgentMemoryDrawer({ open, onClose }: AgentMemoryDrawerProps) {
                 >
                   <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
                     <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-                      <Typography variant="overline" sx={{ color: 'text.secondary', lineHeight: 1.4 }}>
+                      <Typography
+                        variant="overline"
+                        sx={{ color: 'text.secondary', lineHeight: 1.4 }}
+                      >
                         {CATEGORY_LABELS[memory.category]} · {STATUS_LABELS[memory.status]}
                       </Typography>
                       <Typography variant="subtitle2" noWrap>
@@ -238,7 +263,11 @@ export function AgentMemoryDrawer({ open, onClose }: AgentMemoryDrawerProps) {
                     {formatMemoryJson(memory.value)}
                   </Box>
 
-                  <Typography variant="caption" component="div" sx={{ color: 'text.secondary', mt: 1 }}>
+                  <Typography
+                    variant="caption"
+                    component="div"
+                    sx={{ color: 'text.secondary', mt: 1 }}
+                  >
                     {getMemorySourceLabel(memory)} · 更新于 {fDateTime(memory.updatedAt)}
                   </Typography>
                   <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>

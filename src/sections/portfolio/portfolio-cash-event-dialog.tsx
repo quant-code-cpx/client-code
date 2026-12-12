@@ -22,6 +22,9 @@ import {
 import { DatePicker } from 'src/components/date-picker';
 import { StockSearchAutocomplete } from 'src/components/stock-search-autocomplete';
 
+import { parsePortfolioAmount } from './portfolio-amount';
+import { usePortfolioMutation } from './use-portfolio-mutation';
+
 // ----------------------------------------------------------------------
 
 const CASH_TYPES: Array<{ value: PortfolioCashMovementType; label: string }> = [
@@ -51,6 +54,7 @@ export function PortfolioCashEventDialog({
   const [memo, setMemo] = useState('');
   const [effectiveDate, setEffectiveDate] = useState(() => dayjs());
   const [error, setError] = useState('');
+  const submit = usePortfolioMutation();
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -64,9 +68,9 @@ export function PortfolioCashEventDialog({
   }, [open]);
 
   const handleSubmit = async () => {
-    const parsedAmount = Number(amount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setError('请输入有效金额');
+    const parsedAmount = parsePortfolioAmount(amount, 0.0001);
+    if (parsedAmount === null) {
+      setError('金额至少为 0.0001 元，最多 4 位小数');
       return;
     }
     if (eventType === 'DIVIDEND' && !stock) {
@@ -85,15 +89,18 @@ export function PortfolioCashEventDialog({
     setSubmitting(true);
     setError('');
     try {
-      await recordPortfolioCashEvent({
-        portfolioId,
-        eventType,
-        amount: parsedAmount,
-        tsCode: eventType === 'DIVIDEND' ? stock?.tsCode : undefined,
-        effectiveDate: effectiveDate.format('YYYYMMDD'),
-        idempotencyKey: createPortfolioAccountingIdempotencyKey('cash'),
-        memo: memo.trim() || undefined,
-      });
+      await submit(
+        {
+          portfolioId,
+          eventType,
+          amount: parsedAmount,
+          tsCode: eventType === 'DIVIDEND' ? stock?.tsCode : undefined,
+          effectiveDate: effectiveDate.format('YYYYMMDD'),
+          memo: memo.trim() || undefined,
+        },
+        () => createPortfolioAccountingIdempotencyKey('cash'),
+        recordPortfolioCashEvent
+      );
       onClose();
       onSuccess();
     } catch {
@@ -129,7 +136,7 @@ export function PortfolioCashEventDialog({
             label="金额（元）"
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
-            slotProps={{ htmlInput: { min: 0.0001, step: 0.01 } }}
+            slotProps={{ htmlInput: { min: 0.0001, step: 0.0001 } }}
             disabled={submitting}
           />
           {eventType === 'DIVIDEND' ? (

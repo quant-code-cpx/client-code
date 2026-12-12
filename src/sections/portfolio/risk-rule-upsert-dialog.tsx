@@ -1,6 +1,6 @@
 import type { RiskRule, CreateRiskRuleRequest, PortfolioRiskRuleType } from 'src/api/portfolio';
 
-import { useState, useEffect } from 'react';
+import { useId, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -42,6 +42,7 @@ export function RiskRuleUpsertDialog({
   submitting,
 }: RiskRuleUpsertDialogProps) {
   const isEdit = rule !== null;
+  const ruleTypeLabelId = useId();
   const [ruleType, setRuleType] = useState<PortfolioRiskRuleType>('MAX_SINGLE_POSITION');
   const [threshold, setThreshold] = useState(30);
   const [isEnabled, setIsEnabled] = useState(true);
@@ -100,9 +101,10 @@ export function RiskRuleUpsertDialog({
           {error && <Alert severity="error">{error}</Alert>}
 
           <FormControl fullWidth disabled={isEdit}>
-            <InputLabel>规则类型</InputLabel>
+            <InputLabel id={ruleTypeLabelId}>规则类型</InputLabel>
             <Select
               value={ruleType}
+              labelId={ruleTypeLabelId}
               label="规则类型"
               onChange={(e) => setRuleType(e.target.value as PortfolioRiskRuleType)}
             >

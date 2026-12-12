@@ -6,7 +6,7 @@ import type {
   StrategyResearchReportData,
 } from 'src/api/report';
 
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 
@@ -41,7 +41,12 @@ describe('report viewers backend contract', () => {
       },
       navCurve: [],
       drawdownCurve: [],
-      monthlyReturns: [],
+      monthlyReturns: [
+        { month: '2026-01', return: 0.02 },
+        { month: '2026-02', return: 0 },
+        { month: '2026-03', return: -0.01 },
+        { month: '2026-04', return: null },
+      ],
       trades: [],
       endPositions: [
         {
@@ -58,6 +63,18 @@ describe('report viewers backend contract', () => {
     renderWithProviders(<BacktestReportViewer data={data} />);
 
     expect(screen.getByText('双均线')).toBeInTheDocument();
+    const monthly = within(screen.getByRole('table', { name: '月收益热力表' }));
+    const cells = monthly.getAllByRole('cell');
+    expect(cells.slice(1, 5).map((c) => c.textContent)).toEqual(['+2.0%', '0.0%', '-1.0%', '-']);
+    expect(getComputedStyle(cells[2]).backgroundColor).toBe(
+      getComputedStyle(cells[4]).backgroundColor
+    );
+    expect(getComputedStyle(monthly.getByText('0.0%')).color).not.toBe(
+      getComputedStyle(monthly.getByText('+2.0%')).color
+    );
+    expect(getComputedStyle(monthly.getByText('0.0%')).color).not.toBe(
+      getComputedStyle(monthly.getByText('-1.0%')).color
+    );
     expect(screen.getByText('+20%')).toBeInTheDocument();
     expect(screen.getByText('000001.SZ')).toBeInTheDocument();
     expect(screen.getAllByText('-').length).toBeGreaterThan(0);
@@ -71,6 +88,7 @@ describe('report viewers backend contract', () => {
         initialCash: null,
         totalMarketValue: 120000,
         totalCost: 100000,
+        totalPnl: -800,
         unrealizedPnl: 20000,
         holdingCount: 1,
         createdAt: '2026-01-01',
@@ -99,6 +117,9 @@ describe('report viewers backend contract', () => {
     expect(screen.getByText('银行')).toBeInTheDocument();
     expect(screen.getByText('12.00万')).toBeInTheDocument();
     expect(screen.getByText('10.00万')).toBeInTheDocument();
+    expect(screen.getByText('总盈亏')).toBeInTheDocument();
+    expect(screen.getByText('-800.00元')).toBeInTheDocument();
+    expect(screen.getByText('浮盈亏')).toBeInTheDocument();
     expect(screen.getByText('+2.00万')).toBeInTheDocument();
     expect(screen.getByText('1200.00元')).toBeInTheDocument();
     expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(2);

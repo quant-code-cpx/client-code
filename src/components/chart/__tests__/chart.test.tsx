@@ -1,18 +1,19 @@
 import userEvent from '@testing-library/user-event';
-import { screen, waitFor, renderHook } from '@testing-library/react';
+import { render, screen, waitFor, renderHook } from '@testing-library/react';
 
 import { ThemeProvider } from '@mui/material/styles';
 
 import { createTheme } from 'src/theme/create-theme';
 import { renderWithProviders } from 'src/test/test-utils';
 
-const { apexRenderMock } = vi.hoisted(() => ({
+const { apexRenderMock, apexConstructor } = vi.hoisted(() => ({
   apexRenderMock: vi.fn().mockResolvedValue(undefined),
+  apexConstructor: vi.fn(),
 }));
 
 // Mock apexcharts (dynamic import + constructor) — jsdom has no canvas/SVG engine
 vi.mock('apexcharts', () => {
-  const ApexChartsMock = vi.fn().mockImplementation(() => ({
+  const ApexChartsMock = apexConstructor.mockImplementation(() => ({
     render: apexRenderMock,
     destroy: vi.fn(),
     updateOptions: vi.fn(),
@@ -91,7 +92,61 @@ describe('useChart', () => {
 
 describe('Chart 组件', () => {
   beforeEach(() => {
+    apexConstructor.mockClear();
     apexRenderMock.mockReset().mockResolvedValue(undefined);
+  });
+
+  it.each([
+    [undefined, '100%'],
+    [550, 550],
+  ] as const)('容器实际宽 1422px 时仅显式宽度 %s 可锁定图表宽度', async (width, expected) => {
+    const measurement = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 1422, 360));
+    try {
+      renderWithProviders(<Chart type="line" series={[]} options={{ chart: { width } }} />);
+      await waitFor(() => expect(apexConstructor).toHaveBeenCalled());
+      expect(apexConstructor.mock.calls[0][1].chart.width).toBe(expected);
+    } finally {
+      measurement.mockRestore();
+    }
+  });
+
+  it('图形数据相同时保留实例，事件和悬浮提示使用最新闭包与调用上下文', async () => {
+    const oldClick = vi.fn();
+    const newClick = vi.fn();
+    const chart = (n: number, click: () => void) => (
+      <Chart
+        type="heatmap"
+        series={[{ name: 'ROE', data: [{ x: 'PE', y: 0.31 }] }]}
+        options={{
+          chart: { events: { dataPointSelection: click } },
+          tooltip: {
+            custom: () => 'n=' + n,
+            y: [
+              {
+                formatter: function format(this: { unit: string }, value: number) {
+                  return n + ':' + value + this.unit;
+                },
+              },
+            ],
+          },
+        }}
+      />
+    );
+    const { rerender } = render(chart(40, oldClick), { wrapper });
+    await waitFor(() => expect(apexRenderMock).toHaveBeenCalledTimes(1));
+    const config = apexConstructor.mock.calls[0][1];
+    expect(config.tooltip.custom()).toBe('n=40');
+    rerender(chart(80, newClick));
+    rerender(chart(80, newClick));
+    expect(config.tooltip.custom()).toBe('n=80');
+    expect(config.tooltip.y[0].formatter.call({ unit: '股' }, 3)).toBe('80:3股');
+    config.chart.events.dataPointSelection();
+    expect(oldClick).not.toHaveBeenCalled();
+    expect(newClick).toHaveBeenCalledTimes(1);
+    expect(apexConstructor).toHaveBeenCalledTimes(1);
+    expect(apexRenderMock).toHaveBeenCalledTimes(1);
   });
 
   it('渲染根容器并携带 chartClasses.root', () => {

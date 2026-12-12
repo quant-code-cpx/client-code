@@ -1,4 +1,4 @@
-import type { AuditLogChange, UserManageItem, AuditLogDetails } from 'src/api/user-manage';
+import type { AuditLogChange, AuditLogDetails } from 'src/api/user-manage';
 
 // ----------------------------------------------------------------------
 
@@ -23,17 +23,6 @@ export const validateQuota = (value: string): boolean => {
   if (value === '-1') return true;
   if (!/^\d+$/.test(value)) return false;
   return Number(value) >= 0;
-};
-
-export const formatQuota = (value: number | null | undefined): string => {
-  if (value === -1) return '不限';
-  if (value === null || value === undefined) return '—';
-  return String(value);
-};
-
-export const isLockedUser = (row: UserManageItem): boolean => {
-  if (!row.lockedUntil) return false;
-  return new Date(row.lockedUntil).getTime() > Date.now();
 };
 
 export const generateStrongPassword = (): string => {

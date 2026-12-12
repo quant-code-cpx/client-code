@@ -97,6 +97,7 @@ export function MarketValuationCard({ tradeDate, refreshKey }: Props) {
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData(null);
 
     fetchValuation({ trade_date: tradeDate })
       .then((res) => {

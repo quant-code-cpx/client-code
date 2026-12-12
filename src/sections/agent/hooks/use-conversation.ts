@@ -1,12 +1,9 @@
-import type { AgentRunStatus } from 'src/types/agent/generated';
-
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import { agentApi } from 'src/api/agent';
 import { AgentClientError } from 'src/api/agent-error';
 
-import { AGENT_RUN_STATUSES } from 'src/types/agent/generated';
-
+import { projectionFromSnapshot } from '../lib/message-projection';
 import { nextAgentRequestGeneration } from '../lib/request-generation';
 import { useAgentState, useAgentDispatch } from '../state/agent-provider';
 import {
@@ -15,62 +12,24 @@ import {
   selectCurrentConversation,
 } from '../state/agent-selectors';
 
-import type {
-  AgentMessageSnapshot,
-  AgentMessageListSnapshot,
-  AgentMessageProjectionState,
-} from '../state/agent-state.types';
-
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
-}
-
-function asRunStatus(status: string): AgentRunStatus | null {
-  return AGENT_RUN_STATUSES.includes(status as AgentRunStatus) ? (status as AgentRunStatus) : null;
-}
-
-function findActiveRun(items: AgentMessageSnapshot[]) {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index];
-    const status = item.run ? asRunStatus(item.run.status) : null;
-    if (item.run && status && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(status)) {
-      return { item, run: item.run, status };
-    }
-  }
-  return null;
-}
-
-function projectionFromSnapshot(result: AgentMessageListSnapshot): AgentMessageProjectionState {
-  const snapshot = result as Partial<AgentMessageListSnapshot>;
-  const activeLeafMessageId = snapshot.activeLeafMessageId ?? null;
-  return {
-    projection: snapshot.projection ?? 'ACTIVE_BRANCH',
-    activeLeafMessageId,
-    branchVersion: snapshot.branchVersion ?? 0,
-    displayLeafMessageId:
-      snapshot.displayLeafMessageId === undefined
-        ? activeLeafMessageId
-        : (snapshot.displayLeafMessageId ?? null),
-    lineageComplete: snapshot.lineageComplete ?? true,
-    isActiveBranch: snapshot.isActiveBranch ?? true,
-    displayBranchCompatible: snapshot.displayBranchCompatible ?? true,
-    canAdoptDisplay: snapshot.canAdoptDisplay ?? false,
-    siblingGroups: snapshot.siblingGroups ?? [],
-  };
 }
 
 export function useConversation(conversationId: string | null) {
   const state = useAgentState();
   const dispatch = useAgentDispatch();
-  const snapshotControllerRef = useRef<AbortController | null>(null);
+  const detailControllerRef = useRef<AbortController | null>(null);
+  const messagesControllerRef = useRef<AbortController | null>(null);
   const historyControllerRef = useRef<AbortController | null>(null);
   const branchControllerRef = useRef<AbortController | null>(null);
   const [branchChanging, setBranchChanging] = useState(false);
   const [branchError, setBranchError] = useState<string | null>(null);
   const conversation = selectCurrentConversation(state);
+  const messageStore = state.messages;
   const messages = useMemo(
-    () => selectOrderedMessages(state, conversationId),
-    [conversationId, state]
+    () => selectOrderedMessages({ messages: messageStore }, conversationId),
+    [conversationId, messageStore]
   );
   const loadState = selectConversationLoad(state, conversationId);
 
@@ -79,104 +38,103 @@ export function useConversation(conversationId: string | null) {
     setBranchError(null);
   }, [conversationId]);
 
-  const refresh = useCallback(async () => {
+  const refreshDetail = useCallback(async () => {
     if (!conversationId) return;
-
-    snapshotControllerRef.current?.abort();
+    detailControllerRef.current?.abort();
     const controller = new AbortController();
-    snapshotControllerRef.current = controller;
-    const detailGeneration = nextAgentRequestGeneration();
-    const messagesGeneration = nextAgentRequestGeneration();
-
-    dispatch({
-      type: 'CONVERSATION_DETAIL_REQUESTED',
-      conversationId,
-      generation: detailGeneration,
-    });
-    dispatch({ type: 'MESSAGES_REQUESTED', conversationId, generation: messagesGeneration });
-
-    const detailPromise = agentApi
-      .getConversation({ conversationId }, controller.signal)
-      .then((result) => {
+    detailControllerRef.current = controller;
+    const generation = nextAgentRequestGeneration();
+    dispatch({ type: 'CONVERSATION_DETAIL_REQUESTED', conversationId, generation });
+    try {
+      const result = await agentApi.getConversation({ conversationId }, controller.signal);
+      if (!controller.signal.aborted)
         dispatch({
           type: 'CONVERSATION_DETAIL_SUCCEEDED',
           conversationId,
-          generation: detailGeneration,
+          generation,
           conversation: result,
         });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+    } catch (error) {
+      if (!controller.signal.aborted)
         dispatch({
           type: 'CONVERSATION_DETAIL_FAILED',
           conversationId,
-          generation: detailGeneration,
+          generation,
           error: errorMessage(error, '会话加载失败'),
         });
-      });
+    }
+  }, [conversationId, dispatch]);
 
-    const messagesPromise = agentApi
-      .listMessages(
-        {
-          conversationId,
-          projection: 'ACTIVE_BRANCH',
-          beforeMessageId: null,
-          limit: 50,
-        },
-        controller.signal
-      )
-      .then((result) => {
+  const fetchMessages = useCallback(
+    async (retryConflict: boolean) => {
+      if (!conversationId) return;
+      messagesControllerRef.current?.abort();
+      historyControllerRef.current?.abort();
+      const controller = new AbortController();
+      messagesControllerRef.current = controller;
+      const generation = nextAgentRequestGeneration();
+      dispatch({ type: 'MESSAGES_REQUESTED', conversationId, generation });
+      try {
+        const result = await agentApi.listMessages(
+          {
+            conversationId,
+            projection: 'ACTIVE_BRANCH',
+            beforeMessageId: null,
+            limit: 50,
+          },
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
         dispatch({
           type: 'MESSAGES_SUCCEEDED',
           conversationId,
-          generation: messagesGeneration,
+          generation,
           items: result.items,
           nextBeforeMessageId: result.nextBeforeMessageId ?? null,
           projection: projectionFromSnapshot(result),
           mode: 'replace',
+          discoverRuns: true,
+          retryConflict,
         });
-        const active = findActiveRun(result.items);
-        if (active) {
+      } catch (error) {
+        if (!controller.signal.aborted)
           dispatch({
-            type: 'RUN_DISCOVERED',
-            runId: active.run.runId,
+            type: 'MESSAGES_FAILED',
             conversationId,
-            assistantMessageId: active.item.messageId,
-            status: active.status,
-            statusVersion: active.run.statusVersion,
+            generation,
+            error: errorMessage(error, '消息加载失败'),
           });
-        }
-        const failedRuns = new Map(
-          result.items.flatMap((item) =>
-            item.run?.status === 'FAILED' ? [[item.run.runId, item] as const] : []
-          )
-        );
-        for (const [runId, item] of failedRuns) {
-          void agentApi
-            .getRunStatus({ runId }, controller.signal)
-            .then((snapshot) => {
-              if (controller.signal.aborted) return;
-              dispatch({
-                type: 'RUN_STATUS_RECEIVED',
-                snapshot,
-                assistantMessageId: item.messageId,
-              });
-            })
-            .catch(() => undefined);
-        }
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        dispatch({
-          type: 'MESSAGES_FAILED',
-          conversationId,
-          generation: messagesGeneration,
-          error: errorMessage(error, '消息加载失败'),
-        });
-      });
+      }
+    },
+    [conversationId, dispatch]
+  );
 
-    await Promise.all([detailPromise, messagesPromise]);
-  }, [conversationId, dispatch]);
+  const refreshMessages = useCallback(() => fetchMessages(true), [fetchMessages]);
+  const refresh = useCallback(async () => {
+    await Promise.all([refreshDetail(), refreshMessages()]);
+  }, [refreshDetail, refreshMessages]);
+
+  // 跨越分支切换的首屏只自动重读一次，仍冲突时保留手动重试入口。
+  useEffect(() => {
+    if (loadState?.retryConflict) void fetchMessages(false);
+  }, [fetchMessages, loadState?.retryConflict]);
+
+  // 诊断回查只使用 reducer 已接收的消息，拒绝快照不会发起请求。
+  const failedRuns = loadState?.failedRuns;
+  useEffect(() => {
+    if (!failedRuns?.length) return undefined;
+    const controller = new AbortController();
+    for (const { runId, assistantMessageId } of failedRuns) {
+      void agentApi
+        .getRunStatus({ runId }, controller.signal)
+        .then((snapshot) => {
+          if (controller.signal.aborted || snapshot.status !== 'FAILED') return;
+          dispatch({ type: 'RUN_STATUS_RECEIVED', snapshot, assistantMessageId });
+        })
+        .catch(() => undefined);
+    }
+    return () => controller.abort();
+  }, [dispatch, failedRuns]);
 
   const loadOlder = useCallback(async () => {
     if (!conversationId || !loadState?.nextBeforeMessageId) return;
@@ -184,7 +142,7 @@ export function useConversation(conversationId: string | null) {
     const controller = new AbortController();
     historyControllerRef.current = controller;
     const generation = nextAgentRequestGeneration();
-    dispatch({ type: 'MESSAGES_REQUESTED', conversationId, generation });
+    dispatch({ type: 'MESSAGES_REQUESTED', conversationId, generation, mode: 'prepend' });
 
     try {
       const result = await agentApi.listMessages(
@@ -217,6 +175,7 @@ export function useConversation(conversationId: string | null) {
         type: 'MESSAGES_FAILED',
         conversationId,
         generation,
+        mode: 'prepend',
         error: errorMessage(error, '更早消息加载失败'),
       });
     }
@@ -324,7 +283,8 @@ export function useConversation(conversationId: string | null) {
   useEffect(() => {
     if (conversationId) void refresh();
     return () => {
-      snapshotControllerRef.current?.abort();
+      detailControllerRef.current?.abort();
+      messagesControllerRef.current?.abort();
       historyControllerRef.current?.abort();
       branchControllerRef.current?.abort();
     };
@@ -335,6 +295,8 @@ export function useConversation(conversationId: string | null) {
     messages,
     loadState,
     refresh,
+    refreshDetail,
+    refreshMessages,
     loadOlder,
     hasOlder: Boolean(loadState?.nextBeforeMessageId),
     branchProjection: loadState?.messageProjection ?? null,

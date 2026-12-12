@@ -1,19 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
+
 import { usePollingFetch } from '../use-polling-fetch';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
-
-async function flushMicrotasks() {
-  await Promise.resolve();
-  await Promise.resolve();
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -28,12 +17,14 @@ afterEach(() => {
 describe('usePollingFetch', () => {
   it('保持 single-flight，并把多次 visibility 恢复合并为一次后续请求', async () => {
     const first = deferred<void>();
-    const fetchFn = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
+    const fetchFn = vi
+      .fn()
+      .mockReturnValueOnce(first.promise.then(() => undefined))
+      .mockResolvedValue(undefined);
 
     renderHook(() =>
       usePollingFetch(fetchFn, { interval: 1000, pauseWhenHidden: true, enabled: true })
     );
-    await act(flushMicrotasks);
     expect(fetchFn).toHaveBeenCalledTimes(1);
 
     act(() => {
@@ -48,7 +39,6 @@ describe('usePollingFetch', () => {
     await act(async () => {
       first.resolve();
       await first.promise;
-      await flushMicrotasks();
     });
     expect(fetchFn).toHaveBeenCalledTimes(2);
 
@@ -69,20 +59,17 @@ describe('usePollingFetch', () => {
       ({ enabled }) => usePollingFetch(fetchFn, { interval: 1000, enabled }),
       { initialProps: { enabled: true } }
     );
-    await act(flushMicrotasks);
     expect(fetchFn).toHaveBeenCalledTimes(1);
 
     rerender({ enabled: false });
     await act(async () => {
       pending.resolve();
       await pending.promise;
-      await flushMicrotasks();
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(fetchFn).toHaveBeenCalledTimes(1);
 
     rerender({ enabled: true });
-    await act(flushMicrotasks);
     expect(fetchFn).toHaveBeenCalledTimes(2);
 
     unmount();
@@ -91,4 +78,65 @@ describe('usePollingFetch', () => {
     });
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
+});
+
+it('手动刷新会合并为一次补读，等待补读完成，关闭自动轮询后仍能手动触发', async () => {
+  const first = deferred<void>();
+  const second = deferred<void>();
+  const loader = vi
+    .fn<(signal: AbortSignal) => Promise<void>>()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockResolvedValue(undefined);
+  const { result, rerender } = renderHook(
+    (enabled: boolean) => usePollingFetch(loader, { enabled }),
+    { initialProps: true }
+  );
+  const finished = vi.fn();
+  const writeRefresh = result.current.refresh().then(finished);
+  const manual = result.current.refresh();
+  expect(loader).toHaveBeenCalledTimes(1);
+  expect(loader.mock.calls[0][0].aborted).toBe(true);
+  first.resolve();
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(loader).toHaveBeenCalledTimes(2);
+  expect(finished).not.toHaveBeenCalled();
+  second.resolve();
+  await Promise.all([writeRefresh, manual]);
+  expect(finished).toHaveBeenCalledOnce();
+  rerender(false);
+  await result.current.refresh();
+  expect(loader).toHaveBeenCalledTimes(3);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('卸载会撤销读取和排队中的刷新', async () => {
+  const pending = deferred<void>();
+  const loader = vi.fn<(signal: AbortSignal) => Promise<void>>().mockReturnValue(pending.promise);
+  const { result, unmount } = renderHook(() => usePollingFetch(loader));
+  const done = result.current.refresh();
+  unmount();
+  expect(loader.mock.calls[0][0].aborted).toBe(true);
+  pending.resolve();
+  await done;
+  expect(loader).toHaveBeenCalledTimes(1);
+});
+
+it('运行状态在异步请求后提交时，下一轮立即采用新的间隔', async () => {
+  const load = vi.fn().mockResolvedValue(undefined);
+  const { rerender } = renderHook(
+    (running: boolean) => usePollingFetch(load, { interval: running ? 5_000 : 30_000 }),
+    { initialProps: false }
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  rerender(true);
+  await act(async () => vi.advanceTimersByTimeAsync(4999));
+  expect(load).toHaveBeenCalledOnce();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(load).toHaveBeenCalledTimes(2);
+  rerender(false);
+  await act(async () => vi.advanceTimersByTimeAsync(29_999));
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(load).toHaveBeenCalledTimes(3);
 });

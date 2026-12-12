@@ -60,7 +60,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
       const history = hsgtResult.value.history ?? [];
       setHsgt(history.length > 0 ? history[history.length - 1] : null);
     } else {
-      nextErrors.hsgt = errorMessage(hsgtResult.reason, '北向成交数据加载失败');
+      nextErrors.hsgt = errorMessage(hsgtResult.reason, '北向净买入数据加载失败');
     }
 
     if (moneyFlowResult.status === 'fulfilled') {
@@ -102,7 +102,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
     { key: 'sm', label: '小单', desc: '<4万', tier: moneyFlow?.sm },
   ] as const;
 
-  // 北向成交（百万元 → 亿元）
+  // 北向净买入（百万元 → 亿元）
   const northAmount = hsgt?.northMoney != null ? hsgt.northMoney / 100 : null;
 
   return (
@@ -129,7 +129,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
                 ? `${moneyFlow ? '资金流刷新失败，当前展示上次数据：' : ''}${errors.moneyFlow}`
                 : '',
               errors.hsgt
-                ? `${hsgt ? '北向成交刷新失败，当前展示上次数据：' : ''}${errors.hsgt}`
+                ? `${hsgt ? '北向净买入刷新失败，当前展示上次数据：' : ''}${errors.hsgt}`
                 : '',
             ]
               .filter(Boolean)
@@ -140,7 +140,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
         {/* ── Hero: 全市场净流入 ── */}
         <Box sx={{ textAlign: 'center', mb: 2 }}>
           <Stack direction="row" alignItems="center" justifyContent="center" spacing={0.5}>
-            <Typography variant="caption" sx={{ color: 'text.disabled', fontWeight: 600 }}>
+            <Typography variant="caption" sx={{ color: 'text.muted', fontWeight: 600 }}>
               全市场净流入
             </Typography>
             <Tooltip
@@ -154,7 +154,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'help',
-                  color: 'text.disabled',
+                  color: 'text.muted',
                   flexShrink: 0,
                 }}
               >
@@ -174,7 +174,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
             <Typography
               component="span"
               variant="body2"
-              sx={{ color: 'text.disabled', fontWeight: 500, ml: 0.5 }}
+              sx={{ color: 'text.muted', fontWeight: 500, ml: 0.5 }}
             >
               {mfNetYi == null ? '' : '亿'}
             </Typography>
@@ -230,7 +230,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
 
         {/* ── 四层明细（按单量分层：买卖量 + 比例条） ── */}
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-          <Typography variant="caption" sx={{ color: 'text.disabled', fontWeight: 600 }}>
+          <Typography variant="caption" sx={{ color: 'text.muted', fontWeight: 600 }}>
             按单量分层
           </Typography>
           <Tooltip title="同一层内：买入额占比（红）vs 卖出额占比（绿）" arrow>
@@ -241,7 +241,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'help',
-                color: 'text.disabled',
+                color: 'text.muted',
                 flexShrink: 0,
               }}
             >
@@ -332,16 +332,10 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
                   justifyContent="space-between"
                   sx={{ pl: '50px', pr: '56px' }}
                 >
-                  <Typography
-                    variant="caption"
-                    sx={{ color: 'error.main', fontSize: 12, opacity: 0.65 }}
-                  >
+                  <Typography variant="caption" sx={{ color: 'text.rise', fontSize: 12 }}>
                     买{buyYi == null ? '—' : `${buyYi.toFixed(1)}亿`}
                   </Typography>
-                  <Typography
-                    variant="caption"
-                    sx={{ color: 'success.main', fontSize: 12, opacity: 0.65 }}
-                  >
+                  <Typography variant="caption" sx={{ color: 'text.fall', fontSize: 12 }}>
                     卖{sellYi == null ? '—' : `${sellYi.toFixed(1)}亿`}
                   </Typography>
                 </Stack>
@@ -350,7 +344,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
           })}
         </Stack>
 
-        {/* ── 北向成交（辅助信息） ── */}
+        {/* ── 北向净买入（辅助信息） ── */}
         <Stack
           direction="row"
           justifyContent="space-between"
@@ -364,7 +358,7 @@ export function DashboardCapitalRadar({ refreshKey }: DashboardCapitalRadarProps
           <Stack direction="row" alignItems="center" spacing={0.5}>
             <Iconify icon="solar:chart-bold" width={14} sx={{ color: 'text.disabled' }} />
             <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-              北向成交
+              北向净买入
             </Typography>
           </Stack>
           <Typography variant="caption" sx={{ fontWeight: 700 }}>

@@ -72,7 +72,11 @@ export function AgentReportContent({
         <Stack spacing={1.5}>
           {contentBlocks.map((block, index) => (
             <BlockRenderer
-              key={typeof block === 'object' && block !== null && 'blockId' in block ? String(block.blockId) : `${messageId}-${index}`}
+              key={
+                typeof block === 'object' && block !== null && 'blockId' in block
+                  ? String(block.blockId)
+                  : `${messageId}-${index}`
+              }
               block={block}
               context={{
                 messageId,
@@ -124,7 +128,13 @@ export function AgentReportContent({
                   </Typography>
                   <Box sx={{ minWidth: 0, flex: 1 }}>
                     {href ? (
-                      <Link href={href} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ fontWeight: 700 }}>
+                      <Link
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        variant="body2"
+                        sx={{ fontWeight: 700 }}
+                      >
                         {citationDisplayTitle(citation.title)}
                       </Link>
                     ) : (
@@ -132,7 +142,10 @@ export function AgentReportContent({
                         {citationDisplayTitle(citation.title)}
                       </Typography>
                     )}
-                    <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
+                    <Typography
+                      variant="caption"
+                      sx={{ display: 'block', color: 'text.secondary' }}
+                    >
                       {[
                         citation.publisher,
                         sourceTypeLabel(citation.sourceType, citation.title),
@@ -142,7 +155,10 @@ export function AgentReportContent({
                         .join(' · ')}
                     </Typography>
                     {groupedCitations.length > 1 ? (
-                      <Typography variant="caption" sx={{ display: 'block', color: 'text.disabled' }}>
+                      <Typography
+                        variant="caption"
+                        sx={{ display: 'block', color: 'text.disabled' }}
+                      >
                         已用于支撑 {groupedCitations.length} 条研究结论
                       </Typography>
                     ) : null}

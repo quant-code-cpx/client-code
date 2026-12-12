@@ -50,7 +50,7 @@ export function ReportDetailHeader({ report, actions }: Props) {
           bottom: 0,
           width: 4,
 
-          bgcolor: `${barColor}.main` as any,
+          bgcolor: `${barColor}.main`,
         },
       }}
     >
@@ -61,7 +61,7 @@ export function ReportDetailHeader({ report, actions }: Props) {
         alignItems={{ xs: 'flex-start', md: 'center' }}
       >
         <Box sx={{ pl: 1.5, flex: 1, minWidth: 0 }}>
-          <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
+          <Typography component="h1" variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
             {report.title}
           </Typography>
           <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ rowGap: 1 }}>

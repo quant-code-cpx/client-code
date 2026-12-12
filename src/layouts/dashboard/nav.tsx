@@ -117,8 +117,9 @@ export const isNavPathActive = (pathname: string, item: NavChildItem, parentPath
 
   return (
     matchesItemPath ||
-    item.activePaths?.some((activePath) =>
-      pathname === activePath || (!item.exact && pathname.startsWith(`${activePath}/`))
+    item.activePaths?.some(
+      (activePath) =>
+        pathname === activePath || (!item.exact && pathname.startsWith(`${activePath}/`))
     ) === true
   );
 };

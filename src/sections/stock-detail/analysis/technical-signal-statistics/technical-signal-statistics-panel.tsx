@@ -21,7 +21,11 @@ import { TechnicalSignalFilterCard } from './technical-signal-filter-card';
 import { TechnicalSignalDetailPanel } from './technical-signal-detail-panel';
 import { useTechnicalSignalStatistics } from './use-technical-signal-statistics';
 import { TechnicalSignalOccurrenceDrawer } from './technical-signal-occurrence-drawer';
-import { PERIOD_LABELS, findSignalGroup, findHorizonStatistics } from './technical-signal-formatters';
+import {
+  PERIOD_LABELS,
+  findSignalGroup,
+  findHorizonStatistics,
+} from './technical-signal-formatters';
 
 // ----------------------------------------------------------------------
 
@@ -67,9 +71,12 @@ export function TechnicalSignalStatisticsPanel({ tsCode }: Props) {
   const activePeriod =
     isPeriod(periodParam) && availablePeriods.includes(periodParam)
       ? periodParam
-      : (availablePeriods.includes('1Y') ? '1Y' : availablePeriods[0]) ?? '1Y';
+      : ((availablePeriods.includes('1Y') ? '1Y' : availablePeriods[0]) ?? '1Y');
   const selectedGroup = findSignalGroup(groups, activePeriod, searchParams.get('signal'));
-  const selectedHorizon = findHorizonStatistics(selectedGroup, parseHorizon(searchParams.get('horizon')));
+  const selectedHorizon = findHorizonStatistics(
+    selectedGroup,
+    parseHorizon(searchParams.get('horizon'))
+  );
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -138,7 +145,11 @@ export function TechnicalSignalStatisticsPanel({ tsCode }: Props) {
       {!summary.loading && summary.data ? (
         <Stack spacing={3}>
           <Box>
-            <Typography color="text.secondary" variant="caption" sx={{ display: 'block', mb: 0.75 }}>
+            <Typography
+              color="text.secondary"
+              variant="caption"
+              sx={{ display: 'block', mb: 0.75 }}
+            >
               查看区间
             </Typography>
             <ToggleButtonGroup
@@ -170,7 +181,9 @@ export function TechnicalSignalStatisticsPanel({ tsCode }: Props) {
 
           <TechnicalSignalDetailPanel
             definition={
-              catalog.data?.find((definition) => definition.signalKey === selectedGroup?.signalKey) ?? null
+              catalog.data?.find(
+                (definition) => definition.signalKey === selectedGroup?.signalKey
+              ) ?? null
             }
             group={selectedGroup}
             horizon={selectedHorizon}

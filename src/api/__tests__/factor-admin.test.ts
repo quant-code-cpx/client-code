@@ -1,8 +1,4 @@
-import {
-  adminJobList,
-  adminJobDetail,
-  adminPrecomputeStatus,
-} from '../factor';
+import { adminJobList, adminJobDetail, adminPrecomputeStatus } from '../factor';
 
 vi.mock('src/api/client', () => ({
   apiClient: {

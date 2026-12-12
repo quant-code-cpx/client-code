@@ -82,11 +82,43 @@ describe('limit alert APIs', () => {
     });
 
     expect(apiClient.post).toHaveBeenCalledWith('/api/alert/limit-list', {
+      page: 1,
+      pageSize: 200,
       tradeDate: '20260522',
       limitType: 'UP',
       minStreak: 2,
       industry: '证券',
     });
+  });
+
+  it('分页读取全部明细，保持首屏交易日与非交易日提示', async () => {
+    const meta = { actualDate: '20261211', requestedDate: '20261212' };
+    const items = Array.from({ length: 201 }, (_, i) => ({
+      tsCode: String(i),
+      limitType: 'UP',
+      tradeDate: '20261211',
+    }));
+    vi.mocked(apiClient.post)
+      .mockResolvedValueOnce({ items: items.slice(0, 200), page: 1, total: 201, meta })
+      .mockResolvedValueOnce({
+        items: items.slice(200),
+        page: 2,
+        total: 201,
+        meta: { actualDate: '20261211' },
+      });
+    expect(await fetchLimitList({ trade_date: '20261212' })).toEqual({ items, meta });
+    expect(apiClient.post).toHaveBeenLastCalledWith('/api/alert/limit-list', {
+      tradeDate: '20261211',
+      page: 2,
+      pageSize: 200,
+    });
+  });
+
+  it('分页数据不完整时拒绝提供残缺汇总', async () => {
+    vi.mocked(apiClient.post)
+      .mockResolvedValueOnce({ items: [{ tsCode: '000001.SZ' }], page: 1, total: 2 })
+      .mockResolvedValueOnce({ items: [], page: 2, total: 2 });
+    await expect(fetchLimitList()).rejects.toThrow('刷新重试');
   });
 
   it('normalizes legacy OTHER limit-list records as broken boards', async () => {

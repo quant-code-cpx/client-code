@@ -1,8 +1,45 @@
-import { fDate, fToNow, fDateTime, periodToDays } from '../format-time';
+import {
+  fDate,
+  fToNow,
+  fDateTime,
+  fmtTradeDate,
+  periodToDays,
+  isSameTradeDate,
+} from '../format-time';
 
 // ----------------------------------------------------------------------
 
 describe('format-time', () => {
+  it.each(['20260717', '2026-07-17', '2026-07-17T00:00:00.000Z'])(
+    '保持交易日 %s 的日历日期',
+    (date) => {
+      expect(fmtTradeDate(date)).toBe('2026-07-17');
+      expect(fmtTradeDate(date, 'YYYYMMDD')).toBe('20260717');
+    }
+  );
+
+  it('保留调用方的缺值文案，比较仅针对两个有效交易日', () => {
+    expect(fmtTradeDate('', 'YYYY-MM-DD', '最新交易日')).toBe('最新交易日');
+    expect(isSameTradeDate('20260717', '2026-07-17T00:00:00Z')).toBe(true);
+    expect(isSameTradeDate('20260717', '2026-07-18')).toBe(false);
+    expect(isSameTradeDate('', null)).toBe(false);
+    expect(isSameTradeDate('20260230', '20260230')).toBe(false);
+  });
+
+  it('严格区分真实闰日和无效日期', () => {
+    expect(fmtTradeDate('20240229')).toBe('2024-02-29');
+    for (const date of [
+      '20260229',
+      '20260230',
+      '2026-02-30T00:00:00Z',
+      '2026-07-17Text',
+      '',
+      null,
+    ]) {
+      expect(fmtTradeDate(date)).toBe('—');
+    }
+  });
+
   // ---------- fDate ----------
   describe('fDate', () => {
     it('formats date with default template', () => {

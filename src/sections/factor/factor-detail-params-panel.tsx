@@ -1,5 +1,3 @@
-import dayjs from 'dayjs';
-
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -10,7 +8,11 @@ import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 import FormControl from '@mui/material/FormControl';
 
+import { parseTradeDate } from 'src/utils/format-time';
+
 import { DatePicker } from 'src/components/date-picker';
+
+import { shanghaiToday } from './factor-trade-date';
 
 // ----------------------------------------------------------------------
 
@@ -43,6 +45,10 @@ export function FactorDetailParamsPanel({
   onAnalyze,
   loading,
 }: FactorDetailParamsPanelProps) {
+  const start = parseTradeDate(value.startDate);
+  const end = parseTradeDate(value.endDate);
+  const today = shanghaiToday();
+  const validDates = start && end && !start.isAfter(end) && !end.isAfter(today);
   return (
     <Card sx={{ mb: 3 }}>
       <CardContent>
@@ -53,17 +59,17 @@ export function FactorDetailParamsPanel({
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems="flex-end">
           <DatePicker
             label="起始日期"
-            value={value.startDate ? dayjs(value.startDate, 'YYYYMMDD') : null}
+            value={start}
             onChange={(v) => onChange({ ...value, startDate: v?.format('YYYYMMDD') ?? '' })}
-            maxDate={value.endDate ? dayjs(value.endDate, 'YYYYMMDD') : undefined}
+            maxDate={end ?? today}
           />
 
           <DatePicker
             label="结束日期"
-            value={value.endDate ? dayjs(value.endDate, 'YYYYMMDD') : null}
+            value={end}
             onChange={(v) => onChange({ ...value, endDate: v?.format('YYYYMMDD') ?? '' })}
-            minDate={value.startDate ? dayjs(value.startDate, 'YYYYMMDD') : undefined}
-            maxDate={dayjs()}
+            minDate={start ?? undefined}
+            maxDate={today}
           />
 
           <FormControl size="small" sx={{ minWidth: 140 }}>
@@ -84,7 +90,7 @@ export function FactorDetailParamsPanel({
           <Button
             variant="contained"
             onClick={onAnalyze}
-            disabled={loading === true}
+            disabled={loading === true || !validDates}
             sx={{ minWidth: 100 }}
           >
             开始分析

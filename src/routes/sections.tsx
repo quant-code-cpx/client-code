@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router';
 
 import { lazy, Suspense } from 'react';
 import { varAlpha } from 'minimal-shared/utils';
-import { Outlet, Navigate, useParams } from 'react-router-dom';
+import { Outlet, Navigate, useParams, useLocation } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import LinearProgress, { linearProgressClasses } from '@mui/material/LinearProgress';
@@ -161,7 +161,7 @@ const pageMetadata = {
   userManage: { title: `用户管理 - ${CONFIG.appName}` },
   modelProviders: { title: `模型供应商 - ${CONFIG.appName}` },
   signIn: { title: `Sign in - ${CONFIG.appName}` },
-  notFound: { title: `404 page not found! | Error - ${CONFIG.appName}` },
+  notFound: { title: `404 · 页面不存在 - ${CONFIG.appName}` },
 } satisfies Record<string, RouteMetadata>;
 
 export function createAgentRoutes(enabled = CONFIG.agentEnabled): RouteObject[] {
@@ -181,9 +181,17 @@ export function legacyReportDetailPath(id: string | undefined): string {
   return id ? paths.research.report.detail(id) : paths.research.report.list;
 }
 
+export function LegacyRedirect({ to }: { to: string }) {
+  const { search, hash, state } = useLocation();
+  const [pathname, defaults] = to.split('?');
+  const query = new URLSearchParams(search);
+  new URLSearchParams(defaults).forEach((value, key) => query.set(key, value));
+  return <Navigate to={{ pathname, search: query.toString(), hash }} state={state} replace />;
+}
+
 export function LegacyReportDetailRedirect() {
   const { id } = useParams<{ id: string }>();
-  return <Navigate to={legacyReportDetailPath(id)} replace />;
+  return <LegacyRedirect to={legacyReportDetailPath(id)} />;
 }
 
 export const routesSection: RouteObject[] = [
@@ -213,8 +221,12 @@ export const routesSection: RouteObject[] = [
       },
       { path: 'stock', element: <StockPage />, handle: pageMetadata.stock },
       { path: 'stock/detail', element: <StockDetailPage />, handle: pageMetadata.stockDetail },
-      { path: 'stock/screener', element: <Navigate to="/stock" replace /> },
-      { path: 'market/overview', element: <MarketOverviewPage />, handle: pageMetadata.marketOverview },
+      { path: 'stock/screener', element: <LegacyRedirect to="/stock" /> },
+      {
+        path: 'market/overview',
+        element: <MarketOverviewPage />,
+        handle: pageMetadata.marketOverview,
+      },
       { path: 'market/news', element: <NewsPage />, handle: pageMetadata.news },
       {
         path: 'market/money-flow',
@@ -230,19 +242,31 @@ export const routesSection: RouteObject[] = [
       // ─── backward-compat: old market routes redirect to new combined page ───
       {
         path: 'market/industry-rotation',
-        element: <Navigate to="/market/industry?tab=1" replace />,
+        element: <LegacyRedirect to="/market/industry?tab=1" />,
         handle: pageMetadata.industryRotation,
       },
-      { path: 'market/heatmap', element: <Navigate to="/market/industry?tab=0" replace /> },
+      { path: 'market/heatmap', element: <LegacyRedirect to="/market/industry?tab=0" /> },
       { path: 'tushare-sync', element: <TushareSyncPage />, handle: pageMetadata.tushareSync },
-      { path: 'factor/library', element: <FactorLibraryPage />, handle: pageMetadata.factorLibrary },
-      { path: 'factor/detail/:name', element: <FactorDetailPage />, handle: pageMetadata.factorDetail },
+      {
+        path: 'factor/library',
+        element: <FactorLibraryPage />,
+        handle: pageMetadata.factorLibrary,
+      },
+      {
+        path: 'factor/detail/:name',
+        element: <FactorDetailPage />,
+        handle: pageMetadata.factorDetail,
+      },
       {
         path: 'factor/correlation',
         element: <FactorCorrelationPage />,
         handle: pageMetadata.factorCorrelation,
       },
-      { path: 'factor/screening', element: <FactorScreeningPage />, handle: pageMetadata.factorScreening },
+      {
+        path: 'factor/screening',
+        element: <FactorScreeningPage />,
+        handle: pageMetadata.factorScreening,
+      },
       {
         path: 'factor/advanced-analysis',
         element: <FactorAdvancedAnalysisPage />,
@@ -250,15 +274,31 @@ export const routesSection: RouteObject[] = [
       },
       { path: 'factor/admin', element: <FactorAdminPage />, handle: pageMetadata.factorAdmin },
       { path: 'strategy', element: <StrategyListPage />, handle: pageMetadata.strategy },
-      { path: 'strategy/:id', element: <StrategyDetailPage />, handle: pageMetadata.strategyDetail },
-      { path: 'backtest', element: <BacktestWorkbenchPage />, handle: pageMetadata.backtestWorkbench },
-      { path: 'backtest/runs', element: <BacktestRunListPage />, handle: pageMetadata.backtestRuns },
+      {
+        path: 'strategy/:id',
+        element: <StrategyDetailPage />,
+        handle: pageMetadata.strategyDetail,
+      },
+      {
+        path: 'backtest',
+        element: <BacktestWorkbenchPage />,
+        handle: pageMetadata.backtestWorkbench,
+      },
+      {
+        path: 'backtest/runs',
+        element: <BacktestRunListPage />,
+        handle: pageMetadata.backtestRuns,
+      },
       {
         path: 'backtest/runs/:runId',
         element: <BacktestRunDetailPage />,
         handle: pageMetadata.backtestRunDetail,
       },
-      { path: 'backtest/walk-forward', element: <WalkForwardListPage />, handle: pageMetadata.walkForward },
+      {
+        path: 'backtest/walk-forward',
+        element: <WalkForwardListPage />,
+        handle: pageMetadata.walkForward,
+      },
       {
         path: 'backtest/walk-forward/create',
         element: <WalkForwardCreatePage />,
@@ -285,7 +325,11 @@ export const routesSection: RouteObject[] = [
         handle: pageMetadata.comparisonDetail,
       },
       { path: 'research/watchlist', element: <WatchlistPage />, handle: pageMetadata.watchlist },
-      { path: 'research/notes', element: <ResearchNotesPage />, handle: pageMetadata.researchNotes },
+      {
+        path: 'research/notes',
+        element: <ResearchNotesPage />,
+        handle: pageMetadata.researchNotes,
+      },
       {
         path: 'research/notes/:noteId',
         element: <ResearchNoteDetailPage />,
@@ -313,15 +357,27 @@ export const routesSection: RouteObject[] = [
       },
       { path: 'profile', element: <ProfilePage />, handle: pageMetadata.profile },
       { path: 'portfolio', element: <PortfolioPage />, handle: pageMetadata.portfolio },
-      { path: 'portfolio/:id', element: <PortfolioDetailPage />, handle: pageMetadata.portfolioDetail },
+      {
+        path: 'portfolio/:id',
+        element: <PortfolioDetailPage />,
+        handle: pageMetadata.portfolioDetail,
+      },
       { path: 'alert', element: <AlertCalendarPage />, handle: pageMetadata.alertCalendar },
       {
         path: 'alert/price-rules',
         element: <AlertPriceRulesPage />,
         handle: pageMetadata.alertPriceRules,
       },
-      { path: 'alert/anomalies', element: <AlertAnomaliesPage />, handle: pageMetadata.alertAnomalies },
-      { path: 'alert/limit-list', element: <AlertLimitListPage />, handle: pageMetadata.alertLimitList },
+      {
+        path: 'alert/anomalies',
+        element: <AlertAnomaliesPage />,
+        handle: pageMetadata.alertAnomalies,
+      },
+      {
+        path: 'alert/limit-list',
+        element: <AlertLimitListPage />,
+        handle: pageMetadata.alertLimitList,
+      },
       { path: 'strategy/signal', element: <SignalLatestPage />, handle: pageMetadata.signalLatest },
       {
         path: 'strategy/signal/history',
@@ -333,9 +389,17 @@ export const routesSection: RouteObject[] = [
         element: <SignalHistoryComparePage />,
         handle: pageMetadata.signalHistoryCompare,
       },
-      { path: 'research/event-study', element: <EventStudyPage />, handle: pageMetadata.eventStudy },
+      {
+        path: 'research/event-study',
+        element: <EventStudyPage />,
+        handle: pageMetadata.eventStudy,
+      },
       { path: 'research/report', element: <ReportListPage />, handle: pageMetadata.report },
-      { path: 'research/report/:id', element: <ReportDetailPage />, handle: pageMetadata.reportDetail },
+      {
+        path: 'research/report/:id',
+        element: <ReportDetailPage />,
+        handle: pageMetadata.reportDetail,
+      },
       { path: 'stock/pattern', element: <PatternPage />, handle: pageMetadata.pattern },
       { path: 'admin/user-manage', element: <UserManagePage />, handle: pageMetadata.userManage },
       {
@@ -343,20 +407,20 @@ export const routesSection: RouteObject[] = [
         element: <ModelProvidersPage />,
         handle: pageMetadata.modelProviders,
       },
-      { path: 'admin/tushare-sync', element: <Navigate to="/tushare-sync" replace /> },
+      { path: 'admin/tushare-sync', element: <LegacyRedirect to="/tushare-sync" /> },
       // ─── backward-compat redirects ───────────────────────
-      { path: 'signal', element: <Navigate to="/strategy/signal" replace /> },
-      { path: 'signal/history', element: <Navigate to="/strategy/signal/history" replace /> },
+      { path: 'signal', element: <LegacyRedirect to="/strategy/signal" /> },
+      { path: 'signal/history', element: <LegacyRedirect to="/strategy/signal/history" /> },
       {
         path: 'signal/history/compare',
-        element: <Navigate to="/strategy/signal/history/compare" replace />,
+        element: <LegacyRedirect to="/strategy/signal/history/compare" />,
       },
-      { path: 'event-study', element: <Navigate to="/research/event-study" replace /> },
-      { path: 'report', element: <Navigate to="/research/report" replace /> },
+      { path: 'event-study', element: <LegacyRedirect to="/research/event-study" /> },
+      { path: 'report', element: <LegacyRedirect to="/research/report" /> },
       { path: 'report/:id', element: <LegacyReportDetailRedirect /> },
       { path: 'reports/:id', element: <LegacyReportDetailRedirect /> },
-      { path: 'pattern', element: <Navigate to="/stock/pattern" replace /> },
-      { path: 'user-manage', element: <Navigate to="/admin/user-manage" replace /> },
+      { path: 'pattern', element: <LegacyRedirect to="/stock/pattern" /> },
+      { path: 'user-manage', element: <LegacyRedirect to="/admin/user-manage" /> },
     ],
   },
   {

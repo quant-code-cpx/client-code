@@ -73,14 +73,14 @@ export function AlertLimitHistoryTab({ summary, loading, error }: Props) {
             历史回溯
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.disabled', textAlign: 'center', py: 4 }}>
-            {error ? error : '即将上线 — 等待后端端点 /api/alert/limit-summary'}
+            {error ? error : '暂无历史汇总数据'}
           </Typography>
         </CardContent>
       </Card>
     );
   }
 
-  const ascending = [...summary].reverse();
+  const ascending = [...summary].sort((a, b) => a.date.localeCompare(b.date));
   const upMax = ascending.reduce((m, d) => Math.max(m, d.limitUp), 1);
   const streakMax = ascending.reduce((m, d) => Math.max(m, d.maxStreak), 1);
 
@@ -129,7 +129,7 @@ export function AlertLimitHistoryTab({ summary, loading, error }: Props) {
               </TableRow>
             </TableHead>
             <TableBody>
-              {summary.map((d) => (
+              {[...ascending].reverse().map((d) => (
                 <TableRow key={d.date}>
                   <TableCell>{formatYYYYMMDD(d.date)}</TableCell>
                   <TableCell align="right" sx={{ fontFeatureSettings: '"tnum"' }}>

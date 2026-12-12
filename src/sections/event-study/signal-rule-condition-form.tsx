@@ -1,6 +1,7 @@
 import type { EventSchemaField } from 'src/api/event-study';
 
-import { useMemo, useState } from 'react';
+import dayjs from 'dayjs';
+import { useId, useMemo, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -33,30 +34,54 @@ type ConditionRow = {
 type Props = {
   schemaFields: EventSchemaField[];
   value: Record<string, unknown>;
+  onValidation?: (error: string) => void;
   onChange: (conditions: Record<string, unknown>) => void;
 };
 
-function rowsToConditions(rows: ConditionRow[]): Record<string, unknown> {
-  const result: Record<string, Record<string, unknown>> = {};
-  rows.forEach((row) => {
-    if (!row.field || !row.operator) return;
-    if (!result[row.field]) result[row.field] = {};
-    if (Array.isArray(row.value)) {
-      result[row.field][row.operator] = row.value;
-    } else if (typeof row.value === 'string') {
-      const num = Number(row.value);
-      result[row.field][row.operator] = !Number.isNaN(num) && row.value !== '' ? num : row.value;
-    } else {
-      result[row.field][row.operator] = row.value;
-    }
-  });
-  return result;
+function operatorsFor(field?: EventSchemaField) {
+  if (!field) return [];
+  return OPERATORS_BY_FIELD_TYPE[field.type].filter(
+    (op) => !field.operators || field.operators.includes(op.value)
+  );
+}
+
+function conditionValue(row: ConditionRow, field?: EventSchemaField) {
+  if (Array.isArray(row.value)) return row.value;
+  const value = String(row.value).trim();
+  if (field?.type === 'number' && value) return Number(value);
+  if (field?.type === 'string' && row.operator === 'in')
+    return value.split(/[,，]/).map((part) => part.trim());
+  return value;
+}
+
+function validateRows(rows: ConditionRow[], fields: Map<string, EventSchemaField>) {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const field = fields.get(row.field);
+    if (!field || !operatorsFor(field).some((op) => op.value === row.operator))
+      return '请重新选择字段和运算符';
+    const key = [row.field, row.operator].join(':');
+    if (seen.has(key)) return '请合并重复的字段和运算符';
+    seen.add(key);
+    const value = conditionValue(row, field);
+    if (value === '' || (Array.isArray(value) && (!value.length || value.some((v) => !v))))
+      return '请填写完整的条件值';
+    if (field.type === 'number' && !Number.isFinite(value)) return '请输入有效的数值';
+    if (
+      field.type === 'date' &&
+      (typeof value !== 'string' || dayjs(value).format('YYYYMMDD') !== value)
+    )
+      return '请按 YYYYMMDD 格式输入有效日期';
+  }
+  return '';
 }
 
 function conditionsToRows(conditions: Record<string, unknown>): ConditionRow[] {
   const rows: ConditionRow[] = [];
   Object.entries(conditions).forEach(([field, ops]) => {
-    if (ops && typeof ops === 'object') {
+    if (ops == null || typeof ops !== 'object') {
+      rows.push({ id: field, field, operator: 'eq', value: String(ops ?? '') });
+    } else {
       Object.entries(ops as Record<string, unknown>).forEach(([operator, val]) => {
         rows.push({
           id: `${field}-${operator}-${Math.random()}`,
@@ -70,7 +95,8 @@ function conditionsToRows(conditions: Record<string, unknown>): ConditionRow[] {
   return rows;
 }
 
-export function SignalRuleConditionForm({ schemaFields, value, onChange }: Props) {
+export function SignalRuleConditionForm({ schemaFields, value, onChange, onValidation }: Props) {
+  const formId = useId();
   const [rows, setRows] = useState<ConditionRow[]>(() =>
     Object.keys(value).length > 0 ? conditionsToRows(value) : []
   );
@@ -81,9 +107,19 @@ export function SignalRuleConditionForm({ schemaFields, value, onChange }: Props
     return m;
   }, [schemaFields]);
 
+  const error = validateRows(rows, fieldByName);
+  useEffect(() => {
+    onValidation?.(error);
+  }, [error, onValidation]);
+
   const updateRows = (newRows: ConditionRow[]) => {
     setRows(newRows);
-    onChange(rowsToConditions(newRows));
+    const conditions: Record<string, Record<string, unknown>> = {};
+    for (const row of newRows) {
+      conditions[row.field] ??= {};
+      conditions[row.field][row.operator] = conditionValue(row, fieldByName.get(row.field));
+    }
+    onChange(conditions);
   };
 
   const addRow = () => {
@@ -93,7 +129,7 @@ export function SignalRuleConditionForm({ schemaFields, value, onChange }: Props
       {
         id: `r-${Date.now()}-${Math.random()}`,
         field: first?.name ?? '',
-        operator: first ? OPERATORS_BY_FIELD_TYPE[first.type][0].value : 'gte',
+        operator: operatorsFor(first)[0]?.value ?? '',
         value: '',
       },
     ]);
@@ -114,22 +150,23 @@ export function SignalRuleConditionForm({ schemaFields, value, onChange }: Props
       </Typography>
 
       <Stack spacing={1.5}>
-        {rows.map((row) => {
+        {rows.map((row, index) => {
+          const labelId = formId + '-' + index;
           const f = fieldByName.get(row.field);
-          const ops = f ? OPERATORS_BY_FIELD_TYPE[f.type] : OPERATORS_BY_FIELD_TYPE.number;
+          const ops = operatorsFor(f);
           return (
             <Stack key={row.id} direction="row" spacing={1} alignItems="center">
               <FormControl size="small" sx={{ flex: 2, minWidth: 140 }}>
-                <InputLabel>字段</InputLabel>
+                <InputLabel id={labelId + '-field'}>字段</InputLabel>
                 <Select
+                  labelId={labelId + '-field'}
                   value={row.field}
                   label="字段"
                   onChange={(e) => {
                     const newField = e.target.value;
-                    const newType = fieldByName.get(newField)?.type ?? 'number';
                     updateRow(row.id, {
                       field: newField,
-                      operator: OPERATORS_BY_FIELD_TYPE[newType][0].value,
+                      operator: operatorsFor(fieldByName.get(newField))[0]?.value ?? '',
                       value: '',
                     });
                   }}
@@ -143,11 +180,12 @@ export function SignalRuleConditionForm({ schemaFields, value, onChange }: Props
               </FormControl>
 
               <FormControl size="small" sx={{ flex: 1, minWidth: 90 }}>
-                <InputLabel>运算符</InputLabel>
+                <InputLabel id={labelId + '-operator'}>运算符</InputLabel>
                 <Select
+                  labelId={labelId + '-operator'}
                   value={row.operator}
                   label="运算符"
-                  onChange={(e) => updateRow(row.id, { operator: e.target.value })}
+                  onChange={(e) => updateRow(row.id, { operator: e.target.value, value: '' })}
                 >
                   {ops.map((op) => (
                     <MenuItem key={op.value} value={op.value}>
@@ -161,8 +199,9 @@ export function SignalRuleConditionForm({ schemaFields, value, onChange }: Props
               <Box sx={{ flex: 2, minWidth: 160 }}>
                 {f?.type === 'enum' && row.operator === 'in' ? (
                   <FormControl fullWidth size="small">
-                    <InputLabel>值</InputLabel>
+                    <InputLabel id={labelId + '-value'}>值</InputLabel>
                     <Select
+                      labelId={labelId + '-value'}
                       multiple
                       label="值"
                       value={Array.isArray(row.value) ? (row.value as string[]) : []}
@@ -192,8 +231,9 @@ export function SignalRuleConditionForm({ schemaFields, value, onChange }: Props
                   </FormControl>
                 ) : f?.type === 'enum' ? (
                   <FormControl fullWidth size="small">
-                    <InputLabel>值</InputLabel>
+                    <InputLabel id={labelId + '-value'}>值</InputLabel>
                     <Select
+                      labelId={labelId + '-value'}
                       value={typeof row.value === 'string' ? row.value : ''}
                       label="值"
                       onChange={(e) => updateRow(row.id, { value: e.target.value })}
@@ -211,7 +251,14 @@ export function SignalRuleConditionForm({ schemaFields, value, onChange }: Props
                     size="small"
                     label="值"
                     type={f?.type === 'number' ? 'number' : 'text'}
-                    value={typeof row.value === 'string' ? row.value : ''}
+                    helperText={
+                      f?.type === 'date'
+                        ? 'YYYYMMDD'
+                        : row.operator === 'in'
+                          ? '多个值用逗号分隔'
+                          : undefined
+                    }
+                    value={Array.isArray(row.value) ? row.value.join(', ') : row.value}
                     onChange={(e) => updateRow(row.id, { value: e.target.value })}
                   />
                 )}

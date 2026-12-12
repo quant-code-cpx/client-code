@@ -88,13 +88,20 @@ export function StockDetailDividendTab({ tsCode }: Props) {
     );
   }
 
+  if (finData?.available === false) {
+    return (
+      <Alert severity="info">
+        {finData.unavailableReason === 'ALLOTMENT_DATA_SOURCE_REMOVED'
+          ? '配股数据源已下线，分红与融资记录暂不可用。'
+          : '分红与融资记录暂不可用，请稍后重试。'}
+      </Alert>
+    );
+  }
   const financings = finData?.items ?? [];
 
   return (
     <Stack spacing={3}>
-      <Alert severity="info">
-        分红与配股数据接口已下线，当前仅展示后端仍提供的融资记录。
-      </Alert>
+      <Alert severity="info">分红与配股数据暂不可用，当前仅展示融资记录。</Alert>
 
       {/* 融资记录 */}
       <Card>

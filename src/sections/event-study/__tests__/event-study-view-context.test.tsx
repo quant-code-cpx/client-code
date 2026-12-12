@@ -44,7 +44,9 @@ function ContextConsumer() {
     <section>
       <div>类型数量：{ctx.eventTypes.length}</div>
       <div>当前类型：{ctx.selectedEventType || '未选'}</div>
-      <div>日期：{ctx.startDate ?? '-'}~{ctx.endDate ?? '-'}</div>
+      <div>
+        日期：{ctx.startDate ?? '-'}~{ctx.endDate ?? '-'}
+      </div>
       <button type="button" onClick={() => ctx.setSelectedEventType('FORECAST')}>
         选择预告
       </button>
@@ -54,10 +56,7 @@ function ContextConsumer() {
       >
         设置日期
       </button>
-      <button
-        type="button"
-        onClick={() => ctx.setDateRange({ startDate: null, endDate: null })}
-      >
+      <button type="button" onClick={() => ctx.setDateRange({ startDate: null, endDate: null })}>
         清空日期
       </button>
     </section>

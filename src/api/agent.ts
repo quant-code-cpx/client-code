@@ -1,5 +1,6 @@
-import { authenticatedFetch } from './client';
+import { ApiError, apiClient } from './client';
 import { AgentClientError, toAgentClientError } from './agent-error';
+import { hasJsonBody, BodyLimitError, readLimitedJson } from './json-body';
 
 import type { paths } from './generated/agent-api';
 
@@ -88,37 +89,49 @@ async function postAgent<Path extends AgentJsonPath>(
   input: AgentRequest<Path>,
   signal?: AbortSignal
 ): Promise<AgentResponse<Path>> {
-  const response = await authenticatedFetch(`/api${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: input === undefined ? undefined : JSON.stringify(input),
-    signal,
-  });
-  if (!response.ok) throw await toAgentClientError(response);
+  try {
+    return await apiClient.post<AgentResponse<Path>>(`/api${path}`, input, signal, {
+      decodeResponse: decodeAgentResponse<Path>,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'REQUEST_TIMEOUT') {
+      throw new AgentClientError(error.message, {
+        kind: 'HTTP',
+        status: error.status,
+        retryable: true,
+        cause: error,
+      });
+    }
+    throw await toAgentClientError(error);
+  }
+}
 
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('application/json')) {
+async function decodeAgentResponse<Path extends AgentJsonPath>(
+  response: Response,
+  signal?: AbortSignal
+): Promise<AgentResponse<Path>> {
+  if (!response.ok) throw await toAgentClientError(response, signal);
+  if (!hasJsonBody(response)) {
+    void response.body?.cancel().catch(() => {});
     throw new AgentClientError('Agent API 返回了非 JSON 响应', {
       kind: 'PROTOCOL',
       status: response.status,
     });
   }
-
-  const text = await response.text();
-  if (text.length > 4 * 1024 * 1024) {
-    throw new AgentClientError('Agent API 响应超过大小限制', { kind: 'PROTOCOL' });
-  }
-
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = await readLimitedJson(response, 4 * 1024 * 1024, signal);
   } catch (error) {
-    throw new AgentClientError('Agent API 返回了无效 JSON', {
-      kind: 'PROTOCOL',
-      cause: error,
-    });
+    if (!(error instanceof BodyLimitError) && !(error instanceof SyntaxError)) throw error;
+    throw new AgentClientError(
+      error instanceof BodyLimitError ? 'Agent API 响应超过大小限制' : 'Agent API 返回了无效 JSON',
+      {
+        kind: 'PROTOCOL',
+        status: response.status,
+        cause: error,
+      }
+    );
   }
-
   if (!isRecord(parsed) || typeof parsed.code !== 'number') {
     throw new AgentClientError('Agent API 返回了无效响应结构', {
       kind: 'PROTOCOL',

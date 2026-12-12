@@ -72,23 +72,21 @@ function buildDetail(patch: Partial<WalkForwardRunDetail> = {}): WalkForwardRunD
 // ----------------------------------------------------------------------
 
 describe('walk forward utils · window preview', () => {
-  it('generates rolling windows with purge and embargo gaps', () => {
+  it('generates rolling windows in contiguous calendar days', () => {
     const windows = generateWalkForwardWindowPreview({
       fullStartDate: '2024-01-01',
       fullEndDate: '2024-03-31',
       inSampleDays: 30,
       outOfSampleDays: 10,
       stepDays: 10,
-      purgeDays: 2,
-      embargoDays: 3,
     });
 
     expect(windows[0]).toEqual({
       windowIndex: 0,
       isStartDate: '20240101',
       isEndDate: '20240130',
-      oosStartDate: '20240205',
-      oosEndDate: '20240214',
+      oosStartDate: '20240131',
+      oosEndDate: '20240209',
     });
     expect(windows.length).toBeGreaterThan(1);
   });
@@ -121,11 +119,20 @@ describe('walk forward utils · robustness diagnostics', () => {
     });
   });
 
-  it('estimates WFE from OOS and average IS returns when backend field is missing', () => {
-    const result = computeWalkForwardWfe(buildDetail({ wfe: null, oosAnnualizedReturn: 0.08 }));
+  it('compares paired window returns on an equal horizon, ignoring aggregate annualized returns', () => {
+    const detail = buildDetail({ oosAnnualizedReturn: 0.98 });
+    detail.windows[0].isReturn = 1.02 ** 3 - 1;
+    detail.windows[0].oosReturn = 0.02;
+    detail.windows[1].oosReturn = null;
+    expect(computeWalkForwardWfe(detail).value).toBeCloseTo(1, 6);
+    expect(computeRobustnessStats(detail).degradation).toBeCloseTo(0, 6);
+  });
 
-    expect(result.estimated).toBe(true);
-    expect(result.value).toBeCloseTo(0.5, 4);
+  it('does not treat break-even as negative or rate insufficient samples', () => {
+    const detail = buildDetail();
+    detail.windows[1].oosReturn = 0;
+    expect(computeRobustnessStats(detail).negativeWindowRate).toBe(0);
+    expect(computeRobustnessStats(buildDetail({ windows: [] })).level).toBe('UNKNOWN');
   });
 
   it('marks healthy results as GREEN and fragile results as RED', () => {

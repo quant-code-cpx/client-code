@@ -136,7 +136,7 @@ function PulseCard({ item }: { item: IndexQuoteWithSparklineItem }) {
 
           <Typography
             variant="caption"
-            sx={{ color: 'text.disabled', fontSize: 12, mt: 0.25, display: 'block' }}
+            sx={{ color: 'text.muted', fontSize: 12, mt: 0.25, display: 'block' }}
           >
             成交额&nbsp;{item.amount == null ? '—' : fShortenNumber(item.amount * 1000)}
           </Typography>
@@ -185,10 +185,7 @@ function PulseSelectionDialog({ open, selected, onClose, onConfirm }: SelectionD
       <DialogContent dividers sx={{ p: 2 }}>
         {Array.from(new Set(INDEX_CATALOG.map((i) => i.group))).map((group) => (
           <Box key={group} sx={{ mb: 1 }}>
-            <Typography
-              variant="overline"
-              sx={{ color: 'text.disabled', display: 'block', mb: 0.5 }}
-            >
+            <Typography variant="overline" sx={{ color: 'text.muted', display: 'block', mb: 0.5 }}>
               {group}
             </Typography>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
@@ -316,14 +313,14 @@ export function DashboardMarketPulse({ refreshKey }: { refreshKey?: number }) {
           return item ? (
             <PulseCard key={item.tsCode} item={item} />
           ) : (
-              <Card key={code} sx={{ px: 2, py: 1.5, minWidth: 170, flex: '1 1 0' }}>
-                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                  {CODE_TO_NAME[code] ?? code}
-                </Typography>
-                <Typography variant="body2" sx={{ color: 'text.disabled', mt: 0.5 }}>
-                  暂无数据
-                </Typography>
-              </Card>
+            <Card key={code} sx={{ px: 2, py: 1.5, minWidth: 170, flex: '1 1 0' }}>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                {CODE_TO_NAME[code] ?? code}
+              </Typography>
+              <Typography variant="body2" sx={{ color: 'text.muted', mt: 0.5 }}>
+                暂无数据
+              </Typography>
+            </Card>
           );
         })}
       </Stack>

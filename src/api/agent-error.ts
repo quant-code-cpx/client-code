@@ -1,5 +1,7 @@
 import { AGENT_ERROR_DEFINITIONS } from 'src/types/agent/generated';
 
+import { hasJsonBody, readLimitedJson } from './json-body';
+
 export type AgentClientErrorKind =
   | 'ABORTED'
   | 'AUTH'
@@ -100,7 +102,7 @@ function normalizePayload(input: unknown): ErrorPayload {
 function payloadMessage(payload: ErrorPayload, fallback: string): string {
   const message = Array.isArray(payload.message)
     ? payload.message.join('；')
-    : payload.message ?? fallback;
+    : (payload.message ?? fallback);
   if (payload.code !== 9001) return message;
   const details = validationDetailMessages(payload.details);
   return details.length > 0 ? `${message}：${details.join('；')}` : message;
@@ -122,8 +124,8 @@ function categoryForCode(code?: number): AgentErrorCategory | undefined {
   if (code === undefined) return undefined;
   if (
     [
-      6001, 6002, 6003, 6004, 6013, 6014, 6018, 6019, 6021, 6022, 6024, 6025, 6030, 6031,
-      6050, 6051,
+      6001, 6002, 6003, 6004, 6013, 6014, 6018, 6019, 6021, 6022, 6024, 6025, 6030, 6031, 6050,
+      6051,
     ].includes(code)
   ) {
     return 'VALIDATION';
@@ -138,15 +140,18 @@ function categoryForCode(code?: number): AgentErrorCategory | undefined {
   return undefined;
 }
 
-async function payloadFromResponse(response: Response): Promise<ErrorPayload> {
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('application/json')) return {};
-
+async function payloadFromResponse(
+  response: Response,
+  signal?: AbortSignal
+): Promise<ErrorPayload> {
+  if (!hasJsonBody(response)) {
+    void response.body?.cancel().catch(() => {});
+    return {};
+  }
   try {
-    const text = await response.text();
-    if (text.length > 64 * 1024) return {};
-    return normalizePayload(JSON.parse(text));
-  } catch {
+    return normalizePayload(await readLimitedJson(response, 64 * 1024, signal));
+  } catch (error) {
+    if (isAbortError(error) || signal?.aborted) throw error;
     return {};
   }
 }
@@ -158,24 +163,30 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
-export async function toAgentClientError(input: Response | unknown): Promise<AgentClientError> {
+export async function toAgentClientError(
+  input: Response | unknown,
+  signal?: AbortSignal
+): Promise<AgentClientError> {
   if (input instanceof AgentClientError) return input;
 
   if (input instanceof Response) {
-    const payload = await payloadFromResponse(input);
-    const definition = payload.code === undefined ? undefined : errorDefinitionByCode.get(payload.code);
+    const payload = await payloadFromResponse(input, signal);
+    const definition =
+      payload.code === undefined ? undefined : errorDefinitionByCode.get(payload.code);
     const retryable =
       payload.retryable ??
       definition?.retryable ??
       (input.status === 408 || input.status === 429 || input.status >= 500);
 
     return new AgentClientError(payloadMessage(payload, `请求失败（HTTP ${input.status}）`), {
-      kind: input.status === 401 || input.status === 403 ? 'AUTH' : payload.code ? 'BUSINESS' : 'HTTP',
+      kind:
+        input.status === 401 || input.status === 403 ? 'AUTH' : payload.code ? 'BUSINESS' : 'HTTP',
       status: input.status,
       code: payload.code,
       retryable,
       category:
-        payload.category ?? categoryForCode(payload.code) ??
+        payload.category ??
+        categoryForCode(payload.code) ??
         (input.status === 401 || input.status === 403 ? 'AUTH' : undefined),
       traceId: payload.traceId,
       safeDetails: payload.safeDetails,
@@ -200,7 +211,8 @@ export async function toAgentClientError(input: Response | unknown): Promise<Age
 
   const payload = normalizePayload(input);
   if (payload.code !== undefined || payload.message !== undefined) {
-    const definition = payload.code === undefined ? undefined : errorDefinitionByCode.get(payload.code);
+    const definition =
+      payload.code === undefined ? undefined : errorDefinitionByCode.get(payload.code);
     return new AgentClientError(payloadMessage(payload, definition?.message ?? '请求失败'), {
       kind: 'BUSINESS',
       code: payload.code,

@@ -69,10 +69,7 @@ export function CalendarGridView({
     (offset: -1 | 1) => {
       const nextMonth = cursorMonth.add(offset, 'month').startOf('month');
       setCursorMonth(nextMonth);
-      onNavigateMonth(
-        nextMonth.format('YYYYMMDD'),
-        nextMonth.endOf('month').format('YYYYMMDD')
-      );
+      onNavigateMonth(nextMonth.format('YYYYMMDD'), nextMonth.endOf('month').format('YYYYMMDD'));
     },
     [cursorMonth, onNavigateMonth]
   );
@@ -94,11 +91,7 @@ export function CalendarGridView({
     <Card sx={{ p: 2, mb: 2 }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
         <Tooltip title="上个月">
-          <IconButton
-            aria-label="上个月"
-            size="small"
-            onClick={() => navigateMonth(-1)}
-          >
+          <IconButton aria-label="上个月" size="small" onClick={() => navigateMonth(-1)}>
             <Iconify icon="solar:arrow-left-bold" width={18} />
           </IconButton>
         </Tooltip>
@@ -106,11 +99,7 @@ export function CalendarGridView({
           {cursorMonth.format('YYYY年 M月')}
         </Typography>
         <Tooltip title="下个月">
-          <IconButton
-            aria-label="下个月"
-            size="small"
-            onClick={() => navigateMonth(1)}
-          >
+          <IconButton aria-label="下个月" size="small" onClick={() => navigateMonth(1)}>
             <Iconify icon="solar:arrow-right-bold" width={18} />
           </IconButton>
         </Tooltip>
@@ -246,43 +235,43 @@ function DayCell({
       />
       <Box sx={{ position: 'relative', zIndex: 1, pointerEvents: 'none' }}>
         <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 0.5 }}>
-        <Typography
-          variant="caption"
-          sx={{
-            fontWeight: isToday ? 700 : 500,
-            color: isToday ? 'primary.main' : 'text.primary',
-          }}
-        >
-          {date.date()}
-        </Typography>
-        {totalCount > 0 && (
-          <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-            {totalCount}
+          <Typography
+            variant="caption"
+            sx={{
+              fontWeight: isToday ? 700 : 500,
+              color: isToday ? 'primary.main' : 'text.primary',
+            }}
+          >
+            {date.date()}
           </Typography>
-        )}
+          {totalCount > 0 && (
+            <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
+              {totalCount}
+            </Typography>
+          )}
         </Stack>
 
         {totalCount > 0 && (
           <Stack direction="row" spacing={0.25} sx={{ mb: 0.5 }}>
-          {visibleTypes.map((t) => {
-            const cfg = getEventTypeConfig(t);
-            return (
-              <Box
-                key={t}
-                sx={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: '50%',
-                  bgcolor: `${cfg.paletteKey}.main`,
-                }}
-              />
-            );
-          })}
-          {highCount > 0 && (
-            <Tooltip title={`高影响力 ${highCount} 项`} placement="top">
-              <Iconify icon="solar:fire-bold" width={10} sx={{ color: 'error.main', ml: 0.25 }} />
-            </Tooltip>
-          )}
+            {visibleTypes.map((t) => {
+              const cfg = getEventTypeConfig(t);
+              return (
+                <Box
+                  key={t}
+                  sx={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    bgcolor: `${cfg.paletteKey}.main`,
+                  }}
+                />
+              );
+            })}
+            {highCount > 0 && (
+              <Tooltip title={`高影响力 ${highCount} 项`} placement="top">
+                <Iconify icon="solar:fire-bold" width={10} sx={{ color: 'error.main', ml: 0.25 }} />
+              </Tooltip>
+            )}
           </Stack>
         )}
 

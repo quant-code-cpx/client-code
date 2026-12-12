@@ -6,34 +6,19 @@ export type SignalAction = 'BUY' | 'SELL' | 'HOLD';
 
 export type SignalForwardWindow = 1 | 5 | 20;
 
-export type SignalReturnByWindow = {
-  d1?: number | null;
-  d5?: number | null;
-  d20?: number | null;
-};
-
 export type SignalReasonItem = {
   factor: string;
   contribution: number;
 };
 
-export type SignalHistoryViewMode = 'raw' | 'position';
-
 export type SignalHistoryAggregateStats = {
-  totalSignals: number;
+  total: number;
   buyCount: number;
   sellCount: number;
   holdCount: number;
   avgConfidence: number | null;
-  accuracy: {
-    window: SignalForwardWindow;
-    rate: number;
-    sampleSize: number;
-  } | null;
-  avgExcessReturn: {
-    window: SignalForwardWindow;
-    value: number;
-  } | null;
+  avgForwardReturn: number | null;
+  avgExcessReturn: number | null;
 };
 
 export type SignalHistoryDiffSummary = {
@@ -71,12 +56,6 @@ export type SignalActivationItem = {
   lastSignalDate: string | null;
   createdAt: string;
   updatedAt: string;
-  // ── 重构新增（后端待补，缺失时前端兜底）─────────────
-  portfolioName?: string | null;
-  lastRunAt?: string | null;
-  lastSignalCount?: number | null;
-  status?: 'ok' | 'pending' | 'failed' | 'stale';
-  lastRunError?: string | null;
 };
 
 /** 交易信号条目 */
@@ -92,8 +71,8 @@ export type TradingSignalItem = {
   currentWeight?: number | null;
   estimatedShares?: number | null;
   confidenceMethod?: string | null;
-  forwardReturn?: SignalReturnByWindow | null;
-  excessReturn?: SignalReturnByWindow | null;
+  forwardReturn?: number | null;
+  excessReturn?: number | null;
   isFirstOccurrence?: boolean;
   reason?: SignalReasonItem[];
 };
@@ -150,8 +129,6 @@ export type SignalHistoryQuery = {
   confidenceMin?: number;
   confidenceMax?: number;
   forwardWindow?: SignalForwardWindow;
-  viewMode?: SignalHistoryViewMode;
-  showHold?: boolean;
   page?: number;
   pageSize?: number;
 };
@@ -193,12 +170,14 @@ export type SignalHistoryCompareQuery = {
   strategyIds: string[];
   startDate?: string;
   endDate?: string;
-  forwardWindow?: SignalForwardWindow;
 };
 
 export type SignalHistoryCompareItem = {
   strategyId: string;
   strategyName: string;
+  signalCount: number;
+  tradeDateCount: number;
+  latestTradeDate: string | null;
   aggregateStats: SignalHistoryAggregateStats | null;
 };
 
@@ -222,8 +201,19 @@ export function listSignalActivations() {
   return apiClient.post<SignalActivationItem[]>('/api/signal/strategies/list', {});
 }
 
-export function getLatestSignals(params: LatestSignalQuery) {
-  return apiClient.post<LatestSignalResponse[]>('/api/signal/latest', params);
+export async function getLatestSignals(params: LatestSignalQuery): Promise<LatestSignalResponse[]> {
+  type RawSignal = Omit<LatestSignalResponse, 'status'> & { status?: string | null };
+  const data = await apiClient.post<RawSignal[]>('/api/signal/latest', params);
+  return data.map((item) => {
+    const status = item.status?.toLowerCase();
+    return {
+      ...item,
+      status:
+        status === 'ok' || status === 'pending' || status === 'failed' || status === 'stale'
+          ? status
+          : undefined,
+    };
+  });
 }
 
 export function getSignalHistory(params: SignalHistoryQuery) {

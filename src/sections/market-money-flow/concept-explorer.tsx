@@ -1,6 +1,6 @@
 import type { ConceptItem } from 'src/api/market';
 
-import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -37,56 +37,43 @@ export function ConceptExplorer({ initialConcept }: Props) {
   const [inputValue, setInputValue] = useState('');
   const [options, setOptions] = useState<ConceptItem[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [keyword, setKeyword] = useState('');
+  const [searchError, setSearchError] = useState(false);
 
-  // initialConcept 变化时，同步当前选中（A 区点行联动）
   useEffect(() => {
-    if (!initialConcept) return;
-    setCurrent((prev) => {
-      if (prev?.tsCode === initialConcept.tsCode) return prev;
-      return initialConcept;
-    });
+    setCurrent(initialConcept);
+    setInputValue(initialConcept?.name ?? '');
+    setKeyword('');
   }, [initialConcept]);
 
-  // 输入变化（用户在 Autocomplete 输入框打字时触发去抖搜索）
   const handleInputChange = useCallback((_: unknown, value: string, reason: string) => {
     setInputValue(value);
-    if (reason !== 'input') return;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (!value.trim()) {
-      setOptions([]);
-      return;
-    }
-    debounceRef.current = setTimeout(() => {
-      let cancelled = false;
-      setSearchLoading(true);
-      fetchConceptList({ keyword: value.trim(), page: 1, pageSize: 30 })
+    setKeyword(reason === 'input' ? value.trim() : '');
+  }, []);
+
+  useEffect(() => {
+    setSearchError(false);
+    setOptions([]);
+    setSearchLoading(Boolean(keyword));
+    if (!keyword) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetchConceptList({ keyword, page: 1, pageSize: 30 })
         .then((res) => {
           if (!cancelled) setOptions(res.items ?? []);
         })
         .catch(() => {
-          if (!cancelled) setOptions([]);
+          if (!cancelled) setSearchError(true);
         })
         .finally(() => {
           if (!cancelled) setSearchLoading(false);
         });
-      return () => {
-        cancelled = true;
-      };
     }, SEARCH_DEBOUNCE_MS);
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    },
-    []
-  );
-
-  // current 变化时，把 input 显示同步成概念名
-  useEffect(() => {
-    if (current) setInputValue(current.name);
-  }, [current]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [keyword]);
 
   const autoValue = useMemo<ConceptItem | null>(() => {
     if (!current) return null;
@@ -121,13 +108,20 @@ export function ConceptExplorer({ initialConcept }: Props) {
             inputValue={inputValue}
             onInputChange={handleInputChange}
             onChange={(_, value) => {
-              if (value) setCurrent({ tsCode: value.code, name: value.name });
+              setCurrent(value ? { tsCode: value.code, name: value.name } : null);
+              setKeyword('');
             }}
             isOptionEqualToValue={(opt, val) => opt.code === val.code}
             getOptionLabel={(opt) => opt.name || opt.code}
             filterOptions={(x) => x}
             loading={searchLoading}
-            noOptionsText={inputValue.trim() ? '无匹配概念' : '输入关键词搜索概念'}
+            noOptionsText={
+              searchError
+                ? '概念搜索失败，请重新输入'
+                : inputValue.trim()
+                  ? '无匹配概念'
+                  : '输入关键词搜索概念'
+            }
             renderOption={(props, option) => (
               <li {...props} key={option.code}>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ width: '100%' }}>

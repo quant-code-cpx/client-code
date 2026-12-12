@@ -70,9 +70,9 @@ export function FactorCorrelationHeatmap({ result, onCellClick }: Props) {
       type: 'heatmap',
       events: onCellClick
         ? {
-            dataPointSelection: (_e: unknown, _c: unknown, config: any) => {
-              const row = config?.seriesIndex as number;
-              const col = config?.dataPointIndex as number;
+            dataPointSelection: (_e, _c, config) => {
+              if (!config) return;
+              const { seriesIndex: row, dataPointIndex: col } = config;
               if (row >= 0 && col >= 0) onCellClick(row, col);
             },
           }
@@ -98,10 +98,17 @@ export function FactorCorrelationHeatmap({ result, onCellClick }: Props) {
     yaxis: { labels: { style: { fontSize: '12px' } } },
     legend: { show: false },
     tooltip: {
-      custom: ({ seriesIndex, dataPointIndex, w }: any) => {
-        const rho: number = w.globals.initialSeries[seriesIndex].data[dataPointIndex].y;
-        const xLabel: string = w.globals.initialSeries[seriesIndex].data[dataPointIndex].x;
-        const yLabel: string = w.globals.initialSeries[seriesIndex].name;
+      custom: ({
+        seriesIndex,
+        dataPointIndex,
+      }: {
+        seriesIndex: number;
+        dataPointIndex: number;
+      }) => {
+        const point = series[seriesIndex]?.data[dataPointIndex];
+        if (!point) return '';
+        const { y: rho, x: xLabel } = point;
+        const yLabel = series[seriesIndex].name;
         const sample = nMatrix?.[seriesIndex]?.[dataPointIndex];
         const isMissing = rho <= NULL_SENTINEL + 0.5;
         const rhoText = isMissing ? '— 无法计算' : rho.toFixed(3);

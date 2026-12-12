@@ -18,15 +18,16 @@ import { useRouter } from 'src/routes/hooks';
 import { alertApi } from 'src/api/alert';
 import { getLatestSignals, listSignalActivations } from 'src/api/signal';
 
-import { Iconify } from 'src/components/iconify';
+import { Iconify, type IconifyProps } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
 
-const ACTION_CONFIG: Record<string, { label: string; color: string; icon: string }> = {
-  BUY: { label: '买入', color: 'error.main', icon: 'solar:alt-arrow-up-bold' },
-  SELL: { label: '卖出', color: 'success.main', icon: 'solar:alt-arrow-down-bold' },
-  HOLD: { label: '持有', color: 'text.secondary', icon: 'solar:pause-bold' },
-};
+const ACTION_CONFIG: Record<string, { label: string; color: string; icon: IconifyProps['icon'] }> =
+  {
+    BUY: { label: '买入', color: 'text.rise', icon: 'solar:alt-arrow-up-bold' },
+    SELL: { label: '卖出', color: 'text.fall', icon: 'solar:alt-arrow-down-bold' },
+    HOLD: { label: '持有', color: 'text.secondary', icon: 'solar:pause-bold' },
+  };
 
 // ----------------------------------------------------------------------
 
@@ -98,7 +99,7 @@ export function DashboardSignalCenter({ refreshKey }: DashboardSignalCenterProps
             <Typography variant="h5" sx={{ fontWeight: 800, color: 'primary.main' }}>
               {activeCount}
             </Typography>
-            <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 12 }}>
+            <Typography variant="caption" sx={{ color: 'text.muted', fontSize: 12 }}>
               活跃策略
             </Typography>
           </Box>
@@ -114,7 +115,7 @@ export function DashboardSignalCenter({ refreshKey }: DashboardSignalCenterProps
             <Typography variant="h5" sx={{ fontWeight: 800, color: 'warning.main' }}>
               {alertCount}
             </Typography>
-            <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 12 }}>
+            <Typography variant="caption" sx={{ color: 'text.muted', fontSize: 12 }}>
               价格预警
             </Typography>
           </Box>
@@ -123,7 +124,7 @@ export function DashboardSignalCenter({ refreshKey }: DashboardSignalCenterProps
         {/* Latest signals */}
         <Typography
           variant="caption"
-          sx={{ color: 'text.disabled', fontWeight: 600, mb: 1, display: 'block' }}
+          sx={{ color: 'text.muted', fontWeight: 600, mb: 1, display: 'block' }}
         >
           最新交易信号
         </Typography>
@@ -136,7 +137,7 @@ export function DashboardSignalCenter({ refreshKey }: DashboardSignalCenterProps
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'text.disabled',
+              color: 'text.muted',
             }}
           >
             <Iconify icon="solar:plug-circle-bold" width={32} sx={{ mb: 0.5, opacity: 0.5 }} />
@@ -164,7 +165,7 @@ export function DashboardSignalCenter({ refreshKey }: DashboardSignalCenterProps
                     },
                   }}
                 >
-                  <Iconify icon={cfg.icon as any} width={14} sx={{ color: cfg.color }} />
+                  <Iconify icon={cfg.icon} width={14} sx={{ color: cfg.color }} />
                   <Typography variant="body2" sx={{ fontWeight: 600, fontSize: 13 }}>
                     {sig.stockName}
                   </Typography>
@@ -184,7 +185,7 @@ export function DashboardSignalCenter({ refreshKey }: DashboardSignalCenterProps
                   {sig.confidence != null && (
                     <Typography
                       variant="caption"
-                      sx={{ color: 'text.disabled', ml: 'auto', fontSize: 12 }}
+                      sx={{ color: 'text.muted', ml: 'auto', fontSize: 12 }}
                     >
                       {(sig.confidence * 100).toFixed(0)}%
                     </Typography>

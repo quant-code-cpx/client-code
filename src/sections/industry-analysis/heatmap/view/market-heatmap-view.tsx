@@ -96,7 +96,31 @@ export function MarketHeatmapView({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const detailRequestRef = useRef(0);
-  const heatmapCacheRef = useRef(new Map<string, HeatmapItem[]>());
+  // 只在本次查询内复用行业数据。日期或刷新版本变化时旧响应立即失效。
+  const [industrySnapshot, setIndustrySnapshot] = useState<{
+    date?: string;
+    version?: number;
+    items: HeatmapItem[];
+  } | null>(null);
+  const industryItems =
+    industrySnapshot &&
+    industrySnapshot.date === tradeDateStr &&
+    industrySnapshot.version === refreshKey
+      ? industrySnapshot.items
+      : null;
+  useEffect(() => {
+    detailRequestRef.current += 1;
+    setDetailOpen(false);
+    setDetailItems([]);
+    setIndustrySnapshot(null);
+    setItems([]);
+  }, [tradeDateStr, refreshKey]);
+
+  useEffect(() => {
+    if (!industrySnapshot || tradeDateStr) return undefined;
+    const timeout = setTimeout(() => setIndustrySnapshot(null), 60_000);
+    return () => clearTimeout(timeout);
+  }, [industrySnapshot, tradeDateStr]);
 
   // ── 衍生数据 ─────────────────────────────────
   const sectors: HeatmapSectorSummary[] = useMemo(() => aggregateSectors(items), [items]);
@@ -115,7 +139,8 @@ export function MarketHeatmapView({
   // 涨幅 Top N 按行业分组（从 HeatmapItem[]）
   const topGainersByGroup = useMemo(() => {
     const map: Record<string, Array<{ name: string; tsCode: string; pctChg: number }>> = {};
-    for (const item of items) {
+    if (contentType !== 'INDUSTRY' || !industryItems) return map;
+    for (const item of industryItems) {
       if (!Number.isFinite(item.pctChg)) continue;
       const group = item.groupName ?? item.industry ?? '其他';
       if (!map[group]) map[group] = [];
@@ -130,11 +155,12 @@ export function MarketHeatmapView({
       map[key] = map[key].slice(0, 10);
     }
     return map;
-  }, [items]);
+  }, [industryItems, contentType]);
 
   // 资金流入 Top N 按行业分组（从 MainFlowRankingItem[]）
   const topInflowByGroup = useMemo(() => {
     const map: Record<string, Array<{ name: string; tsCode: string; mainNetInflow: number }>> = {};
+    if (contentType !== 'INDUSTRY') return map;
     for (const item of mainFlowRanking) {
       if (!Number.isFinite(item.mainNetInflow)) continue;
       const group = item.industry ?? '其他';
@@ -150,7 +176,7 @@ export function MarketHeatmapView({
       map[key] = map[key].slice(0, 10);
     }
     return map;
-  }, [mainFlowRanking]);
+  }, [mainFlowRanking, contentType]);
 
   // ── 数据加载：热力图（仅 treemap 模式需要） ──
   useEffect(() => {
@@ -161,14 +187,7 @@ export function MarketHeatmapView({
     setLoading(true);
     setError('');
 
-    const cacheKey = `${tradeDateStr ?? 'latest'}:${cfg.groupBy}:${cfg.indexCode ?? ''}`;
-    const cachedItems = heatmapCacheRef.current.get(cacheKey);
-    if (cachedItems) {
-      setItems(cachedItems);
-      setLoading(false);
-      return undefined;
-    }
-
+    setItems([]);
     fetchHeatmapData({
       trade_date: tradeDateStr,
       group_by: cfg.groupBy,
@@ -178,7 +197,8 @@ export function MarketHeatmapView({
     })
       .then((result) => {
         if (!cancelled) {
-          heatmapCacheRef.current.set(cacheKey, result);
+          if (cfg.groupBy === 'industry')
+            setIndustrySnapshot({ date: tradeDateStr, version: refreshKey, items: result });
           setItems(result);
         }
       })
@@ -201,6 +221,8 @@ export function MarketHeatmapView({
     let cancelled = false;
     setScatterLoading(true);
     setScatterError('');
+    setSectorFlows([]);
+    setMainFlowRanking([]);
 
     // 散点图只请求 Top 30 行业/概念/地域，减少气泡数量，提升可读性和渲染性能
     Promise.all([
@@ -274,14 +296,11 @@ export function MarketHeatmapView({
         return;
       }
 
-      const cacheKey = `${tradeDateStr ?? 'latest'}:industry:`;
-      const cachedItems = heatmapCacheRef.current.get(cacheKey);
-      if (cachedItems) {
-        setDetailItems(cachedItems);
+      if (industryItems) {
+        setDetailItems(industryItems);
         setDetailLoading(false);
         return;
       }
-
       setDetailLoading(true);
       fetchHeatmapData({
         trade_date: tradeDateStr,
@@ -290,8 +309,9 @@ export function MarketHeatmapView({
         include_mapping: true,
       })
         .then((result) => {
-          heatmapCacheRef.current.set(cacheKey, result);
-          if (detailRequestRef.current === requestId) setDetailItems(result);
+          if (detailRequestRef.current !== requestId) return;
+          setIndustrySnapshot({ date: tradeDateStr, version: refreshKey, items: result });
+          setDetailItems(result);
         })
         .catch((err: unknown) => {
           if (detailRequestRef.current === requestId) {
@@ -302,7 +322,7 @@ export function MarketHeatmapView({
           if (detailRequestRef.current === requestId) setDetailLoading(false);
         });
     },
-    [contentType, tradeDateStr]
+    [contentType, tradeDateStr, industryItems, refreshKey]
   );
 
   const handleSwitchToRotation = useCallback(
@@ -342,7 +362,11 @@ export function MarketHeatmapView({
       spacing={2}
       sx={{ mb: 3 }}
     >
-      {!embedded && <Typography variant="h4">市场热力图</Typography>}
+      {!embedded && (
+        <Typography component="h1" variant="h4">
+          市场热力图
+        </Typography>
+      )}
 
       <Stack
         direction={{ xs: 'column', sm: 'row' }}

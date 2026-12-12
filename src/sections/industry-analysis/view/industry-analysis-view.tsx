@@ -44,7 +44,8 @@ const CONTROL_HEIGHT = 40;
 export function IndustryAnalysisView() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = Number(searchParams.get('tab') ?? '1');
-  const currentTab = tabParam >= 0 && tabParam < TABS.length ? tabParam : 1;
+  const currentTab =
+    Number.isInteger(tabParam) && tabParam >= 0 && tabParam < TABS.length ? tabParam : 1;
 
   // ── 共享状态 ─────────────────────────────────
   const [tradeDate, setTradeDate] = useState<string | undefined>(undefined);
@@ -54,7 +55,7 @@ export function IndustryAnalysisView() {
   const [headlineHint, setHeadlineHint] = useState<string | null>(null);
 
   // ── 行业字典 ─────────────────────────────────
-  const { indexes, coverage, status: dictStatus } = useIndustryDictMapping();
+  const { indexes, coverage, status: dictStatus, refetch } = useIndustryDictMapping();
   const dictInfo = formatIndustryDictStatus({
     coverage: coverage ?? null,
     failed: dictStatus === 'error',
@@ -71,8 +72,10 @@ export function IndustryAnalysisView() {
   );
 
   const handleRefresh = useCallback(() => {
+    setHeadlineHint(null);
+    if (dictStatus === 'error') refetch();
     setRefreshKey((k) => k + 1);
-  }, []);
+  }, [dictStatus, refetch]);
 
   const handleSectorSelected = useCallback(
     (item: HeatmapItem) => {
@@ -114,7 +117,9 @@ export function IndustryAnalysisView() {
       >
         <Box>
           <Stack direction="row" alignItems="center" spacing={1}>
-            <Typography variant="h4">行业分析</Typography>
+            <Typography component="h1" variant="h4">
+              行业分析
+            </Typography>
             {dictInfo.text && (
               <Tooltip
                 title={

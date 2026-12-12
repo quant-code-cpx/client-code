@@ -1,6 +1,6 @@
 import type { FactorDef } from 'src/api/factor';
 
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -16,6 +16,7 @@ import Typography from '@mui/material/Typography';
 import { Iconify } from 'src/components/iconify';
 
 import { SOURCE_LABELS, CATEGORY_LABELS } from '../constants';
+import { fmtNum, fmtDate, fmtPercent } from './factor-library-metrics';
 
 // ----------------------------------------------------------------------
 
@@ -23,18 +24,6 @@ type Props = {
   factor: FactorDef | null;
   onClose: () => void;
   onAddToScreening: (factor: FactorDef) => void;
-};
-
-const fmtNum = (v: number | null | undefined, digits = 2): string =>
-  v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(digits);
-
-const fmtPercent = (v: number | null | undefined): string =>
-  v === null || v === undefined || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(0)}%`;
-
-const fmtDate = (v: string | null | undefined): string => {
-  if (!v) return '—';
-  if (/^\d{8}$/.test(v)) return `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`;
-  return v;
 };
 
 export function FactorLibraryDetailDrawer({ factor, onClose, onAddToScreening }: Props) {
@@ -178,11 +167,7 @@ export function FactorLibraryDetailDrawer({ factor, onClose, onAddToScreening }:
             >
               进入详情
             </Button>
-            <Button
-              variant="outlined"
-              fullWidth
-              onClick={() => onAddToScreening(factor)}
-            >
+            <Button variant="outlined" fullWidth onClick={() => onAddToScreening(factor)}>
               加入选股
             </Button>
           </Stack>

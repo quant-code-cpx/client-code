@@ -66,18 +66,12 @@ export type CalendarListParams = {
   endDate: string;
   tsCode?: string;
   types?: EventType[];
-  subTypes?: string[];
   scope?: CalendarScope;
   portfolioId?: string;
   watchlistId?: number;
-  sectorCodes?: string[];
   marketCapBuckets?: string[];
   impactLevels?: ImpactLevel[];
   keyword?: string;
-  sortBy?: 'date' | 'impact' | 'tsCode';
-  sortOrder?: 'asc' | 'desc';
-  pageSize?: number;
-  pageNo?: number;
 };
 
 export type CalendarEventDetail = {
@@ -248,14 +242,9 @@ export type AnomalyListQuery = {
   /** 多类型（后端支持后使用） */
   types?: AnomalyType[];
   tsCode?: string;
-  tsCodes?: string[];
   keyword?: string;
   scope?: AnomalyScope;
-  watchlistId?: number;
-  portfolioId?: string;
-  industryCodes?: string[];
-  conceptCodes?: string[];
-  severity?: AnomalySeverity[];
+  severity?: AnomalySeverity;
   isNewOnly?: boolean;
   multiTypeOnly?: boolean;
   sortBy?: AnomalySortBy;
@@ -290,8 +279,6 @@ export type AnomalyScanResult = {
 export type AnomalyScanBody = {
   /** 后端 P1 — 历史交易日重扫 */
   tradeDate?: string;
-  /** 后端 P1 — 强制重扫覆盖 */
-  force?: boolean;
 };
 
 export type AnomalyDetailResponse = {
@@ -375,11 +362,11 @@ export type LimitSealPattern =
 export type LimitListItem = {
   tradeDate: string;
   tsCode: string;
-  stockName: string;
+  stockName: string | null;
   /** UP = 涨停, DOWN = 跌停, BROKEN = 炸板 */
   limitType: LimitType;
-  close: number;
-  pctChg: number;
+  close: number | null;
+  pctChg: number | null;
   amount?: number | null;
   floatMv?: number | null;
   totalMv?: number | null;
@@ -409,7 +396,7 @@ export type LimitListItem = {
   pctChgLimit?: number | null;
   /** 封板形态 — BE-4 */
   sealPattern?: LimitSealPattern | null;
-  /** 封单额 / 流通市值（0~1）— BE-5 */
+  /** 封单额 / 成交额（比例） */
   sealRatio?: number | null;
 
   // ── 后端 P1 字段 ──────────────
@@ -422,6 +409,7 @@ export type LimitListItem = {
   firstTime?: string | null;
   lastTime?: string | null;
   openTimes?: number | null;
+  /** 封单额占流通市值的百分数，1 表示 1% */
   fdPercent?: number | null;
   upStat?: string | null;
 };
@@ -449,6 +437,8 @@ export type LimitListResponse = {
 
 type RawLimitListResponse = Omit<LimitListResponse, 'items'> & {
   items: RawLimitListItem[];
+  total?: number;
+  page?: number;
 };
 
 export type LimitListQuery = {
@@ -457,14 +447,6 @@ export type LimitListQuery = {
   min_consecutive?: number;
   /** 行业过滤（前端 P0；后端 BE-1 上线后生效） */
   industry?: string;
-  /** 概念过滤 */
-  concept?: string;
-  /** 流通市值分桶 */
-  mv_bucket?: 'UNDER_50' | '50_200' | '200_500' | '500_1000' | 'ABOVE_1000';
-  /** 板高度过滤 */
-  pct_chg_limit?: 5 | 10 | 20 | 30;
-  /** 封板形态过滤 */
-  seal_pattern?: LimitSealPattern;
 };
 
 function compactObject<T extends Record<string, unknown>>(payload: T): Partial<T> {
@@ -497,12 +479,41 @@ function normalizeLimitListItem(item: RawLimitListItem): LimitListItem {
  * 此处统一归一为 `LimitListResponse`。
  */
 export async function fetchLimitList(query?: LimitListQuery): Promise<LimitListResponse> {
-  const raw = await apiClient.post<RawLimitListItem[] | RawLimitListResponse>(
-    '/api/alert/limit-list',
-    toLimitListBody(query)
-  );
+  const body = toLimitListBody(query);
+  const fetchPage = (page: number, date?: string) =>
+    apiClient.post<RawLimitListItem[] | RawLimitListResponse>('/api/alert/limit-list', {
+      ...body,
+      ...(date ? { tradeDate: date } : {}),
+      page,
+      pageSize: 200,
+    });
+  const raw = await fetchPage(1);
   if (Array.isArray(raw)) return { items: raw.map(normalizeLimitListItem) };
-  return { ...raw, items: raw.items.map(normalizeLimitListItem) };
+  const items = raw.items.map(normalizeLimitListItem);
+  const total = raw.total ?? items.length;
+  const date = raw.meta?.actualDate ?? items[0]?.tradeDate;
+  for (let page = 2; items.length < total; page += 1) {
+    if (!items.length) throw new Error('涨跌停数据不完整，请重试');
+    const next = await fetchPage(page, date);
+    if (
+      Array.isArray(next) ||
+      !next.items.length ||
+      next.total !== total ||
+      (next.page != null && next.page !== page) ||
+      (date && next.meta?.actualDate && next.meta.actualDate !== date)
+    ) {
+      throw new Error('涨跌停数据已变化，请刷新重试');
+    }
+    items.push(...next.items.map(normalizeLimitListItem));
+  }
+  if (
+    items.length !== total ||
+    (raw.total != null &&
+      new Set(items.map((item) => item.tsCode + ':' + item.limitType)).size !== total)
+  ) {
+    throw new Error('涨跌停数据不完整，请重试');
+  }
+  return { items, meta: raw.meta };
 }
 
 // ── 多日汇总（后端 BE-8） ───────────────────────────────────────
@@ -617,7 +628,7 @@ function resolveLimitPct(item: Pick<LimitListItem, 'tsCode' | 'stockName' | 'pct
   if (VALID_LIMIT_PCTS.has(pctChgLimit)) return pctChgLimit;
 
   const code = item.tsCode.split('.')[0] ?? '';
-  const name = item.stockName.toUpperCase();
+  const name = (item.stockName ?? '').toUpperCase();
   if (name.includes('ST')) return 5;
   if (code.startsWith('300') || code.startsWith('301') || code.startsWith('688')) return 20;
   if (code.startsWith('8') || code.startsWith('4') || code.startsWith('92')) return 30;

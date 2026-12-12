@@ -30,12 +30,18 @@ export function MarketKlineTable({
   bars: MarketKLineData[];
 }) {
   const tableBars = bars.slice(-200).reverse();
-  const [page, setPage] = useState(0);
+  const [requestedPage, setPage] = useState(0);
   const rowsPerPage = 50;
+  const page = Math.min(requestedPage, Math.max(0, Math.ceil(tableBars.length / rowsPerPage) - 1));
+  const timelineDate = period === 'T' ? bars.at(-1)?.tradeDate : undefined;
+
+  useEffect(() => {
+    if (requestedPage !== page) setPage(page);
+  }, [page, requestedPage]);
 
   useEffect(() => {
     setPage(0);
-  }, [bars, period, tsCode]);
+  }, [timelineDate, period, tsCode]);
 
   const visibleBars = tableBars.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
 

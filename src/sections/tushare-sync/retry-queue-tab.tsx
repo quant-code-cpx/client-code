@@ -1,4 +1,4 @@
-import type { RetryQueueItem, TushareSyncRetryStatus } from 'src/api/tushare-sync';
+import type { TushareSyncRetryStatus } from 'src/api/tushare-sync';
 
 import { useState, useEffect, useCallback } from 'react';
 
@@ -23,6 +23,8 @@ import LinearProgress from '@mui/material/LinearProgress';
 import TablePagination from '@mui/material/TablePagination';
 import DialogContentText from '@mui/material/DialogContentText';
 
+import { useListRequest } from 'src/hooks/use-list-request';
+
 import { tushareSyncApi } from 'src/api/tushare-sync';
 
 import { Iconify } from 'src/components/iconify';
@@ -37,41 +39,36 @@ type Props = {
 };
 
 export function RetryQueueTab({ isReadOnly = false, refreshKey = 0 }: Props) {
-  const [retryItems, setRetryItems] = useState<RetryQueueItem[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const pageSize = 20;
-  const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('');
   const [filterTask, setFilterTask] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [resetting, setResetting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [resetAlert, setResetAlert] = useState('');
-  const [error, setError] = useState('');
-
-  const fetchQueue = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const result = await tushareSyncApi.getRetryQueue(
+  const loadQueue = useCallback(
+    (signal: AbortSignal) =>
+      tushareSyncApi.getRetryQueue(
         (filterStatus as TushareSyncRetryStatus) || undefined,
         page + 1,
         pageSize,
-        filterTask.trim() || undefined
-      );
-      setRetryItems(result.items);
-      setTotal(result.total);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '获取重试队列失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [page, filterStatus, filterTask, pageSize]);
-
-  useEffect(() => {
-    fetchQueue();
-  }, [fetchQueue, refreshKey]);
+        filterTask.trim() || undefined,
+        signal
+      ),
+    [page, filterStatus, filterTask, pageSize]
+  );
+  const {
+    data,
+    loading,
+    error,
+    reload: fetchQueue,
+  } = useListRequest(loadQueue, {
+    errorMessage: '获取重试队列失败',
+    refreshKey,
+  });
+  const retryItems = data?.items ?? [];
+  const total = data?.total ?? 0;
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -201,9 +198,7 @@ export function RetryQueueTab({ isReadOnly = false, refreshKey = 0 }: Props) {
 
         <Divider />
 
-        {loading && retryItems.length > 0 && (
-          <LinearProgress aria-label="重试队列更新中" />
-        )}
+        {loading && retryItems.length > 0 && <LinearProgress aria-label="重试队列更新中" />}
 
         {selectedIds.size > 0 && (
           <Alert
@@ -243,18 +238,20 @@ export function RetryQueueTab({ isReadOnly = false, refreshKey = 0 }: Props) {
           emptyMessage={error ? '' : '重试队列为空，所有同步任务运行正常'}
         />
 
-        <TablePagination
-          component="div"
-          count={total}
-          page={page}
-          rowsPerPage={pageSize}
-          rowsPerPageOptions={[20]}
-          onPageChange={(_, newPage) => setPage(newPage)}
-          labelRowsPerPage="每页"
-          labelDisplayedRows={({ from, to, count }) =>
-            `${from}–${to} / 共 ${count !== -1 ? count : `超过 ${to}`} 条`
-          }
-        />
+        {data && (
+          <TablePagination
+            component="div"
+            count={total}
+            page={page}
+            rowsPerPage={pageSize}
+            rowsPerPageOptions={[20]}
+            onPageChange={(_, newPage) => setPage(newPage)}
+            labelRowsPerPage="每页"
+            labelDisplayedRows={({ from, to, count }) =>
+              `${from}–${to} / 共 ${count !== -1 ? count : `超过 ${to}`} 条`
+            }
+          />
+        )}
       </Card>
 
       {/* 确认对话框 */}

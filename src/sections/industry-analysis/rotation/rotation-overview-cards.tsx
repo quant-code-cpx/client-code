@@ -31,8 +31,9 @@ export function RotationOverviewCards({ tradeDate, period, refreshKey }: Props) 
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData(null);
 
-      const periodDays = period ? periodToDays(period) : undefined;
+    const periodDays = period ? periodToDays(period) : undefined;
 
     fetchRotationOverview({ trade_date: tradeDate, period_days: periodDays })
       .then((res) => {
@@ -52,13 +53,14 @@ export function RotationOverviewCards({ tradeDate, period, refreshKey }: Props) 
   const riseRatio =
     data && data.totalCount > 0 ? Math.round((data.riseCount / data.totalCount) * 100) : 0;
 
-  const avgColor = data?.avgPctChange == null
-    ? theme.palette.text.secondary
-    : data.avgPctChange > 0
-      ? theme.palette.error.main
-      : data.avgPctChange < 0
-        ? theme.palette.success.main
-        : theme.palette.text.secondary;
+  const avgColor =
+    data?.avgPctChange == null
+      ? theme.palette.text.secondary
+      : data.avgPctChange > 0
+        ? theme.palette.error.main
+        : data.avgPctChange < 0
+          ? theme.palette.success.main
+          : theme.palette.text.secondary;
 
   return (
     <>
@@ -146,7 +148,7 @@ export function RotationOverviewCards({ tradeDate, period, refreshKey }: Props) 
                   color="text.secondary"
                   sx={{ mt: 0.5, display: 'block' }}
                 >
-                  {fmtTradeDate(data?.tradeDate ?? '') || '最新交易日'} ·{' '}
+                  {data?.tradeDate ? fmtTradeDate(data.tradeDate) : '最新交易日'} ·{' '}
                   {(data?.period ?? period ?? '1m')
                     .replace(/d$/, '天')
                     .replace(/w$/, '周')

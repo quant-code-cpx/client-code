@@ -46,6 +46,7 @@ export function escapeCsvFormula(value: string): string {
 }
 
 export function toCsvCell(value: string | number | boolean | null): string {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   const text = escapeCsvFormula(value == null ? '' : String(value));
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }

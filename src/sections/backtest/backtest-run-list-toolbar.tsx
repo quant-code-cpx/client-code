@@ -1,12 +1,11 @@
 import dayjs from 'dayjs';
-import { useMemo } from 'react';
+import { useMemo, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Select from '@mui/material/Select';
 import Button from '@mui/material/Button';
 import Toolbar from '@mui/material/Toolbar';
-import Tooltip from '@mui/material/Tooltip';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import InputLabel from '@mui/material/InputLabel';
@@ -16,7 +15,8 @@ import FormControl from '@mui/material/FormControl';
 import { Iconify } from 'src/components/iconify';
 import { DatePicker } from 'src/components/date-picker';
 
-import { STATUS_OPTIONS, STRATEGY_TYPE_OPTIONS } from './constants';
+import { useRunListSearch } from './hooks/use-run-list-search';
+import { RUN_STATUS_OPTIONS, RUN_STRATEGY_OPTIONS } from './constants';
 import { isInvalidDateRange, countActiveRunFilters } from './hooks/use-backtest-run-list-state';
 
 import type { RunListFilter } from './hooks/use-backtest-run-list-state';
@@ -48,6 +48,11 @@ export function BacktestRunListToolbar({
   onRefresh,
   loading,
 }: BacktestRunListToolbarProps) {
+  const commitKeyword = useCallback(
+    (keyword: string) => onFilterChange({ keyword }),
+    [onFilterChange]
+  );
+  const { draft, setDraft } = useRunListSearch(filter.keyword, commitKeyword);
   const activeCount = countActiveRunFilters(filter);
   const invalidDateRange = isInvalidDateRange(filter);
 
@@ -63,7 +68,7 @@ export function BacktestRunListToolbar({
   const applyRecentDays = (days: number) => {
     const end = dayjs();
     onFilterChange({
-      startDate: end.subtract(days, 'day').format('YYYY-MM-DD'),
+      startDate: end.subtract(days - 1, 'day').format('YYYY-MM-DD'),
       endDate: end.format('YYYY-MM-DD'),
     });
   };
@@ -87,7 +92,7 @@ export function BacktestRunListToolbar({
           value={filter.status}
           onChange={(e) => onFilterChange({ status: e.target.value })}
         >
-          {STATUS_OPTIONS.map((opt) => (
+          {RUN_STATUS_OPTIONS.map((opt) => (
             <MenuItem key={opt.value} value={opt.value}>
               {opt.label}
             </MenuItem>
@@ -102,7 +107,8 @@ export function BacktestRunListToolbar({
           value={filter.strategyType}
           onChange={(e) => onFilterChange({ strategyType: e.target.value })}
         >
-          {STRATEGY_TYPE_OPTIONS.map((opt) => (
+          <MenuItem value="">全部</MenuItem>
+          {RUN_STRATEGY_OPTIONS.map((opt) => (
             <MenuItem key={opt.value} value={opt.value}>
               {opt.label}
             </MenuItem>
@@ -127,30 +133,17 @@ export function BacktestRunListToolbar({
         </Select>
       </FormControl>
 
-      <Tooltip title="等待后端 tags/list 与 runs/list tagIds 支持">
-        <Box component="span">
-          <Button
-            size="medium"
-            variant="outlined"
-            disabled
-            startIcon={<Iconify icon="solar:tag-bold" width={16} />}
-          >
-            标签
-          </Button>
-        </Box>
-      </Tooltip>
-
       <TextField
         label="关键词搜索"
         size="small"
-        value={filter.keyword}
-        onChange={(e) => onFilterChange({ keyword: e.target.value })}
-        placeholder="任务名称 / runId / 备注…"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        slotProps={{ htmlInput: { maxLength: 128 } }}
+        placeholder="任务名称"
         sx={{ minWidth: 200 }}
       />
-
       <DatePicker
-        label="开始日期"
+        label="创建开始日期"
         value={toDateValue(filter.startDate)}
         onChange={(value) => onFilterChange({ startDate: value?.format('YYYY-MM-DD') ?? '' })}
         slotProps={{
@@ -162,7 +155,7 @@ export function BacktestRunListToolbar({
       />
 
       <DatePicker
-        label="结束日期"
+        label="创建结束日期"
         value={toDateValue(filter.endDate)}
         onChange={(value) => onFilterChange({ endDate: value?.format('YYYY-MM-DD') ?? '' })}
         slotProps={{
@@ -200,7 +193,10 @@ export function BacktestRunListToolbar({
           color="primary"
           variant="outlined"
           label={`已应用 ${activeCount} 个筛选`}
-          onDelete={onClearFilters}
+          onDelete={() => {
+            setDraft('');
+            onClearFilters();
+          }}
           deleteIcon={<Iconify icon="solar:close-circle-bold" />}
         />
       )}

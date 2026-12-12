@@ -1,6 +1,4 @@
-import type { CompareVersionsResponse } from 'src/api/strategy';
-
-import { useState, useEffect } from 'react';
+import { useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -16,6 +14,8 @@ import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
+
+import { useListRequest } from 'src/hooks/use-list-request';
 
 import { fDateTime } from 'src/utils/format-time';
 
@@ -53,20 +53,16 @@ export function VersionDiffDialog({
   versionA,
   versionB,
 }: VersionDiffDialogProps) {
-  const [diffData, setDiffData] = useState<CompareVersionsResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    setError('');
-    setDiffData(null);
-    compareStrategyVersions({ strategyId, versionA, versionB })
-      .then(setDiffData)
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : '获取对比数据失败'))
-      .finally(() => setLoading(false));
-  }, [open, strategyId, versionA, versionB]);
+  const load = useCallback(
+    (signal: AbortSignal) => compareStrategyVersions({ strategyId, versionA, versionB }, signal),
+    [strategyId, versionA, versionB]
+  );
+  const {
+    data: diffData,
+    loading,
+    error,
+    reload,
+  } = useListRequest(load, { enabled: open, errorMessage: '获取对比数据失败' });
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
@@ -76,7 +72,18 @@ export function VersionDiffDialog({
       <DialogContent>
         {loading && <Skeleton variant="rectangular" height={200} sx={{ borderRadius: 1 }} />}
 
-        {!loading && error && <Alert severity="error">{error}</Alert>}
+        {!loading && error && (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" onClick={reload}>
+                重试
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
+        )}
 
         {!loading && !error && diffData && (
           <>

@@ -24,7 +24,10 @@ export function TechnicalSignalPerformanceChart({ group }: Props) {
     x: `T+${item.horizon}`,
     y: item.raw.averageReturnPct,
   }));
-  const excessData = group.horizons.map((item) => ({ x: `T+${item.horizon}`, y: item.excess?.averageReturnPct ?? null }));
+  const excessData = group.horizons.map((item) => ({
+    x: `T+${item.horizon}`,
+    y: item.excess?.averageReturnPct ?? null,
+  }));
   const hasExcess = excessData.some((item) => item.y !== null);
   const series = [
     ...(hasConfidenceBand
@@ -43,14 +46,20 @@ export function TechnicalSignalPerformanceChart({ group }: Props) {
     fill: { opacity: hasConfidenceBand ? [0.16, ...Array(lineSeriesCount).fill(1)] : 1 },
     stroke: {
       curve: 'smooth',
-      width: hasConfidenceBand ? [0, ...Array(lineSeriesCount).fill(2)] : Array(lineSeriesCount).fill(2),
+      width: hasConfidenceBand
+        ? [0, ...Array(lineSeriesCount).fill(2)]
+        : Array(lineSeriesCount).fill(2),
     },
     xaxis: { type: 'category', labels: { rotate: 0 } },
     yaxis: { labels: { formatter: (value: number) => `${value.toFixed(2)}%` } },
     annotations: {
       yaxis: [{ y: 0, borderColor: theme.palette.text.disabled, strokeDashArray: 3 }],
     },
-    tooltip: { intersect: false, shared: true, y: { formatter: (value: number) => `${value.toFixed(2)}%` } },
+    tooltip: {
+      intersect: false,
+      shared: true,
+      y: { formatter: (value: number) => `${value.toFixed(2)}%` },
+    },
   });
 
   return <Chart type={chartType} series={series} options={chartOptions} sx={{ height: 260 }} />;

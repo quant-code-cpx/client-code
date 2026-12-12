@@ -36,7 +36,9 @@ export function RunStatusBar({ run, onContinue }: RunStatusBarProps) {
     >
       <Stack direction="row" alignItems="center" spacing={1.25} sx={{ minHeight: 28 }}>
         <Iconify
-          icon={run.status === 'FAILED' ? 'solar:danger-triangle-bold' : 'solar:pulse-2-bold-duotone'}
+          icon={
+            run.status === 'FAILED' ? 'solar:danger-triangle-bold' : 'solar:pulse-2-bold-duotone'
+          }
           width={18}
           sx={{ flexShrink: 0, color: run.status === 'FAILED' ? 'error.main' : 'info.main' }}
         />
@@ -45,11 +47,7 @@ export function RunStatusBar({ run, onContinue }: RunStatusBarProps) {
             {run.stageLabel}
           </Typography>
           {run.planSummary ? (
-            <Typography
-              variant="caption"
-              noWrap
-              sx={{ display: 'block', color: 'text.secondary' }}
-            >
+            <Typography variant="caption" noWrap sx={{ display: 'block', color: 'text.secondary' }}>
               {run.planSummary}
             </Typography>
           ) : null}

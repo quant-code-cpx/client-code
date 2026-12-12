@@ -2,10 +2,7 @@ import type { ReactNode } from 'react';
 
 import { act, renderHook } from '@testing-library/react';
 
-import {
-  useStrategyDetail,
-  StrategyDetailProvider,
-} from '../contexts/strategy-detail-context';
+import { useStrategyDetail, StrategyDetailProvider } from '../contexts/strategy-detail-context';
 
 describe('StrategyDetailContext', () => {
   it('脱离 StrategyDetailProvider 时立即报错', () => {

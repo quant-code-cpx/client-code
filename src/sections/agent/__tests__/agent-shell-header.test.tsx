@@ -66,17 +66,12 @@ describe('AgentShellHeader', () => {
     await user.click(screen.getByRole('button', { name: '管理通知渠道' }));
     expect(screen.getByRole('dialog', { name: '通知渠道面板' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '查看研究报告' }));
-    expect(screen.getByRole('dialog', { name: '研究报告面板' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: '研究报告面板' })).toBeInTheDocument();
   });
 
   it('移动入口打开会话列表，并从更多菜单进入辅助面板', async () => {
     const { user } = renderWithProviders(
-      <AgentShellHeader
-        {...baseProps}
-        mobile
-        canConfigureModel={false}
-        evidenceAvailable={false}
-      />
+      <AgentShellHeader {...baseProps} mobile canConfigureModel={false} evidenceAvailable={false} />
     );
 
     await user.click(screen.getByRole('button', { name: '打开会话列表' }));

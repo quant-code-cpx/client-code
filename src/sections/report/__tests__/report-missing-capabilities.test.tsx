@@ -43,7 +43,7 @@ const schedule: ReportApi.ReportSchedule = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  apiMocks.listSchedules.mockResolvedValue([schedule]);
+  apiMocks.listSchedules.mockResolvedValue({ items: [schedule], total: 1, page: 1, pageSize: 20 });
 });
 
 describe('report unavailable capability degradation', () => {
@@ -59,6 +59,23 @@ describe('report unavailable capability degradation', () => {
     expect(apiMocks.listReportShareLinks).not.toHaveBeenCalled();
     expect(apiMocks.createReportShareLink).not.toHaveBeenCalled();
     expect(apiMocks.revokeReportShareLink).not.toHaveBeenCalled();
+  });
+
+  it('定时报告可重试并使用后端总数翻页', async () => {
+    apiMocks.listSchedules
+      .mockRejectedValueOnce(new Error('加载失败'))
+      .mockResolvedValueOnce({ items: [schedule], total: 21, page: 1, pageSize: 20 })
+      .mockResolvedValueOnce({
+        items: [{ ...schedule, title: '第21条' }],
+        total: 21,
+        page: 2,
+        pageSize: 20,
+      });
+    const { user } = renderWithProviders(<ReportScheduleList />);
+    await user.click(await screen.findByRole('button', { name: '重试' }));
+    await user.click(await screen.findByRole('button', { name: '下一页' }));
+    expect(await screen.findByText('第21条')).toBeInTheDocument();
+    expect(apiMocks.listSchedules).toHaveBeenLastCalledWith({ page: 2, pageSize: 20 });
   });
 
   it('keeps the scheduled list readable while every unsupported mutation stays disabled', async () => {

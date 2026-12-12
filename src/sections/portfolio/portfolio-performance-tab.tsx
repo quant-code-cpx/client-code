@@ -1,4 +1,3 @@
-import type { StockSearchItem } from 'src/api/stock';
 import type { PortfolioPerformanceResponse } from 'src/api/portfolio';
 
 import dayjs from 'dayjs';
@@ -9,7 +8,9 @@ import Card from '@mui/material/Card';
 import Grid from '@mui/material/Grid';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import MenuItem from '@mui/material/MenuItem';
 import Skeleton from '@mui/material/Skeleton';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
@@ -17,7 +18,8 @@ import { getPerformance } from 'src/api/portfolio';
 
 import { Chart, useChart } from 'src/components/chart';
 import { DatePicker } from 'src/components/date-picker';
-import { StockSearchAutocomplete } from 'src/components/stock-search-autocomplete';
+
+import { BENCHMARK_OPTIONS } from 'src/sections/backtest/constants';
 
 // ----------------------------------------------------------------------
 
@@ -74,19 +76,23 @@ interface PortfolioPerformanceTabProps {
 export function PortfolioPerformanceTab({ portfolioId }: PortfolioPerformanceTabProps) {
   const [startDate, setStartDate] = useState(defaultStartDate);
   const [endDate, setEndDate] = useState(defaultEndDate);
-  const [benchmark, setBenchmark] = useState<StockSearchItem | null>({
-    tsCode: '000300.SH',
-    symbol: '000300',
-    name: '沪深300',
-    market: null,
-    industry: null,
-    listStatus: null,
-  });
+  const [benchmark, setBenchmark] = useState('000300.SH');
   const [data, setData] = useState<PortfolioPerformanceResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const fetchData = useCallback(async () => {
+    setData(null);
+    if (
+      !startDate ||
+      !endDate ||
+      !dayjs(startDate).isValid() ||
+      !dayjs(endDate).isValid() ||
+      startDate > endDate
+    ) {
+      setError('请确认起止日期及其顺序');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -94,7 +100,7 @@ export function PortfolioPerformanceTab({ portfolioId }: PortfolioPerformanceTab
         portfolioId,
         startDate: toApiDate(startDate),
         endDate: toApiDate(endDate),
-        benchmarkTsCode: benchmark?.tsCode || undefined,
+        benchmarkTsCode: benchmark,
       });
       setData(res);
     } catch {
@@ -125,7 +131,7 @@ export function PortfolioPerformanceTab({ portfolioId }: PortfolioPerformanceTab
 
   const series = [
     { name: '组合净值', data: navData },
-    { name: `基准净值 (${data?.benchmarkTsCode ?? benchmark?.tsCode ?? ''})`, data: bchData },
+    { name: `基准净值 (${data?.benchmarkTsCode ?? benchmark})`, data: bchData },
   ];
 
   const metrics = [
@@ -145,21 +151,41 @@ export function PortfolioPerformanceTab({ portfolioId }: PortfolioPerformanceTab
         <CardContent>
           <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
             <DatePicker
+              disabled={loading}
               label="开始日期"
               value={startDate ? dayjs(startDate) : null}
-              onChange={(v) => setStartDate(v?.format('YYYY-MM-DD') ?? '')}
+              onChange={(v) => {
+                setData(null);
+                setStartDate(v?.format('YYYY-MM-DD') ?? '');
+              }}
             />
             <DatePicker
+              disabled={loading}
               label="结束日期"
               value={endDate ? dayjs(endDate) : null}
-              onChange={(v) => setEndDate(v?.format('YYYY-MM-DD') ?? '')}
+              onChange={(v) => {
+                setData(null);
+                setEndDate(v?.format('YYYY-MM-DD') ?? '');
+              }}
             />
-            <StockSearchAutocomplete
-              label="基准代码"
+            <TextField
+              select
+              size="small"
+              label="基准指数"
               value={benchmark}
-              onChange={(item) => setBenchmark(item)}
+              disabled={loading}
+              onChange={(event) => {
+                setBenchmark(event.target.value);
+                setData(null);
+              }}
               sx={{ minWidth: 220 }}
-            />
+            >
+              {BENCHMARK_OPTIONS.map(({ label, value }) => (
+                <MenuItem key={value} value={value}>
+                  {label} · {value}
+                </MenuItem>
+              ))}
+            </TextField>
             <Button variant="outlined" onClick={fetchData} disabled={loading}>
               查询
             </Button>
@@ -173,7 +199,9 @@ export function PortfolioPerformanceTab({ portfolioId }: PortfolioPerformanceTab
         <>
           {data.accountingStatus === 'NOT_READY' ? (
             <Alert severity="info" sx={{ mb: 3 }}>
-              会计快照或基准数据尚未就绪，暂不展示零值绩效指标。
+              {data.qualityFlags.includes('BENCHMARK_NOT_READY')
+                ? '基准指数数据尚未就绪，请选择其他指数或日期。'
+                : '组合快照或现金账本尚未就绪，暂不展示零值绩效指标。'}
             </Alert>
           ) : null}
           {data.accountingStatus === 'ESTIMATED' ? (

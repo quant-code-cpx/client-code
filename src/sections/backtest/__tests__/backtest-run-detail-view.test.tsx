@@ -52,8 +52,15 @@ vi.mock('src/layouts/dashboard', () => ({
 vi.mock('src/components/iconify', () => ({ Iconify: () => null }));
 
 vi.mock('src/components/date-picker', () => ({
-  DatePicker: ({ onChange }: { onChange: (value: { format: () => string } | null) => void }) => (
-    <button type="button" onClick={() => onChange({ format: () => '2026-08-11' })}>
+  DatePicker: ({
+    onChange,
+  }: {
+    onChange: (value: { isValid: () => boolean; format: () => string } | null) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => onChange({ isValid: () => true, format: () => '2026-08-11' })}
+    >
       选择持仓日
     </button>
   ),
@@ -127,7 +134,9 @@ vi.mock('../backtest-trades-table', () => ({
     onPageSizeChange: (size: number) => void;
   }) => (
     <section aria-label="交易表">
-      <span>交易：{total} / 页 {page + 1} / {pageSize}</span>
+      <span>
+        交易：{total} / 页 {page + 1} / {pageSize}
+      </span>
       <span>交易加载：{String(loading)}</span>
       <button type="button" onClick={() => onPageChange(1)}>
         交易下一页
@@ -146,7 +155,11 @@ vi.mock('../backtest-positions-table', () => ({
   }: {
     items: Array<{ tsCode: string }>;
     loading: boolean;
-  }) => <div>持仓：{items.map((item) => item.tsCode).join(',')} / {String(loading)}</div>,
+  }) => (
+    <div>
+      持仓：{items.map((item) => item.tsCode).join(',')} / {String(loading)}
+    </div>
+  ),
 }));
 
 vi.mock('../backtest-rebalance-log-table', () => ({
@@ -155,7 +168,9 @@ vi.mock('../backtest-rebalance-log-table', () => ({
   ),
 }));
 
-vi.mock('../backtest-config-drawer', () => ({ BacktestConfigDrawer: () => <div>运行配置内容</div> }));
+vi.mock('../backtest-config-drawer', () => ({
+  BacktestConfigDrawer: () => <div>运行配置内容</div>,
+}));
 vi.mock('../view/backtest-advanced-analysis-tab', () => ({
   BacktestAdvancedAnalysisTab: ({ runId }: { runId: string }) => <div>高级分析：{runId}</div>,
 }));
@@ -285,7 +300,7 @@ describe('BacktestRunDetailView', () => {
     expect(getRunEquity).toHaveBeenCalledWith('run-42');
     expect(getRunTrades).toHaveBeenCalledWith('run-42', 1, 50);
     expect(screen.getByText('净值曲线')).toBeInTheDocument();
-    expect(screen.getByText('交易：1 / 页 1 / 50')).toBeInTheDocument();
+    expect(await screen.findByText('交易：1 / 页 1 / 50')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '交易下一页' }));
     await waitFor(() => expect(getRunTrades).toHaveBeenCalledWith('run-42', 2, 50));
@@ -304,6 +319,27 @@ describe('BacktestRunDetailView', () => {
     expect(screen.getByText('运行配置内容')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: '高级分析' }));
     expect(screen.getByText('高级分析：run-42')).toBeInTheDocument();
+  });
+
+  it('空响应提供中文错误和原页重试', async () => {
+    vi.mocked(getRunDetail).mockResolvedValueOnce(null as never);
+    const { user } = renderWithProviders(<BacktestRunDetailView />);
+    expect(await screen.findByText('未找到回测任务')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('任务状态：COMPLETED')).toBeInTheDocument();
+  });
+
+  it('切换日期失败隐藏旧持仓，并按所选日期重试', async () => {
+    const { user } = renderWithProviders(<BacktestRunDetailView />);
+    await user.click(await screen.findByRole('tab', { name: '持仓快照' }));
+    await screen.findByText(/持仓：000001/);
+    vi.mocked(getRunPositions).mockRejectedValueOnce(new Error('快照加载失败'));
+    await user.click(screen.getByRole('button', { name: '选择持仓日' }));
+    expect(await screen.findByText('快照加载失败')).toBeInTheDocument();
+    expect(screen.queryByText(/持仓：000001/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(getRunPositions).toHaveBeenLastCalledWith('run-42', '20260811');
+    expect(await screen.findByText(/持仓：000001/)).toBeInTheDocument();
   });
 
   it('复制配置、取消、报告与导入组合动作都保留任务语义', async () => {

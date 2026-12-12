@@ -156,7 +156,11 @@ export function ResearchNoteDetailView() {
     setNoteIdState(note.id);
     setOriginalNote(note);
     // 静默替换 URL，不刷页面
-    window.history.replaceState(null, '', `/research/notes/${note.id}`);
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname.replace(/\/new\/?$/, `/${note.id}`)
+    );
     setSnackbar('已自动保存为新笔记');
   }, []);
 
@@ -192,6 +196,8 @@ export function ResearchNoteDetailView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, content, selectedStock, tags, isPinned, editingDisabled]);
 
+  const { flush } = autosave;
+
   // 快捷键：Cmd/Ctrl+S 立即保存；Cmd/Ctrl+E 切换预览
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -200,7 +206,7 @@ export function ResearchNoteDetailView() {
       const k = e.key.toLowerCase();
       if (k === 's') {
         e.preventDefault();
-        void autosave.flush();
+        void flush();
       } else if (k === 'e') {
         e.preventDefault();
         setMode((m) => (m === 'edit' ? 'preview' : 'edit'));
@@ -208,7 +214,7 @@ export function ResearchNoteDetailView() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [autosave, editingDisabled]);
+  }, [flush, editingDisabled]);
 
   const handleDelete = async () => {
     if (editingDisabled) return;
@@ -244,28 +250,30 @@ export function ResearchNoteDetailView() {
 
   return (
     <DashboardContent>
-      {autosave.restorableDraft && (
+      {autosave.restorableDrafts.map((entry) => (
         <Alert
+          key={entry.scope}
           severity="warning"
           sx={{ mb: 2 }}
           action={
             <Stack direction="row" spacing={0.5}>
-              <Button color="inherit" size="small" onClick={autosave.restoreDraft}>
+              <Button color="inherit" size="small" onClick={() => autosave.restoreDraft(entry)}>
                 恢复
               </Button>
-              <Button color="inherit" size="small" onClick={autosave.discardDraft}>
+              <Button color="inherit" size="small" onClick={() => autosave.discardDraft(entry)}>
                 丢弃
               </Button>
             </Stack>
           }
         >
-          发现未同步的本地草稿（{fDateTime(autosave.restorableDraft.savedAt)}）
+          发现未同步的本地草稿「{entry.draft.title || entry.draft.content.slice(0, 30)}」（
+          {fDateTime(entry.draft.savedAt)}）
         </Alert>
-      )}
+      ))}
 
       <ResearchNoteDetailHeader
         title={title}
-        isNew={isNew}
+        isNew={noteIdState === null}
         isUnsavedNewNote={isNew && noteIdState === null}
         isPinned={isPinned}
         noteUnavailable={noteUnavailable}
@@ -294,9 +302,24 @@ export function ResearchNoteDetailView() {
           {error}
         </Alert>
       )}
-      {autosave.errorMsg && autosave.status === 'error' && (
+      {autosave.status === 'invalid' && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          自动保存失败：{autosave.errorMsg}（已暂存到本地草稿，恢复网络后将自动重试）
+          {autosave.errorMsg}
+        </Alert>
+      )}
+      {autosave.status === 'offline' && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          当前离线，联网后将重试保存。
+        </Alert>
+      )}
+      {autosave.status === 'error' && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          保存失败，{autosave.errorMsg}。请检查后重试。
+        </Alert>
+      )}
+      {autosave.storageFailed && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          本地草稿写入失败，请先复制内容备份。
         </Alert>
       )}
 
@@ -306,6 +329,7 @@ export function ResearchNoteDetailView() {
           label="标题"
           fullWidth
           value={title}
+          error={autosave.status === 'invalid' && autosave.errorMsg.includes('标题')}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="给这篇笔记一个标题"
           disabled={editingDisabled}
@@ -358,6 +382,7 @@ export function ResearchNoteDetailView() {
       {mode === 'edit' ? (
         <ResearchNoteEditor
           content={content}
+          invalid={autosave.status === 'invalid' && autosave.errorMsg.includes('正文')}
           onChange={setContent}
           onImagePaste={() => setSnackbar('图片上传功能待后端就绪')}
           disabled={editingDisabled}
@@ -410,7 +435,7 @@ export function ResearchNoteDetailView() {
       <ConfirmDialog
         open={deleteDialogOpen}
         title="删除确认"
-        content={`确定删除「${title || '未命名笔记'}」吗？删除后将进入回收站，30 天内可恢复。（注：当前后端尚未支持回收站，本次操作为永久删除）`}
+        content={`确定删除「${title || '未命名笔记'}」吗？笔记将移入回收站，当前页面暂不支持恢复。`}
         onClose={() => setDeleteDialogOpen(false)}
         onConfirm={handleDelete}
         submitting={deleting}

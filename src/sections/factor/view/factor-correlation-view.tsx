@@ -1,6 +1,5 @@
 import type { FactorDef, FactorLibraryResult, FactorCorrelationResult } from 'src/api/factor';
 
-import dayjs from 'dayjs';
 import { useNavigate } from 'react-router';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 
@@ -14,9 +13,14 @@ import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import LinearProgress from '@mui/material/LinearProgress';
 
+import { parseTradeDate } from 'src/utils/format-time';
+
 import { factorApi } from 'src/api/factor';
 import { DashboardContent } from 'src/layouts/dashboard';
 
+import { PageHeader } from 'src/components/page-header';
+
+import { defaultTradeDate } from '../factor-trade-date';
 import { FactorCorrelationParams } from '../factor-correlation-params';
 import { FactorCorrelationSummary } from '../factor-correlation-summary';
 import { FactorCorrelationHeatmap } from '../factor-correlation-heatmap';
@@ -57,7 +61,7 @@ export function FactorCorrelationView() {
   const [libraryError, setLibraryError] = useState('');
 
   const [selectedFactors, setSelectedFactors] = useState<string[]>(DEFAULT_FACTORS);
-  const [tradeDate, setTradeDate] = useState(dayjs().format('YYYY-MM-DD'));
+  const [tradeDate, setTradeDate] = useState(() => defaultTradeDate().format('YYYY-MM-DD'));
   const [universe, setUniverse] = useState('');
   const [method, setMethod] = useState<'spearman' | 'pearson'>('spearman');
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
@@ -110,7 +114,7 @@ export function FactorCorrelationView() {
   const currentSnapshot = useMemo<RequestSnapshot>(
     () => ({
       factorNames: [...selectedFactors].sort(),
-      tradeDate: dayjs(tradeDate).format('YYYYMMDD'),
+      tradeDate: parseTradeDate(tradeDate)?.format('YYYYMMDD') ?? '',
       universe,
       method,
     }),
@@ -120,6 +124,10 @@ export function FactorCorrelationView() {
   const paramsDirty = result !== null && !snapshotEqual(requestSnapshot, currentSnapshot);
 
   const handleCalculate = useCallback(async () => {
+    if (!currentSnapshot.tradeDate) {
+      setError('请选择有效交易日期');
+      return;
+    }
     if (selectedFactors.length < 2) {
       setError('请至少选择 2 个因子');
       return;
@@ -192,12 +200,11 @@ export function FactorCorrelationView() {
 
   return (
     <DashboardContent>
-      <Typography variant="h4" sx={{ mb: 1 }}>
-        因子相关性
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        共线性风险控制台：检查所选因子之间的冗余关系，发现高相关因子对并发起下一步动作。
-      </Typography>
+      <PageHeader
+        title="因子相关性"
+        sx={{ mb: 3 }}
+        description="检查所选因子的共线性风险，找出高度相关的因子对。"
+      />
 
       {libraryError ? (
         <Alert severity="warning" sx={{ mb: 2 }}>

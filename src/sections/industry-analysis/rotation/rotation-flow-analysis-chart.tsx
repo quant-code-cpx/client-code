@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { escape as escapeHtml } from 'es-toolkit/string';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -8,8 +9,9 @@ import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
-import { yuanToYi } from 'src/utils/format-number';
 import { periodToDays } from 'src/utils/format-time';
+import { getAShareChartColor } from 'src/utils/market-color';
+import { yuanToYi, fFlowAxisYi, fSignedFlowYi } from 'src/utils/format-number';
 
 import { fetchFlowAnalysis, type FlowAnalysisItem } from 'src/api/market';
 
@@ -36,6 +38,7 @@ export function RotationFlowAnalysisChart({ tradeDate, period, onSectorClick, re
     let cancelled = false;
     setLoading(true);
     setError('');
+    setFlows([]);
 
     const periodDays = period ? periodToDays(period) : undefined;
 
@@ -61,23 +64,28 @@ export function RotationFlowAnalysisChart({ tradeDate, period, onSectorClick, re
   }, [tradeDate, period, refreshKey]);
 
   // Sort by net inflow descending, take top MAX_SECTORS.
-  const displayed = [...flows]
+  const displayed = flows
+    .filter((item) => Number.isFinite(item.netInflowYuan))
     .sort((a, b) => b.netInflowYuan - a.netInflowYuan)
     .slice(0, MAX_SECTORS);
   const categories = displayed.map((r) => r.name);
   const netValues = displayed.map((r) => yuanToYi(r.netInflowYuan));
   // Distributed colors: red = inflow (A-share convention), green = outflow
-  const colors = netValues.map((v) =>
-    v >= 0 ? theme.palette.error.main : theme.palette.success.main
-  );
+  const palette = {
+    positive: theme.palette.error.main,
+    negative: theme.palette.success.main,
+    muted: theme.palette.text.secondary,
+  };
+  const colors = netValues.map((v) => getAShareChartColor(v, palette));
 
   const chartOptions = useChart({
     chart: {
       type: 'bar',
       toolbar: { show: false },
       events: {
-        dataPointSelection: (_e: unknown, _chart: unknown, opts: any) => {
-          const idx = (opts as { dataPointIndex: number })?.dataPointIndex;
+        dataPointSelection: (_e, _chart, opts) => {
+          if (!opts) return;
+          const idx = opts.dataPointIndex;
           const name = categories[idx];
           if (name && onSectorClick) onSectorClick(name);
         },
@@ -95,7 +103,7 @@ export function RotationFlowAnalysisChart({ tradeDate, period, onSectorClick, re
     xaxis: {
       categories,
       labels: {
-        formatter: (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}亿`,
+        formatter: fFlowAxisYi,
       },
       title: { text: '区间净流入（亿元）' },
     },
@@ -104,24 +112,23 @@ export function RotationFlowAnalysisChart({ tradeDate, period, onSectorClick, re
     },
     dataLabels: {
       enabled: true,
-      formatter: (val: number) => `${val > 0 ? '+' : ''}${(val as number).toFixed(1)}亿`,
+      formatter: (value) => fSignedFlowYi(typeof value === 'number' ? value : null),
       style: { fontSize: '12px', colors: [theme.palette.common.white] },
       offsetX: 0,
     },
     tooltip: {
       shared: false,
       intersect: true,
-      custom: ({ dataPointIndex }: any) => {
+      custom: ({ dataPointIndex }: { dataPointIndex: number }) => {
         const item = displayed[dataPointIndex];
         if (!item) return '';
         const net = yuanToYi(item.netInflowYuan);
-        const sign = net > 0 ? '+' : '';
-        const color = net >= 0 ? theme.palette.error.main : theme.palette.success.main;
-        const label = net >= 0 ? '净流入' : '净流出';
+        const color = getAShareChartColor(net, palette);
+        const label = net < 0 ? '净流出' : '净流入';
         return [
           '<div style="padding:8px 12px;font-size:13px;">',
-          `<b>${item.name}</b><br/>`,
-          `${label}：<span style="color:${color}">${sign}${net.toFixed(2)} 亿</span>`,
+          `<b>${escapeHtml(item.name)}</b><br/>`,
+          `${label}：<span style="color:${color}">${fSignedFlowYi(net)}</span>`,
           '</div>',
         ].join('');
       },
@@ -140,7 +147,7 @@ export function RotationFlowAnalysisChart({ tradeDate, period, onSectorClick, re
             行业资金净流入
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            Top {MAX_SECTORS} · 单位：亿元
+            Top {MAX_SECTORS}
           </Typography>
         </Box>
 

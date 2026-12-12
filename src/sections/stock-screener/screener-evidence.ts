@@ -26,39 +26,62 @@ const formatNumber = (value: number | null, suffix = '') =>
 
 const formatWanYuan = (value: number | null) => {
   if (value === null) return '—';
-  return Math.abs(value) >= 10000
-    ? `${(value / 10000).toFixed(2)}亿`
-    : `${value.toFixed(2)}万`;
+  return Math.abs(value) >= 10000 ? `${(value / 10000).toFixed(2)}亿` : `${value.toFixed(2)}万`;
 };
 
 const asText = (value: unknown) => String(value);
 const asList = (value: unknown) => (Array.isArray(value) ? value.join('、') : String(value));
-const min = (unit = '') => (value: unknown) => `≥ ${asText(value)}${unit}`;
-const max = (unit = '') => (value: unknown) => `≤ ${asText(value)}${unit}`;
-const actualNumber = (key: keyof StockScreenerItem, suffix = '') => (item: StockScreenerItem) =>
-  formatNumber(item[key] as number | null, suffix);
-const actualWanYuan = (key: 'totalMv' | 'circMv' | 'mainNetInflow5d' | 'mainNetInflow20d') =>
-  (item: StockScreenerItem) => formatWanYuan(item[key]);
+const min =
+  (unit = '') =>
+  (value: unknown) =>
+    `≥ ${asText(value)}${unit}`;
+const max =
+  (unit = '') =>
+  (value: unknown) =>
+    `≤ ${asText(value)}${unit}`;
+const actualNumber =
+  (key: keyof StockScreenerItem, suffix = '') =>
+  (item: StockScreenerItem) =>
+    formatNumber(item[key] as number | null, suffix);
+const actualWanYuan =
+  (key: 'totalMv' | 'circMv' | 'mainNetInflow5d' | 'mainNetInflow20d') =>
+  (item: StockScreenerItem) =>
+    formatWanYuan(item[key]);
 
 const SELECT_LABELS: Record<string, string> = {
   golden_cross: '金叉',
   death_cross: '死叉',
-  overbought: '超买',
-  oversold: '超卖',
+  overbought: '超买 (RSI6 > 80)',
+  oversold: '超卖 (RSI6 < 20)',
   above_upper: '突破上轨',
   below_lower: '跌破下轨',
   squeeze: '缩口',
-  bullish: '多头排列',
-  bearish: '空头排列',
+  bullish: '收盘价高于 BOLL 中轨且 DIF 为正',
+  bearish: '收盘价低于 BOLL 中轨且 DIF 为负',
 };
 
 const descriptors: FilterDescriptor[] = [
   { key: 'exchange', label: '交易所', target: (value) => asText(value) },
-  { key: 'market', label: '板块', target: (value) => asText(value), actual: (item) => item.market ?? '—' },
-  { key: 'industry', label: '行业（历史）', target: (value) => asText(value), actual: (item) => item.industry ?? '—' },
+  {
+    key: 'market',
+    label: '板块',
+    target: (value) => asText(value),
+    actual: (item) => item.market ?? '—',
+  },
+  {
+    key: 'industry',
+    label: '行业（历史）',
+    target: (value) => asText(value),
+    actual: (item) => item.industry ?? '—',
+  },
   { key: 'area', label: '地域（历史）', target: (value) => asText(value) },
   { key: 'isHs', label: '沪深港通资格（历史）', target: (value) => asText(value) },
-  { key: 'industries', label: '行业', target: (value) => asList(value), actual: (item) => item.industry ?? '—' },
+  {
+    key: 'industries',
+    label: '行业',
+    target: (value) => asList(value),
+    actual: (item) => item.industry ?? '—',
+  },
   { key: 'areas', label: '地域', target: (value) => asList(value) },
   {
     key: 'conceptCodes',
@@ -102,24 +125,128 @@ const descriptors: FilterDescriptor[] = [
   },
   { key: 'minPctChg', label: '涨跌幅', target: min('%'), actual: actualNumber('pctChg', '%') },
   { key: 'maxPctChg', label: '涨跌幅', target: max('%'), actual: actualNumber('pctChg', '%') },
-  { key: 'minTurnoverRate', label: '换手率', target: min('%'), actual: actualNumber('turnoverRate', '%') },
-  { key: 'maxTurnoverRate', label: '换手率', target: max('%'), actual: actualNumber('turnoverRate', '%') },
-  { key: 'minAmount', label: '成交额（历史）', target: min(' 千元'), actual: actualNumber('amount', ' 千元') },
-  { key: 'maxAmount', label: '成交额（历史）', target: max(' 千元'), actual: actualNumber('amount', ' 千元') },
-  { key: 'minRevenueYoy', label: '营收同比', target: min('%'), actual: actualNumber('revenueYoy', '%'), financial: true },
-  { key: 'maxRevenueYoy', label: '营收同比', target: max('%'), actual: actualNumber('revenueYoy', '%'), financial: true },
-  { key: 'minNetprofitYoy', label: '净利润同比', target: min('%'), actual: actualNumber('netprofitYoy', '%'), financial: true },
-  { key: 'maxNetprofitYoy', label: '净利润同比', target: max('%'), actual: actualNumber('netprofitYoy', '%'), financial: true },
-  { key: 'minRoe', label: 'ROE', target: min('%'), actual: actualNumber('roe', '%'), financial: true },
-  { key: 'maxRoe', label: 'ROE', target: max('%'), actual: actualNumber('roe', '%'), financial: true },
-  { key: 'minGrossMargin', label: '毛利率', target: min('%'), actual: actualNumber('grossMargin', '%'), financial: true },
-  { key: 'maxGrossMargin', label: '毛利率（历史）', target: max('%'), actual: actualNumber('grossMargin', '%'), financial: true },
-  { key: 'minNetMargin', label: '净利率', target: min('%'), actual: actualNumber('netMargin', '%'), financial: true },
-  { key: 'maxNetMargin', label: '净利率（历史）', target: max('%'), actual: actualNumber('netMargin', '%'), financial: true },
-  { key: 'maxDebtToAssets', label: '资产负债率', target: max('%'), actual: actualNumber('debtToAssets', '%'), financial: true },
-  { key: 'minCurrentRatio', label: '流动比率', target: min(), actual: actualNumber('currentRatio'), financial: true },
-  { key: 'minQuickRatio', label: '速动比率', target: min(), actual: actualNumber('quickRatio'), financial: true },
-  { key: 'minOcfToNetprofit', label: '经营现金流/净利润', target: min(), actual: actualNumber('ocfToNetprofit'), financial: true },
+  {
+    key: 'minTurnoverRate',
+    label: '换手率',
+    target: min('%'),
+    actual: actualNumber('turnoverRate', '%'),
+  },
+  {
+    key: 'maxTurnoverRate',
+    label: '换手率',
+    target: max('%'),
+    actual: actualNumber('turnoverRate', '%'),
+  },
+  {
+    key: 'minAmount',
+    label: '成交额（历史）',
+    target: min(' 千元'),
+    actual: actualNumber('amount', ' 千元'),
+  },
+  {
+    key: 'maxAmount',
+    label: '成交额（历史）',
+    target: max(' 千元'),
+    actual: actualNumber('amount', ' 千元'),
+  },
+  {
+    key: 'minRevenueYoy',
+    label: '营收同比',
+    target: min('%'),
+    actual: actualNumber('revenueYoy', '%'),
+    financial: true,
+  },
+  {
+    key: 'maxRevenueYoy',
+    label: '营收同比',
+    target: max('%'),
+    actual: actualNumber('revenueYoy', '%'),
+    financial: true,
+  },
+  {
+    key: 'minNetprofitYoy',
+    label: '净利润同比',
+    target: min('%'),
+    actual: actualNumber('netprofitYoy', '%'),
+    financial: true,
+  },
+  {
+    key: 'maxNetprofitYoy',
+    label: '净利润同比',
+    target: max('%'),
+    actual: actualNumber('netprofitYoy', '%'),
+    financial: true,
+  },
+  {
+    key: 'minRoe',
+    label: 'ROE',
+    target: min('%'),
+    actual: actualNumber('roe', '%'),
+    financial: true,
+  },
+  {
+    key: 'maxRoe',
+    label: 'ROE',
+    target: max('%'),
+    actual: actualNumber('roe', '%'),
+    financial: true,
+  },
+  {
+    key: 'minGrossMargin',
+    label: '毛利率',
+    target: min('%'),
+    actual: actualNumber('grossMargin', '%'),
+    financial: true,
+  },
+  {
+    key: 'maxGrossMargin',
+    label: '毛利率（历史）',
+    target: max('%'),
+    actual: actualNumber('grossMargin', '%'),
+    financial: true,
+  },
+  {
+    key: 'minNetMargin',
+    label: '净利率',
+    target: min('%'),
+    actual: actualNumber('netMargin', '%'),
+    financial: true,
+  },
+  {
+    key: 'maxNetMargin',
+    label: '净利率（历史）',
+    target: max('%'),
+    actual: actualNumber('netMargin', '%'),
+    financial: true,
+  },
+  {
+    key: 'maxDebtToAssets',
+    label: '资产负债率',
+    target: max('%'),
+    actual: actualNumber('debtToAssets', '%'),
+    financial: true,
+  },
+  {
+    key: 'minCurrentRatio',
+    label: '流动比率',
+    target: min(),
+    actual: actualNumber('currentRatio'),
+    financial: true,
+  },
+  {
+    key: 'minQuickRatio',
+    label: '速动比率',
+    target: min(),
+    actual: actualNumber('quickRatio'),
+    financial: true,
+  },
+  {
+    key: 'minOcfToNetprofit',
+    label: '经营现金流/净利润',
+    target: min(),
+    actual: actualNumber('ocfToNetprofit'),
+    financial: true,
+  },
   {
     key: 'minMainNetInflow5d',
     label: '近 5 日主力净流入',
@@ -142,13 +269,33 @@ const descriptors: FilterDescriptor[] = [
       return signals ? `${item.buySignalCount} 项（${signals}）` : `${item.buySignalCount} 项`;
     },
   },
-  { key: 'macdSignal', label: 'MACD 信号', target: (value) => SELECT_LABELS[asText(value)] ?? asText(value) },
-  { key: 'kdjSignal', label: 'KDJ 信号', target: (value) => SELECT_LABELS[asText(value)] ?? asText(value) },
-  { key: 'rsiSignal', label: 'RSI 信号', target: (value) => SELECT_LABELS[asText(value)] ?? asText(value) },
+  {
+    key: 'macdSignal',
+    label: 'MACD 信号',
+    target: (value) => SELECT_LABELS[asText(value)] ?? asText(value),
+  },
+  {
+    key: 'kdjSignal',
+    label: 'KDJ 信号',
+    target: (value) => SELECT_LABELS[asText(value)] ?? asText(value),
+  },
+  {
+    key: 'rsiSignal',
+    label: 'RSI 信号',
+    target: (value) => SELECT_LABELS[asText(value)] ?? asText(value),
+  },
   { key: 'minRsi6', label: 'RSI 6 日', target: min() },
   { key: 'maxRsi6', label: 'RSI 6 日', target: max() },
-  { key: 'bollSignal', label: '布林带信号', target: (value) => SELECT_LABELS[asText(value)] ?? asText(value) },
-  { key: 'maTrend', label: '均线趋势', target: (value) => SELECT_LABELS[asText(value)] ?? asText(value) },
+  {
+    key: 'bollSignal',
+    label: '布林带信号',
+    target: (value) => SELECT_LABELS[asText(value)] ?? asText(value),
+  },
+  {
+    key: 'maTrend',
+    label: '中轨与 DIF',
+    target: (value) => SELECT_LABELS[asText(value)] ?? asText(value),
+  },
   { key: 'northboundOnly', label: '北向持仓', target: () => '是' },
 ];
 
@@ -156,6 +303,13 @@ export function isEnabledFilter(value: ScreenerFilters[keyof ScreenerFilters]): 
   if (Array.isArray(value)) return value.length > 0;
   if (typeof value === 'boolean') return value === true;
   return value !== undefined && value !== null && value !== '';
+}
+
+export function describeStockFilter(key: string, value: unknown) {
+  const descriptor = descriptors.find((item) => item.key === key);
+  return descriptor
+    ? { label: descriptor.label, target: descriptor.target(value, {}) }
+    : { label: key, target: asList(value) };
 }
 
 export function buildFilterSummaries(

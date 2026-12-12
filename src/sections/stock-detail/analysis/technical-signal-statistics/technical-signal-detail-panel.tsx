@@ -73,20 +73,24 @@ function DetailLine({ label, value }: MetricProps) {
   );
 }
 
-export function TechnicalSignalDetailPanel({ definition, group, horizon, onOpenOccurrences }: Props) {
+export function TechnicalSignalDetailPanel({
+  definition,
+  group,
+  horizon,
+  onOpenOccurrences,
+}: Props) {
   if (!group || !horizon) {
     return <Alert severity="info">请从信号表现矩阵选择一个可评估的信号和观察周期。</Alert>;
   }
 
   const metric = primaryMetric(group.direction, horizon);
   const isContextual = group.direction === 'CONTEXTUAL';
-  const successInterval =
-    isContextual
-      ? '情境信号不计算方向成功率'
-      : formatRatioConfidenceInterval(
-          horizon.directional.successConfidenceLower,
-          horizon.directional.successConfidenceUpper
-        );
+  const successInterval = isContextual
+    ? '情境信号不计算方向成功率'
+    : formatRatioConfidenceInterval(
+        horizon.directional.successConfidenceLower,
+        horizon.directional.successConfidenceUpper
+      );
   const returnInterval = formatConfidenceInterval(
     horizon.raw.meanConfidenceLowerPct,
     horizon.raw.meanConfidenceUpperPct
@@ -120,7 +124,10 @@ export function TechnicalSignalDetailPanel({ definition, group, horizon, onOpenO
             sx={{
               display: 'grid',
               gap: 1.5,
-              gridTemplateColumns: { lg: 'repeat(6, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' },
+              gridTemplateColumns: {
+                lg: 'repeat(6, minmax(0, 1fr))',
+                md: 'repeat(3, minmax(0, 1fr))',
+              },
             }}
           >
             <Metric label="发生次数" value={formatCount(group.occurrenceCount)} />
@@ -148,14 +155,8 @@ export function TechnicalSignalDetailPanel({ definition, group, horizon, onOpenO
             <Stack divider={<Divider flexItem />} spacing={1.25}>
               <DetailLine label="成功率 95% 区间" value={successInterval} />
               <DetailLine label="平均涨跌幅 95% 区间" value={returnInterval} />
-              <DetailLine
-                label="涨跌幅中位数"
-                value={formatPercent(horizon.raw.medianReturnPct)}
-              />
-              <DetailLine
-                label="涨跌幅标准差"
-                value={formatPercent(horizon.raw.stdDevPct)}
-              />
+              <DetailLine label="涨跌幅中位数" value={formatPercent(horizon.raw.medianReturnPct)} />
+              <DetailLine label="涨跌幅标准差" value={formatPercent(horizon.raw.stdDevPct)} />
               <DetailLine label="平均 MFE" value={formatPercent(horizon.excursion.averageMfePct)} />
               <DetailLine label="平均 MAE" value={formatPercent(horizon.excursion.averageMaePct)} />
               <DetailLine
@@ -167,7 +168,8 @@ export function TechnicalSignalDetailPanel({ definition, group, horizon, onOpenO
 
           <Typography color="text.secondary" variant="caption">
             缺失样本 {formatCount(horizon.missingCount)} 个，未到期样本{' '}
-            {formatCount(horizon.immatureCount)} 个，重叠样本 {formatCount(horizon.overlappingOccurrenceCount)} 个。
+            {formatCount(horizon.immatureCount)} 个，重叠样本{' '}
+            {formatCount(horizon.overlappingOccurrenceCount)} 个。
           </Typography>
         </Stack>
       </CardContent>

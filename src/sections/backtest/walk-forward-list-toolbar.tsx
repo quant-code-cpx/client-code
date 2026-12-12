@@ -1,5 +1,7 @@
 import type { WalkForwardRunListQuery } from 'src/api/backtest';
 
+import { useCallback } from 'react';
+
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Select from '@mui/material/Select';
@@ -15,7 +17,8 @@ import OutlinedInput from '@mui/material/OutlinedInput';
 
 import { Iconify } from 'src/components/iconify';
 
-import { STATUS_OPTIONS, STRATEGY_TYPE_OPTIONS } from './constants';
+import { useRunListSearch } from './hooks/use-run-list-search';
+import { RUN_STATUS_OPTIONS, RUN_STRATEGY_OPTIONS } from './constants';
 
 // ----------------------------------------------------------------------
 
@@ -27,7 +30,7 @@ export type WalkForwardListFilter = {
   sortDir: NonNullable<WalkForwardRunListQuery['sortDir']>;
 };
 
-const SORT_OPTIONS: Array<{
+export const SORT_OPTIONS: Array<{
   label: string;
   value: NonNullable<WalkForwardRunListQuery['sortBy']>;
 }> = [
@@ -35,11 +38,9 @@ const SORT_OPTIONS: Array<{
   { label: 'OOS 夏普', value: 'oosSharpeRatio' },
   { label: 'OOS 年化', value: 'oosAnnualizedReturn' },
   { label: 'OOS 回撤', value: 'oosMaxDrawdown' },
-  { label: 'WFE', value: 'wfe' },
 ];
 
-const STATUS_FILTER_OPTIONS = STATUS_OPTIONS.filter((item) => item.value !== '');
-const STRATEGY_FILTER_OPTIONS = STRATEGY_TYPE_OPTIONS.filter((item) => item.value !== '');
+const STATUS_FILTER_OPTIONS = RUN_STATUS_OPTIONS.filter((option) => option.value);
 
 // ----------------------------------------------------------------------
 
@@ -51,6 +52,8 @@ type Props = {
 };
 
 export function WalkForwardListToolbar({ filter, onChange, onReset, onRefresh }: Props) {
+  const commitKeyword = useCallback((q: string) => onChange({ q }), [onChange]);
+  const { draft, setDraft } = useRunListSearch(filter.q, commitKeyword);
   return (
     <Stack spacing={1.5} sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>
@@ -58,8 +61,8 @@ export function WalkForwardListToolbar({ filter, onChange, onReset, onRefresh }:
           size="small"
           label="搜索任务"
           placeholder="名称 / WF ID"
-          value={filter.q}
-          onChange={(event) => onChange({ q: event.target.value })}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
           sx={{ minWidth: { xs: '100%', md: 240 } }}
         />
 
@@ -103,7 +106,7 @@ export function WalkForwardListToolbar({ filter, onChange, onReset, onRefresh }:
               selected
                 .map(
                   (value) =>
-                    STRATEGY_FILTER_OPTIONS.find((option) => option.value === value)?.label ?? value
+                    RUN_STRATEGY_OPTIONS.find((option) => option.value === value)?.label ?? value
                 )
                 .join('、')
             }
@@ -112,7 +115,7 @@ export function WalkForwardListToolbar({ filter, onChange, onReset, onRefresh }:
               onChange({ strategyTypes: typeof value === 'string' ? value.split(',') : value });
             }}
           >
-            {STRATEGY_FILTER_OPTIONS.map((option) => (
+            {RUN_STRATEGY_OPTIONS.map((option) => (
               <MenuItem key={option.value} value={option.value}>
                 <Checkbox checked={filter.strategyTypes.includes(option.value)} />
                 <ListItemText primary={option.label} />
@@ -155,7 +158,14 @@ export function WalkForwardListToolbar({ filter, onChange, onReset, onRefresh }:
 
         <Box sx={{ flex: 1 }} />
 
-        <Button color="inherit" variant="text" onClick={onReset}>
+        <Button
+          color="inherit"
+          variant="text"
+          onClick={() => {
+            setDraft('');
+            onReset();
+          }}
+        >
           重置
         </Button>
         <Button

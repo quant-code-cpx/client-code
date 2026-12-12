@@ -1,6 +1,5 @@
 import type { FactorDistributionResult } from 'src/api/factor';
 
-import dayjs from 'dayjs';
 import { useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
@@ -13,6 +12,8 @@ import { useTheme } from '@mui/material/styles';
 import CardHeader from '@mui/material/CardHeader';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
+
+import { fmtTradeDate } from 'src/utils/format-time';
 
 import { factorApi } from 'src/api/factor';
 
@@ -155,10 +156,7 @@ export function FactorDetailDistributionChart({
 
       {/* 直方图 */}
       <Card>
-        <CardHeader
-          title="因子值分布"
-          subheader={`截面日期：${dayjs(result.tradeDate, 'YYYYMMDD').format('YYYY-MM-DD')}`}
-        />
+        <CardHeader title="因子值分布" subheader={`截面日期：${fmtTradeDate(result.tradeDate)}`} />
         <CardContent>
           <Chart type="bar" series={histSeries} options={histOptions} sx={{ height: 360 }} />
         </CardContent>

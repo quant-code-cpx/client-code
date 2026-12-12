@@ -44,6 +44,7 @@ vi.mock('src/sections/watchlist/watchlist-stock-table', () => ({
     dragDisabled,
     emptyText,
     onSelect,
+    onSelectAll,
     onEdit,
     onRemove,
     onReorder,
@@ -52,6 +53,7 @@ vi.mock('src/sections/watchlist/watchlist-stock-table', () => ({
     loading: boolean;
     dragDisabled: boolean;
     emptyText: string;
+    onSelectAll: (value: boolean) => void;
     onSelect: (id: number) => void;
     onEdit: (targetStock: WatchlistStock) => void;
     onRemove: (targetStock: WatchlistStock) => void;
@@ -60,6 +62,9 @@ vi.mock('src/sections/watchlist/watchlist-stock-table', () => ({
     <div data-testid="stock-table">
       {loading ? 'loading' : stocks.map((item) => item.tsCode).join(',') || emptyText}
       <span>{dragDisabled ? 'drag-disabled' : 'drag-enabled'}</span>
+      <button type="button" onClick={() => onSelectAll(true)}>
+        全选
+      </button>
       {stocks[0] ? (
         <>
           <button type="button" onClick={() => onSelect(stocks[0].id)}>
@@ -189,7 +194,7 @@ describe('WatchlistDetailPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     apiMocks.removeStock.mockResolvedValue({ message: 'ok' });
-    apiMocks.batchRemoveStocks.mockResolvedValue({ message: 'ok' });
+    apiMocks.batchRemoveStocks.mockResolvedValue({ removed: 1 });
     apiMocks.reorderStocks.mockResolvedValue({ message: 'ok' });
   });
 
@@ -221,6 +226,37 @@ describe('WatchlistDetailPanel', () => {
     expect(screen.getByTestId('stock-table')).not.toHaveTextContent('600519.SH');
   });
 
+  it('筛选剔除隐藏勾选且限制批量移除数量', async () => {
+    const view = renderPanel();
+    await view.user.click(screen.getByText('选择第一行'));
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索自选股' }), {
+      target: { value: '平安' },
+    });
+    await view.user.click(screen.getByText('批量移除 0'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    view.unmount();
+    const large = renderPanel({ stocks: Array.from({ length: 51 }, (_, id) => stock({ id })) });
+    await large.user.click(screen.getByText('全选'));
+    await large.user.click(screen.getByText('批量移除 51'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(large.props.onNotify).toHaveBeenCalledWith('info', expect.stringContaining('50 只'));
+    expect(apiMocks.batchRemoveStocks).not.toHaveBeenCalled();
+  });
+
+  it.each(['normal', 'hit', 'stale'] as const)(
+    '陈旧报价不会触发目标或进入正常筛选 %s',
+    (statusFilter) => {
+      const row = stock();
+      renderPanel({
+        statusFilter,
+        stocks: [{ ...row, quote: { ...row.quote!, quoteStatus: 'STALE' } }],
+      });
+      expect(screen.getByTestId('stock-table').textContent?.includes(row.tsCode)).toBe(
+        statusFilter === 'stale'
+      );
+    }
+  );
+
   it('单只删除与编辑使用当前组/股票标识并反馈成功', async () => {
     const { props, user } = renderPanel();
     await user.click(screen.getByRole('button', { name: '移除第一行' }));
@@ -239,6 +275,18 @@ describe('WatchlistDetailPanel', () => {
     expect(props.onNotify).toHaveBeenCalledWith('success', '股票已更新');
   });
 
+  it('已被其他操作移除的股票不计为本次删除', async () => {
+    apiMocks.batchRemoveStocks.mockResolvedValueOnce({ removed: 0 });
+    const { props, user } = renderPanel();
+    await user.click(screen.getByText('选择第一行'));
+    await user.click(screen.getByText('批量移除 1'));
+    await user.click(screen.getByRole('button', { name: '移除 1 只' }));
+    await waitFor(() =>
+      expect(props.onNotify).toHaveBeenCalledWith('info', '本次移除 0 只股票，其余已不在该分组中')
+    );
+    expect(props.onBatchRemoveStocks).toHaveBeenCalledWith([1]);
+  });
+
   it('批量删除发送选中 ID；排序失败先乐观更新再完整回滚', async () => {
     const { props, user } = renderPanel();
     await user.click(screen.getByRole('button', { name: '选择第一行' }));
@@ -248,6 +296,7 @@ describe('WatchlistDetailPanel', () => {
     await waitFor(() => expect(apiMocks.batchRemoveStocks).toHaveBeenCalledWith(7, [1]));
     expect(props.onBatchRemoveStocks).toHaveBeenCalledWith([1]);
 
+    expect(props.onNotify).toHaveBeenCalledWith('success', '已批量移除 1 只股票');
     apiMocks.reorderStocks.mockRejectedValueOnce(new Error('排序写入失败'));
     await user.click(screen.getByRole('button', { name: '反转排序' }));
     await waitFor(() => expect(apiMocks.reorderStocks).toHaveBeenCalled());
@@ -256,7 +305,10 @@ describe('WatchlistDetailPanel', () => {
       { id: 1, sortOrder: 1 },
     ]);
     expect(props.onReorderStocks).toHaveBeenCalledTimes(2);
-    expect(props.onReorderStocks).toHaveBeenLastCalledWith(props.stocks);
+    expect(props.onReorderStocks).toHaveBeenLastCalledWith(
+      props.stocks,
+      [...props.stocks].reverse()
+    );
     expect(props.onNotify).toHaveBeenCalledWith('error', '排序写入失败');
   });
 });

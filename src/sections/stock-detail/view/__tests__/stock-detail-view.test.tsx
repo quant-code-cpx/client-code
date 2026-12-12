@@ -14,7 +14,10 @@ vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();
   return {
     ...actual,
-    useSearchParams: () => [new URLSearchParams('code=600519.SH&tab=market'), mocks.setSearchParams],
+    useSearchParams: () => [
+      new URLSearchParams('code=600519.SH&tab=market'),
+      mocks.setSearchParams,
+    ],
   };
 });
 

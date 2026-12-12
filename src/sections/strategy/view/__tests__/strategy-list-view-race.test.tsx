@@ -5,8 +5,18 @@ import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { act, render, screen, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
+
 const { mockListStrategies } = vi.hoisted(() => ({
   mockListStrategies: vi.fn(),
+}));
+
+vi.mock('src/api/signal', () => ({
+  listSignalActivations: vi.fn(async () => [
+    { strategyId: 'active', isActive: true },
+    { strategyId: 'active', isActive: true },
+    { strategyId: 'inactive', isActive: false },
+  ]),
 }));
 
 vi.mock('src/api/strategy', () => ({
@@ -22,7 +32,9 @@ vi.mock('src/layouts/dashboard', () => ({
 }));
 vi.mock('src/components/iconify', () => ({ Iconify: () => null }));
 vi.mock('src/sections/strategy/components/strategy-summary-bar', () => ({
-  StrategySummaryBar: () => null,
+  StrategySummaryBar: ({ activeStrategyCount }: { activeStrategyCount: number | null }) => (
+    <div>激活数 {activeStrategyCount}</div>
+  ),
 }));
 vi.mock('src/sections/strategy/strategy-list-toolbar', () => ({
   StrategyListToolbar: ({
@@ -31,6 +43,9 @@ vi.mock('src/sections/strategy/strategy-list-toolbar', () => ({
     onFilterChange: (patch: { keyword?: string; view?: 'card' | 'table' }) => void;
   }) => (
     <>
+      <button type="button" onClick={() => onFilterChange({ keyword: 'beta' })}>
+        筛选 beta
+      </button>
       <button type="button" onClick={() => onFilterChange({ keyword: 'alpha' })}>
         筛选 alpha
       </button>
@@ -60,14 +75,6 @@ vi.mock('src/sections/strategy/strategy-delete-dialog', () => ({
 
 import { StrategyListView } from '../strategy-list-view';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
-
 function strategyFixture(id: string, name: string): Strategy {
   return {
     id,
@@ -90,11 +97,45 @@ function response(items: Strategy[], total = items.length, page = 1): ListStrate
 }
 
 describe('StrategyListView request coordination', () => {
-  it('首屏、分页和筛选各请求一次，并忽略较晚返回的旧页结果', async () => {
+  it('按策略去重统计激活记录，先全量筛选收益及夏普，再分页', async () => {
+    const run = {
+      runId: 'r1',
+      completedAt: null,
+      status: 'COMPLETED',
+      totalReturn: 0.12,
+      sharpeRatio: 1.2,
+      maxDrawdown: -0.1,
+    };
+    mockListStrategies.mockResolvedValueOnce(
+      response([
+        ...Array.from({ length: 12 }, (_, index) =>
+          strategyFixture(String(index), `无回测${index}`)
+        ),
+        { ...strategyFixture('inactive', '未激活'), lastRunSummary: run },
+        { ...strategyFixture('active', '已达标'), lastRunSummary: run },
+      ])
+    );
+    render(
+      <MemoryRouter initialEntries={['/?minReturn=10&minSharpe=1&activeSignal=1']}>
+        <StrategyListView />
+      </MemoryRouter>
+    );
+    expect(await screen.findByText('已达标')).toBeInTheDocument();
+    expect(screen.getByText('激活数 1')).toBeInTheDocument();
+    expect(screen.queryByText('未激活')).toBeNull();
+    expect(mockListStrategies).toHaveBeenCalledWith({ page: 1, pageSize: 100 });
+  });
+  it('卡片分页无需重复请求，忽略较晚返回的旧筛选结果', async () => {
+    mockListStrategies.mockClear();
     const pageTwo = deferred<ListStrategiesResponse>();
     const filtered = deferred<ListStrategiesResponse>();
     mockListStrategies
-      .mockResolvedValueOnce(response([strategyFixture('initial', '初始策略')], 25))
+      .mockResolvedValueOnce(
+        response([
+          strategyFixture('initial', '初始策略'),
+          ...Array.from({ length: 12 }, (_, i) => strategyFixture(String(i), `第${i}号`)),
+        ])
+      )
       .mockReturnValueOnce(pageTwo.promise)
       .mockReturnValueOnce(filtered.promise);
     const user = userEvent.setup();
@@ -108,8 +149,10 @@ describe('StrategyListView request coordination', () => {
     expect(await screen.findByText('初始策略')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Go to page 2' }));
+    expect(screen.getByText('第11号')).toBeInTheDocument();
+    expect(mockListStrategies).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: '筛选 beta' }));
     await waitFor(() => expect(mockListStrategies).toHaveBeenCalledTimes(2));
-    expect(mockListStrategies).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
 
     await user.click(screen.getByRole('button', { name: '筛选 alpha' }));
     await waitFor(() => expect(mockListStrategies).toHaveBeenCalledTimes(3));

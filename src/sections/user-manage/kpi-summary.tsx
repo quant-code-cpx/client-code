@@ -6,7 +6,9 @@ import { varAlpha } from 'minimal-shared/utils';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
@@ -29,7 +31,7 @@ type KpiItem = {
   label: string;
   icon: IconifyName;
   color: 'primary' | 'success' | 'warning' | 'error' | 'info';
-  status: UserStatusFilter | '';
+  status?: UserStatusFilter | '';
 };
 
 const KPI_ITEMS: KpiItem[] = [
@@ -45,9 +47,8 @@ const KPI_ITEMS: KpiItem[] = [
     label: '今日新增',
     icon: 'solar:user-plus-rounded-bold',
     color: 'success',
-    status: '',
   },
-  { key: 'active30d', label: '30日活跃', icon: 'solar:bolt-bold', color: 'info', status: 'ACTIVE' },
+  { key: 'active30d', label: '30日活跃', icon: 'solar:bolt-bold', color: 'info' },
   {
     key: 'deactivated',
     label: '已禁用',
@@ -55,19 +56,13 @@ const KPI_ITEMS: KpiItem[] = [
     color: 'error',
     status: 'DEACTIVATED',
   },
-  {
-    key: 'locked',
-    label: '已锁定',
-    icon: 'solar:lock-keyhole-bold',
-    color: 'warning',
-    status: 'LOCKED',
-  },
 ];
 
 export function KpiSummary({ onApplyStatus, refreshKey }: KpiSummaryProps) {
   const [data, setData] = useState<UserStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -87,9 +82,23 @@ export function KpiSummary({ onApplyStatus, refreshKey }: KpiSummaryProps) {
       });
 
     return () => ctrl.abort();
-  }, [refreshKey]);
+  }, [refreshKey, retry]);
 
-  if (error) return null;
+  if (error) {
+    return (
+      <Alert
+        severity="error"
+        sx={{ mb: 3 }}
+        action={
+          <Button color="inherit" onClick={() => setRetry((count) => count + 1)}>
+            重试
+          </Button>
+        }
+      >
+        用户统计暂不可用
+      </Alert>
+    );
+  }
 
   return (
     <Box
@@ -97,14 +106,14 @@ export function KpiSummary({ onApplyStatus, refreshKey }: KpiSummaryProps) {
         gap: 2,
         mb: 3,
         display: 'grid',
-        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(5, 1fr)' },
+        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
       }}
     >
       {KPI_ITEMS.map((item) => (
         <Card
           key={item.key}
-          component={ButtonBase}
-          onClick={() => onApplyStatus(item.status)}
+          component={item.status === undefined ? 'div' : ButtonBase}
+          onClick={item.status === undefined ? undefined : () => onApplyStatus(item.status ?? '')}
           sx={(theme) => ({
             p: 2,
             width: 1,
@@ -117,7 +126,7 @@ export function KpiSummary({ onApplyStatus, refreshKey }: KpiSummaryProps) {
               duration: theme.transitions.duration.standard,
             }),
             '&:hover': {
-              boxShadow: theme.customShadows?.z8,
+              boxShadow: item.status !== undefined ? theme.customShadows?.z8 : undefined,
             },
           })}
         >
@@ -143,7 +152,7 @@ export function KpiSummary({ onApplyStatus, refreshKey }: KpiSummaryProps) {
             {loading ? (
               <Skeleton width={56} height={32} />
             ) : (
-              <Typography variant="h4">{data?.[item.key] ?? 0}</Typography>
+              <Typography variant="h4">{data?.[item.key] ?? '—'}</Typography>
             )}
           </Stack>
         </Card>

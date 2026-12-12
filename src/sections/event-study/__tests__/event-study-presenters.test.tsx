@@ -1,10 +1,6 @@
 /** @vitest-environment jsdom */
 
-import type {
-  EventSample,
-  EventAnalyzeResult,
-  EventCalendarResult,
-} from 'src/api/event-study';
+import type { EventSample, EventAnalyzeResult, EventCalendarResult } from 'src/api/event-study';
 
 import { vi } from 'vitest';
 import { screen } from '@testing-library/react';
@@ -42,13 +38,13 @@ const result: EventAnalyzeResult = {
   eventType: 'FORECAST',
   eventLabel: '业绩预告',
   sampleCount: 18,
-  window: '1/1',
+  window: '[-1, +1]',
   benchmark: '000300.SH',
-  aarSeries: [0.01, -0.02, 0.005],
-  caarSeries: [0.01, -0.01, -0.005],
-  aarStdSeries: [0.001, 0.002, 0.003],
+  aarSeries: [1, -2, 0.5],
+  caarSeries: [1, -1, -0.5],
+  aarStdSeries: [0.1, 0.2, 0.3],
   significantSegments: [{ from: 0, to: 1, direction: 'neg' }],
-  caar: 0.0234,
+  caar: 2.34,
   tStatistic: 2.3456,
   pValue: 0.01234,
   significantSampleRatio: 0.375,
@@ -62,7 +58,7 @@ describe('EventAnalysisChart', () => {
     chartCalls.props.length = 0;
   });
 
-  it('将收益转为百分比，累计标准差生成 ±2σ，并标记事件日与显著区段', () => {
+  it('保留收益百分数，累计标准差生成 ±2σ，并标记事件日与显著区段', () => {
     renderWithProviders(<EventAnalysisChart result={result} />);
 
     expect(screen.getByTestId('chart-line')).toHaveTextContent(
@@ -84,14 +80,14 @@ describe('EventAnalysisChart', () => {
     };
     expect(options.xaxis.categories).toEqual(['-1', '事件日(0)', '1']);
     expect(options.annotations.xaxis).toMatchObject([
-      { x: 1, label: { text: '事件日' } },
-      { x: 1, x2: 2, label: { text: '显著(负)' } },
+      { x: '事件日(0)', label: { text: '事件日' } },
+      { x: '事件日(0)', x2: '1', label: { text: '显著(负)' } },
     ]);
     expect(options.yaxis[0].labels.formatter(1.234)).toBe('1.23%');
     expect(options.tooltip.y.formatter(-1.23456)).toBe('-1.2346%');
   });
 
-  it('缺少 window、标准差与显著区段时以序列中心和零方差兜底', () => {
+  it('缺少标准差时保留真实序列，不显示置信带', () => {
     renderWithProviders(
       <EventAnalysisChart
         result={{
@@ -104,7 +100,9 @@ describe('EventAnalysisChart', () => {
     );
     const props = chartCalls.props.at(-1) as { series: Array<{ data: number[] }> };
     expect(props.series[0].data).toEqual([1, -1, -0.5]);
-    expect(props.series[1].data).toEqual([1, -1, -0.5]);
+    expect(props.series).toHaveLength(2);
+    expect(props.series[1].data).toEqual([1, -2, 0.5]);
+    expect(screen.queryByText(/置信带/)).not.toBeInTheDocument();
     const options = chartCalls.options.at(-1) as { annotations: { xaxis: unknown[] } };
     expect(options.annotations.xaxis).toHaveLength(1);
   });
@@ -158,22 +156,33 @@ describe('EventCalendarHeatmap', () => {
 });
 
 describe('EventAnalysisSummaryCards', () => {
-  it('按金融语义展示正收益、显著性与 null 占比', () => {
-    const view = renderWithProviders(<EventAnalysisSummaryCards result={result} />);
+  it('按金融语义展示正收益、显著性与服务端提供的占比', () => {
+    renderWithProviders(<EventAnalysisSummaryCards result={result} />);
     expect(screen.getByText('18')).toBeInTheDocument();
     expect(screen.getByText('+2.34%')).toBeInTheDocument();
     expect(screen.getByText('2.346')).toBeInTheDocument();
     expect(screen.getByText('0.0123')).toBeInTheDocument();
     expect(screen.getByText('37.5%')).toBeInTheDocument();
+  });
 
-    view.rerender(
+  it.each([undefined, null])('后端缺少显著占比（%s）时隐藏该卡，保留其他指标', (ratio) => {
+    renderWithProviders(
       <EventAnalysisSummaryCards
-        result={{ ...result, caar: -0.01, pValue: 0.25, significantSampleRatio: undefined }}
+        result={{ ...result, caar: -1, pValue: 0.25, significantSampleRatio: ratio }}
       />
     );
     expect(screen.getByText('-1.00%')).toBeInTheDocument();
     expect(screen.getByText('0.2500')).toBeInTheDocument();
-    expect(screen.getByText('-')).toBeInTheDocument();
+    expect(screen.queryByText('显著样本占比')).not.toBeInTheDocument();
+    expect(screen.queryByText('-')).not.toBeInTheDocument();
+  });
+
+  it('显著样本占比为零时显示 0.0%', () => {
+    renderWithProviders(
+      <EventAnalysisSummaryCards result={{ ...result, significantSampleRatio: 0 }} />
+    );
+    expect(screen.getByText('显著样本占比')).toBeInTheDocument();
+    expect(screen.getByText('0.0%')).toBeInTheDocument();
   });
 });
 
@@ -228,8 +237,8 @@ describe('SampleDetailDrawer', () => {
       tsCode: '000001.SZ',
       name: '平安银行',
       eventDate: '20260813',
-      car: 0.035,
-      arSeries: [-0.01, 0.005, 0.02],
+      car: 3.5,
+      arSeries: [-1, 0.5, 2],
     };
     const onClose = vi.fn();
     const { user } = renderWithProviders(
@@ -252,7 +261,7 @@ describe('SampleDetailDrawer', () => {
       yaxis: { labels: { formatter: (value: number) => string } };
     };
     expect(options.xaxis.categories).toEqual(['-1', '0', '1']);
-    expect(options.yaxis.labels.formatter(-0.0123)).toBe('-1.23%');
+    expect(options.yaxis.labels.formatter(-1.23)).toBe('-1.23%');
     await user.click(screen.getByRole('button', { name: '关闭' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -266,7 +275,7 @@ describe('SampleDetailDrawer', () => {
           tsCode: '600000.SH',
           name: null,
           eventDate: '20260812',
-          car: -0.02,
+          car: -2,
           arSeries: [],
         }}
         preDays={2}
@@ -315,9 +324,7 @@ describe('ProgressSnackbar', () => {
   });
 
   it('不确定进度不展示误导性百分比', () => {
-    renderWithProviders(
-      <ProgressSnackbar open onClose={vi.fn()} title="信号扫描" indeterminate />
-    );
+    renderWithProviders(<ProgressSnackbar open onClose={vi.fn()} title="信号扫描" indeterminate />);
     expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
     expect(screen.queryByText(/%$/)).not.toBeInTheDocument();
   });

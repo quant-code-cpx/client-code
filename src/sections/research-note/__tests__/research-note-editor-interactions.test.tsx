@@ -47,20 +47,14 @@ describe('ResearchNoteEditor 编辑交互', () => {
     const end = textarea.value.length;
     textarea.setSelectionRange(end, end);
     fireEvent.click(screen.getByRole('button', { name: '表格' }));
-    await waitFor(() =>
-      expect(textarea.value).toContain('| 列 1 | 列 2 |')
-    );
+    await waitFor(() => expect(textarea.value).toContain('| 列 1 | 列 2 |'));
   });
 
   it('键盘快捷键仅包裹选中文本，图片粘贴阻止默认行为并触发占位回调', async () => {
     const onChange = vi.fn();
     const onImagePaste = vi.fn();
     renderWithProviders(
-      <ResearchNoteEditor
-        content="alpha beta"
-        onChange={onChange}
-        onImagePaste={onImagePaste}
-      />
+      <ResearchNoteEditor content="alpha beta" onChange={onChange} onImagePaste={onImagePaste} />
     );
     const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
     textarea.setSelectionRange(0, 5);

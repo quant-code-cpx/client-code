@@ -13,14 +13,29 @@ vi.mock('src/components/chart', () => ({
 }));
 
 describe('RotationReturnComparisonChart', () => {
+  it('下拉仅给出本次查询覆盖的板块，使用代码选择', async () => {
+    apiMock.fetchReturnComparison.mockResolvedValueOnce({
+      periods: [20],
+      tradeDate: '20260515',
+      benchmark: null,
+      sectors: [{ name: '锂', tsCode: 'BK-LI', data: [{ periodDays: 20, cumReturn: 2 }] }],
+    });
+    const { user } = renderWithProviders(<RotationReturnComparisonChart period="1m" />);
+    await screen.findByTestId('rotation-return-comparison-chart');
+    await user.click(screen.getByRole('combobox', { name: '选择行业' }));
+    expect(screen.queryByRole('option', { name: '银行' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: '锂' }));
+    expect(screen.getByText('锂')).toBeInTheDocument();
+  });
   it('keeps industry data visible and explicitly marks the missing benchmark', async () => {
     apiMock.fetchReturnComparison.mockResolvedValueOnce({
-      period: '20',
+      periods: [20],
+      tradeDate: '20260515',
       benchmark: null,
       sectors: [
         {
           name: '银行',
-          data: [{ tradeDate: '20d', cumReturn: 3.2 }],
+          data: [{ periodDays: 20, cumReturn: 3.2 }],
         },
       ],
     });

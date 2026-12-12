@@ -56,7 +56,8 @@ function item(overrides: Partial<LimitListItem> = {}): LimitListItem {
     lastSealTime: '145900',
     streakDays: 1,
     sealAmount: 12345,
-    sealRatio: 0.0125,
+    sealRatio: 0.1,
+    fdPercent: 1,
     sealCount: 2,
     industry: '银行',
     concepts: ['中特估'],
@@ -105,6 +106,7 @@ describe('涨跌停工作台组件', () => {
       pctChgLimit: 20,
       sealAmount: null,
       sealRatio: null,
+      fdPercent: null,
       sealPattern: null,
       streakStatus: 'PROMOTE',
       firstSealTime: null,
@@ -130,6 +132,7 @@ describe('涨跌停工作台组件', () => {
     let rows = screen.getAllByRole('button', { name: /查看 .+ 封板详情/ });
     expect(rows[0]).toHaveAccessibleName('查看 特锐德 封板详情');
     expect(screen.getByText('开板 2 次')).toBeInTheDocument();
+    expect(screen.getAllByText('占流通 1%')).toHaveLength(2);
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
 
     rows[0].focus();
@@ -153,6 +156,18 @@ describe('涨跌停工作台组件', () => {
     expect(screen.getByText('该日无封板股票')).toBeInTheDocument();
   });
 
+  it('按交易日升序绘制趋势，右侧读数以最后一天为准', () => {
+    const { container } = renderWithProviders(
+      <AlertLimitTopSummary
+        items={[item()]}
+        summary={[summary[1], { ...summary[0], limitUp: 51, maxStreak: 11 }]}
+      />
+    );
+    expect(screen.getByText('51')).toBeInTheDocument();
+    expect(screen.getByText('11 板')).toBeInTheDocument();
+    expect(container.querySelector('polyline')?.getAttribute('points')).toMatch(/,0\.0$/);
+  });
+
   it('摘要从明细与多日汇总推导 KPI，并支持最高板键盘锚定', async () => {
     const onMaxStreakClick = vi.fn();
     const { user, unmount } = renderWithProviders(
@@ -172,7 +187,7 @@ describe('涨跌停工作台组件', () => {
     expect(screen.getByText('连板≥2')).toBeInTheDocument();
     expect(screen.getByText('80%')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
-    expect(screen.getByText(/vs 5 日均值/)).toBeInTheDocument();
+    expect(screen.getByText(/vs 2 日均值/)).toBeInTheDocument();
     expect(screen.getByText('近 2 日 · 涨停家数')).toBeInTheDocument();
 
     const maxCard = screen.getByRole('button', { name: '最高板：3 板' });
@@ -334,7 +349,7 @@ describe('涨跌停工作台组件', () => {
 
     cleanup();
     renderWithProviders(<AlertLimitMainstreamBar items={[item({ industry: null })]} />);
-    expect(screen.getByText('等待后端字段：industry')).toBeInTheDocument();
+    expect(screen.getByText('当前记录缺少行业信息')).toBeInTheDocument();
 
     cleanup();
     renderWithProviders(
@@ -382,7 +397,7 @@ describe('涨跌停工作台组件', () => {
         <AlertLimitStreakLadder items={[]} />
       </>
     );
-    expect(screen.getByText('等待后端字段：firstSealTime')).toBeInTheDocument();
+    expect(screen.getByText('当前记录缺少首次封板时间')).toBeInTheDocument();
     expect(screen.getByText('今日无连板股')).toBeInTheDocument();
     expect(screen.getByText('今日无连续跌停股')).toBeInTheDocument();
   });

@@ -1,8 +1,5 @@
 import type { Theme, SxProps } from '@mui/material/styles';
-import type {
-  DatePickerProps,
-  DatePickerSlotProps,
-} from '@mui/x-date-pickers/DatePicker';
+import type { DatePickerProps, DatePickerSlotProps } from '@mui/x-date-pickers/DatePicker';
 
 import { DatePicker as MuiDatePicker } from '@mui/x-date-pickers/DatePicker';
 
@@ -15,41 +12,17 @@ const defaultDatePickerSx: SxProps<Theme> = {
   flexShrink: 0,
 };
 
-const defaultTextFieldSlotProps = {
-  size: 'small',
-  slotProps: {
-    input: {
-      sx: {
-        width: 1,
-        minWidth: 0,
-        '& .MuiPickersInputBase-sectionsContainer': {
-          width: 'auto',
-          minWidth: 0,
-        },
-      },
-    },
+const defaultInputSx: SxProps<Theme> = {
+  width: 1,
+  minWidth: 0,
+  '& .MuiPickersInputBase-sectionsContainer': {
+    width: 'auto',
+    minWidth: 0,
   },
 };
 
-type SlotPropFactory = (...args: any[]) => Record<string, any>;
-
 function mergeSx(base?: SxProps<Theme>, override?: SxProps<Theme>): SxProps<Theme> {
   return [base, override].flat().filter(Boolean) as SxProps<Theme>;
-}
-
-function mergeNestedSlotProps(
-  defaults: Record<string, any> | undefined,
-  props: Record<string, any> | undefined
-) {
-  return {
-    ...defaults,
-    ...props,
-    input: {
-      ...defaults?.input,
-      ...props?.input,
-      sx: mergeSx(defaults?.input?.sx, props?.input?.sx),
-    },
-  };
 }
 
 function hasTextFieldLayoutSx(sx: SxProps<Theme> | undefined) {
@@ -64,41 +37,6 @@ function hasTextFieldLayoutProps(props: DatePickerSlotProps['textField']) {
   return props?.fullWidth === true || hasTextFieldLayoutSx(props?.sx);
 }
 
-function mergeSlotProps(
-  defaults: Record<string, any>,
-  props: Record<string, any> | SlotPropFactory | undefined
-) {
-  if (typeof props === 'function') {
-    return (...args: any[]) => {
-      const resolvedProps = props(...args);
-
-      return {
-        ...defaults,
-        ...resolvedProps,
-        sx: mergeSx(defaults.sx, resolvedProps.sx),
-        slotProps: mergeNestedSlotProps(defaults.slotProps, resolvedProps.slotProps),
-      };
-    };
-  }
-
-  return {
-    ...defaults,
-    ...props,
-    sx: mergeSx(defaults.sx, props?.sx),
-    slotProps: mergeNestedSlotProps(defaults.slotProps, props?.slotProps),
-  };
-}
-
-function mergeFieldSlotProps(props: Record<string, any> | SlotPropFactory | undefined) {
-  const defaults = { clearable: true };
-
-  if (typeof props === 'function') {
-    return (...args: any[]) => ({ ...defaults, ...props(...args) });
-  }
-
-  return { ...defaults, ...props };
-}
-
 export function DatePicker({ format, sx, slotProps, ...other }: DatePickerProps) {
   const sxDefaults = hasTextFieldLayoutProps(slotProps?.textField)
     ? { flexShrink: 0 }
@@ -106,8 +44,26 @@ export function DatePicker({ format, sx, slotProps, ...other }: DatePickerProps)
 
   const mergedSlotProps: DatePickerSlotProps = {
     ...slotProps,
-    field: mergeFieldSlotProps(slotProps?.field),
-    textField: mergeSlotProps(defaultTextFieldSlotProps, slotProps?.textField),
+    field: (ownerState) => {
+      const field = slotProps?.field;
+      return { clearable: true, ...(typeof field === 'function' ? field(ownerState) : field) };
+    },
+    textField: (ownerState) => {
+      const textField = slotProps?.textField;
+      const props = typeof textField === 'function' ? textField(ownerState) : textField;
+      const input = props?.slotProps?.input;
+      return {
+        size: 'small',
+        ...props,
+        slotProps: {
+          ...props?.slotProps,
+          input: {
+            ...input,
+            sx: mergeSx(defaultInputSx, input?.sx),
+          },
+        },
+      };
+    },
   };
 
   return (

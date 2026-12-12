@@ -1,4 +1,4 @@
-import type { AuditAction, AuditResult, AuditLogItem } from 'src/api/user-manage';
+import type { AuditAction, AuditLogItem } from 'src/api/user-manage';
 
 import { useState } from 'react';
 
@@ -35,29 +35,10 @@ const AUDIT_ACTION_COLOR: Record<
   USER_CREATE: 'success',
   USER_DELETE: 'error',
   USER_RESTORE: 'success',
-  USER_UNLOCK: 'warning',
   USER_UPDATE_ROLE: 'secondary',
   USER_UPDATE_STATUS: 'warning',
   USER_UPDATE_INFO: 'info',
   USER_RESET_PASSWORD: 'primary',
-  LOGIN_SUCCESS: 'success',
-  LOGIN_FAILED: 'error',
-  LOGOUT: 'default',
-  TOKEN_REFRESH: 'info',
-  USER_BULK_UPDATE_STATUS: 'warning',
-  USER_BULK_UPDATE_QUOTA: 'primary',
-};
-
-const AUDIT_RESULT_LABEL: Record<AuditResult, string> = {
-  success: '成功',
-  failure: '失败',
-  blocked: '拦截',
-};
-
-const AUDIT_RESULT_COLOR: Record<AuditResult, 'success' | 'error' | 'warning'> = {
-  success: 'success',
-  failure: 'error',
-  blocked: 'warning',
 };
 
 const TABLE_HEAD = [
@@ -66,7 +47,6 @@ const TABLE_HEAD = [
   { id: 'operatorAccount', label: '操作者', minWidth: 120 },
   { id: 'action', label: '操作类型', width: 130 },
   { id: 'targetAccount', label: '目标用户', minWidth: 120 },
-  { id: 'result', label: '结果', width: 90 },
   { id: 'ipAddress', label: 'IP 地址', width: 140 },
   { id: 'createdAt', label: '操作时间', width: 160 },
 ];
@@ -76,7 +56,6 @@ const TABLE_HEAD = [
 function ExpandableRow({ row }: { row: AuditLogItem }) {
   const [open, setOpen] = useState(false);
   const hasDetails = !!row.details && Object.keys(row.details).length > 0;
-  const result = row.result ?? row.details?.result;
 
   return (
     <>
@@ -105,15 +84,6 @@ function ExpandableRow({ row }: { row: AuditLogItem }) {
           </Label>
         </TableCell>
         <TableCell sx={{ minWidth: 120 }}>{row.targetAccount ?? '—'}</TableCell>
-        <TableCell sx={{ width: 90 }}>
-          {result ? (
-            <Label color={AUDIT_RESULT_COLOR[result]} variant="soft">
-              {AUDIT_RESULT_LABEL[result]}
-            </Label>
-          ) : (
-            '—'
-          )}
-        </TableCell>
         <TableCell sx={{ width: 140, display: { xs: 'none', md: 'table-cell' } }}>
           {row.ipAddress ?? '—'}
         </TableCell>

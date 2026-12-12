@@ -26,7 +26,11 @@ type ChartCall = {
   sx: { height: number };
 };
 
-function ComparisonRerenderHarness({ series }: { series: Parameters<typeof ComparisonEquityChart>[0]['series'] }) {
+function ComparisonRerenderHarness({
+  series,
+}: {
+  series: Parameters<typeof ComparisonEquityChart>[0]['series'];
+}) {
   const [, setRenderCount] = useState(0);
 
   return (

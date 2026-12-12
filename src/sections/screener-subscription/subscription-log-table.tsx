@@ -24,7 +24,46 @@ type SubscriptionLogTableProps = {
   pageSize: number;
   loading: boolean;
   onPageChange: (page: number) => void;
+  onPageSizeChange: (value: number) => void;
 };
+
+function LogStatus({ log }: { log: SubscriptionLog }) {
+  const status = log.status ?? (log.success ? 'SUCCESS' : 'FAILED');
+  if (status === 'QUEUED')
+    return (
+      <Label color="info" variant="soft">
+        排队中
+      </Label>
+    );
+  if (status === 'RUNNING')
+    return (
+      <Label color="info" variant="soft">
+        执行中
+      </Label>
+    );
+  if (status === 'SUCCESS')
+    return (
+      <Label color="success" variant="soft">
+        成功
+      </Label>
+    );
+  const skipped = status === 'SKIPPED_DATA_NOT_READY';
+  return (
+    <Box>
+      <Label color={skipped ? 'warning' : 'error'} variant="soft">
+        {skipped ? '数据未就绪，已跳过' : '失败'}
+      </Label>
+      {log.errorMessage && (
+        <Typography
+          variant="caption"
+          sx={{ color: skipped ? 'text.secondary' : 'error.main', display: 'block', mt: 0.25 }}
+        >
+          {log.errorMessage}
+        </Typography>
+      )}
+    </Box>
+  );
+}
 
 export function SubscriptionLogTable({
   logs,
@@ -33,6 +72,7 @@ export function SubscriptionLogTable({
   pageSize,
   loading,
   onPageChange,
+  onPageSizeChange,
 }: SubscriptionLogTableProps) {
   return (
     <Box>
@@ -72,36 +112,22 @@ export function SubscriptionLogTable({
                         {fDateTime(log.createdAt)}
                       </Typography>
                     </TableCell>
-                    <TableCell align="right">{log.matchCount}</TableCell>
+                    <TableCell align="right">{log.success ? log.matchCount : '—'}</TableCell>
                     <TableCell align="right" sx={{ color: 'success.main' }}>
-                      {log.newEntryCount}
+                      {log.success ? log.newEntryCount : '—'}
                     </TableCell>
                     <TableCell align="right" sx={{ color: 'error.main' }}>
-                      {log.exitCount}
+                      {log.success ? log.exitCount : '—'}
                     </TableCell>
                     <TableCell align="right">
-                      <Typography variant="caption">{log.executionMs} ms</Typography>
+                      <Typography variant="caption">
+                        {log.status === 'RUNNING' || log.status === 'QUEUED'
+                          ? '—'
+                          : `${log.executionMs} ms`}
+                      </Typography>
                     </TableCell>
                     <TableCell>
-                      {log.success ? (
-                        <Label color="success" variant="soft">
-                          成功
-                        </Label>
-                      ) : (
-                        <Box>
-                          <Label color="error" variant="soft">
-                            失败
-                          </Label>
-                          {log.errorMessage && (
-                            <Typography
-                              variant="caption"
-                              sx={{ color: 'error.main', display: 'block', mt: 0.25 }}
-                            >
-                              {log.errorMessage}
-                            </Typography>
-                          )}
-                        </Box>
-                      )}
+                      <LogStatus log={log} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -126,7 +152,7 @@ export function SubscriptionLogTable({
         rowsPerPage={pageSize}
         rowsPerPageOptions={[10, 20, 50]}
         onPageChange={(_, p) => onPageChange(p + 1)}
-        onRowsPerPageChange={() => {}}
+        onRowsPerPageChange={(event) => onPageSizeChange(Number(event.target.value))}
         labelRowsPerPage="每页"
         labelDisplayedRows={({ from, to, count }) => `${from}–${to} / ${count}`}
       />

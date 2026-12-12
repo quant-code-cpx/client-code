@@ -21,6 +21,8 @@ import {
 
 import { DatePicker } from 'src/components/date-picker';
 
+import { usePortfolioMutation } from './use-portfolio-mutation';
+
 // ----------------------------------------------------------------------
 
 interface PortfolioShareActionDialogProps {
@@ -44,6 +46,7 @@ export function PortfolioShareActionDialog({
   const [effectiveDate, setEffectiveDate] = useState(() => dayjs());
   const [recordDate, setRecordDate] = useState<dayjs.Dayjs | null>(null);
   const [error, setError] = useState('');
+  const submit = usePortfolioMutation();
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -60,7 +63,7 @@ export function PortfolioShareActionDialog({
 
   const handleSubmit = async () => {
     const parsedQuantity = Number(newQuantity);
-    if (!tsCode) {
+    if (!selectedHolding) {
       setError('请选择持仓');
       return;
     }
@@ -68,8 +71,12 @@ export function PortfolioShareActionDialog({
       setError('变更后股数必须为正整数');
       return;
     }
-    if (parsedQuantity === selectedHolding?.quantity) {
+    if (parsedQuantity === selectedHolding.quantity) {
       setError('变更后股数不能与当前股数相同');
+      return;
+    }
+    if (actionType === 'STOCK_DIVIDEND' && parsedQuantity < selectedHolding.quantity) {
+      setError('送股或转增后的总股数必须大于当前股数');
       return;
     }
     if (!effectiveDate?.isValid()) {
@@ -88,15 +95,18 @@ export function PortfolioShareActionDialog({
     setSubmitting(true);
     setError('');
     try {
-      await applyPortfolioShareAction({
-        portfolioId,
-        tsCode,
-        actionType,
-        newQuantity: parsedQuantity,
-        effectiveDate: effectiveDate.format('YYYYMMDD'),
-        recordDate: recordDate?.isValid() ? recordDate.format('YYYYMMDD') : undefined,
-        idempotencyKey: createPortfolioAccountingIdempotencyKey('corporate-action'),
-      });
+      await submit(
+        {
+          portfolioId,
+          tsCode,
+          actionType,
+          newQuantity: parsedQuantity,
+          effectiveDate: effectiveDate.format('YYYYMMDD'),
+          recordDate: recordDate?.isValid() ? recordDate.format('YYYYMMDD') : undefined,
+        },
+        () => createPortfolioAccountingIdempotencyKey('corporate-action'),
+        applyPortfolioShareAction
+      );
       onClose();
       onSuccess();
     } catch {

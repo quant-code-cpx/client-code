@@ -240,7 +240,9 @@ describe('ModelProvidersView', () => {
 
     expect(mockPublishModelRouting).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText('活动路由已同步，后续新建运行将使用最新配置。')).toBeInTheDocument();
+    expect(
+      await screen.findByText('活动路由已同步，后续新建运行将使用最新配置。')
+    ).toBeInTheDocument();
   });
 
   it('无权限态只展示警告，不渲染管理操作', () => {

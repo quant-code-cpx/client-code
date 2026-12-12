@@ -19,16 +19,9 @@ import { getWatchlists } from 'src/api/watchlist';
 
 import { Iconify } from 'src/components/iconify';
 
-import { EVENT_TYPE_LIST } from './event-type-config';
+import { EVENT_TYPE_LIST, TRIGGER_WINDOW_OPTIONS } from './event-type-config';
 
 // ----------------------------------------------------------------------
-
-const TRIGGER_WINDOW_OPTIONS = [
-  { value: 0, label: '事件当日' },
-  { value: 1, label: '提前 1 天' },
-  { value: 3, label: '提前 3 天' },
-  { value: 7, label: '提前 7 天' },
-];
 
 type SubscribeScope = 'STOCK' | 'WATCHLIST';
 

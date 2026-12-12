@@ -35,6 +35,8 @@ interface BacktestSubmitSummaryProps {
   validation: ValidateBacktestRunResponse | null;
   validating: boolean;
   validationStale?: boolean;
+  needsConfirmation?: boolean;
+  invalidInput?: boolean;
   submitting: boolean;
   onValidate: () => void;
   onSubmit: () => void;
@@ -74,7 +76,8 @@ function formatRuntime(seconds: number | undefined) {
 function buildChangedRows(form: BacktestRunForm, selectedTemplateId: string) {
   const rows: Array<{ label: string; value: string }> = [];
   const defaults = DEFAULT_FORM;
-  const defaultStrategyConfig = buildDefaultStrategyConfig(selectedTemplateId);
+  const defaultStrategyConfig: Record<string, unknown> =
+    buildDefaultStrategyConfig(selectedTemplateId);
 
   const publicFields: Array<{
     key: keyof BacktestRunForm;
@@ -111,7 +114,7 @@ function buildChangedRows(form: BacktestRunForm, selectedTemplateId: string) {
   });
 
   Object.entries(form.strategyConfig).forEach(([key, value]) => {
-    if (!sameValue(value, defaultStrategyConfig[key])) {
+    if (key !== 'minDaysListed' && !sameValue(value, defaultStrategyConfig[key])) {
       rows.push({ label: `策略参数.${key}`, value: String(value) });
     }
   });
@@ -125,6 +128,8 @@ export function BacktestSubmitSummary({
   validation,
   validating,
   validationStale = false,
+  needsConfirmation = false,
+  invalidInput = false,
   submitting,
   onValidate,
   onSubmit,
@@ -146,9 +151,11 @@ export function BacktestSubmitSummary({
   );
 
   const canSubmit =
-    validation !== null &&
+    validation?.isValid === true &&
     validation.errors.length === 0 &&
     !validationStale &&
+    !needsConfirmation &&
+    !invalidInput &&
     !validating &&
     !submitting;
 
@@ -221,7 +228,7 @@ export function BacktestSubmitSummary({
             fullWidth
             onClick={onValidate}
             loading={validating}
-            disabled={validating || submitting}
+            disabled={invalidInput || validating || submitting}
             startIcon={<Iconify icon="solar:shield-check-bold" />}
           >
             {validating ? '校验中...' : '立即校验'}
@@ -235,10 +242,15 @@ export function BacktestSubmitSummary({
             disabled={!canSubmit}
             startIcon={<Iconify icon="solar:play-bold" />}
           >
-          {submitting ? '提交中…' : `开始回测${runtimeLabel}`}
+            {submitting ? '提交中…' : `开始回测${runtimeLabel}`}
           </Button>
 
-          {!validation ? (
+          {needsConfirmation && (
+            <Typography variant="caption" color="text.secondary">
+              请先在页面顶部核对原任务缺失的配置
+            </Typography>
+          )}
+          {!validation && !invalidInput ? (
             <Typography variant="caption" sx={{ color: 'text.secondary', textAlign: 'center' }}>
               配置会自动校验；也可以手动点击「立即校验」
             </Typography>

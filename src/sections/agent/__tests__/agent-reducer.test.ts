@@ -560,6 +560,40 @@ describe('Agent reducer', () => {
     expect(state.messages.byId.msg_assistant_1.status).toBe('COMPLETED');
   });
 
+  it('同会话旧任务的失败状态、结束事件均不解除新研究的提交限制', () => {
+    const active = agentReducer(stateWithConfirmedRun(), {
+      type: 'RUN_DISCOVERED',
+      runId: 'run_new',
+      conversationId: CONVERSATION_ID,
+      assistantMessageId: 'msg_new',
+      status: 'RUNNING',
+      statusVersion: 2,
+    });
+    const afterSnapshot = agentReducer(active, {
+      type: 'RUN_STATUS_RECEIVED',
+      snapshot: { ...runningSnapshot(1), status: 'FAILED', canCancel: false, canRetry: true },
+    });
+    const afterEvent = agentReducer(active, {
+      type: 'RUN_EVENT_ACCEPTED',
+      event: streamEvent('agent.completed', 1),
+      connectionGeneration: 2,
+    });
+    expect(afterSnapshot.runs.byId.run_1.canRetry).toBe(true);
+    expect(afterSnapshot.runs.activeRunIdByConversation[CONVERSATION_ID]).toBe('run_new');
+    expect(afterEvent.runs.activeRunIdByConversation[CONVERSATION_ID]).toBe('run_new');
+  });
+
+  it('停止响应已结束时即可恢复发送，无需等待新的 SSE 事件', () => {
+    const state = agentReducer(stateWithConfirmedRun(), {
+      type: 'RUN_CANCEL_RESOLVED',
+      runId: 'run_1',
+      status: 'CANCELLED',
+      statusVersion: 3,
+      cancellationAccepted: true,
+    });
+    expect(state.runs.activeRunIdByConversation[CONVERSATION_ID]).toBeUndefined();
+  });
+
   it('发现已终态 Run 时移除遗留的侧栏运行标记', () => {
     const state = agentReducer(stateWithConfirmedRun(), {
       type: 'RUN_DISCOVERED',

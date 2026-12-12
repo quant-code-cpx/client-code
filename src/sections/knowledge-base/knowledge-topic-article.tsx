@@ -15,6 +15,7 @@ import Breadcrumbs from '@mui/material/Breadcrumbs';
 
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
+import { useAbsoluteUrl } from 'src/routes/hooks/use-absolute-url';
 
 import { Iconify } from 'src/components/iconify';
 import { Markdown } from 'src/components/markdown/markdown';
@@ -161,7 +162,12 @@ function ArticleError({ message, onRetry }: { message: string; onRetry: () => vo
 
 function KnowledgePointSection({ point, index }: { point: KnowledgePoint; index: number }) {
   return (
-    <Box component="section" id={point.id} aria-labelledby={`${point.id}-title`} sx={knowledgePointSectionSx}>
+    <Box
+      component="section"
+      id={point.id}
+      aria-labelledby={`${point.id}-title`}
+      sx={knowledgePointSectionSx}
+    >
       <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 1.25 }}>
         <Typography
           variant="caption"
@@ -188,7 +194,12 @@ function KnowledgePointSection({ point, index }: { point: KnowledgePoint; index:
 
 function SourceReview({ review }: { review: KnowledgeReview }) {
   return (
-    <Paper component="section" aria-labelledby="knowledge-source-review" variant="outlined" sx={sourceReviewSx}>
+    <Paper
+      component="section"
+      aria-labelledby="knowledge-source-review"
+      variant="outlined"
+      sx={sourceReviewSx}
+    >
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
         <Iconify icon="solar:shield-check-bold" width={20} sx={{ color: 'primary.main' }} />
         <Typography id="knowledge-source-review" component="h2" variant="subtitle1">
@@ -196,7 +207,8 @@ function SourceReview({ review }: { review: KnowledgeReview }) {
         </Typography>
       </Stack>
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        本页于 {review.reviewedAt} 按以下官方统计、中央银行与金融教育资料逐项校对。来源用于核验定义和口径，
+        本页于 {review.reviewedAt}{' '}
+        按以下官方统计、中央银行与金融教育资料逐项校对。来源用于核验定义和口径，
         不代表收益承诺或个性化建议。
       </Typography>
       <Stack component="ul" spacing={1} sx={{ mt: 1.5, mb: 0, pl: 2.5 }}>
@@ -216,6 +228,17 @@ function SourceReview({ review }: { review: KnowledgeReview }) {
   );
 }
 
+function ActiveKnowledgePointToc({ points }: { points: readonly KnowledgePoint[] }) {
+  const { activePointId, setActivePointId } = useActiveKnowledgePoint(points);
+  return (
+    <KnowledgePointToc
+      points={points}
+      activePointId={activePointId}
+      onPointSelect={setActivePointId}
+    />
+  );
+}
+
 function ReadyArticle({
   major,
   topic,
@@ -225,8 +248,6 @@ function ReadyArticle({
   topic: KnowledgeTopic;
   article: ParsedKnowledgeArticle;
 }) {
-  const { activePointId, setActivePointId } = useActiveKnowledgePoint(article.points);
-
   return (
     <Box sx={articleGridSx}>
       <Box sx={stickyPanelSx}>
@@ -258,11 +279,7 @@ function ReadyArticle({
       </Paper>
 
       <Box sx={stickyPanelSx}>
-        <KnowledgePointToc
-          points={article.points}
-          activePointId={activePointId}
-          onPointSelect={setActivePointId}
-        />
+        <ActiveKnowledgePointToc points={article.points} />
       </Box>
     </Box>
   );
@@ -270,24 +287,33 @@ function ReadyArticle({
 
 export function KnowledgeTopicArticle({ major, topic }: Props) {
   const location = useLocation();
+  const absoluteUrl = useAbsoluteUrl();
   const { state, retry } = useKnowledgeArticle(topic);
-  const [copyFeedback, setCopyFeedback] = useState<{ severity: 'success' | 'error'; message: string } | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<{
+    severity: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const handleCopyLink = useCallback(async () => {
     try {
-      const url = new URL(`${location.pathname}${location.search}${location.hash}`, window.location.origin);
-      await navigator.clipboard.writeText(url.href);
+      const url = absoluteUrl(`${location.pathname}${location.search}${location.hash}`);
+      await navigator.clipboard.writeText(url);
       setCopyFeedback({ severity: 'success', message: '页面链接已复制' });
     } catch {
       setCopyFeedback({ severity: 'error', message: '复制失败，请从地址栏复制链接' });
     }
-  }, [location.hash, location.pathname, location.search]);
+  }, [absoluteUrl, location.hash, location.pathname, location.search]);
 
   return (
     <>
       <Box sx={pageHeaderSx}>
         <Breadcrumbs aria-label="知识库面包屑" sx={{ mb: 1.5 }}>
-          <Link component={RouterLink} href={paths.knowledge.root} color="inherit" underline="hover">
+          <Link
+            component={RouterLink}
+            href={paths.knowledge.root}
+            color="inherit"
+            underline="hover"
+          >
             知识库
           </Link>
           <Link
@@ -325,7 +351,6 @@ export function KnowledgeTopicArticle({ major, topic }: Props) {
 
           <Button
             variant="outlined"
-            color="inherit"
             startIcon={<Iconify icon="solar:copy-bold" />}
             onClick={handleCopyLink}
             sx={{ flexShrink: 0 }}
@@ -337,7 +362,9 @@ export function KnowledgeTopicArticle({ major, topic }: Props) {
 
       {state.status === 'loading' ? <ArticleLoading /> : null}
       {state.status === 'error' ? <ArticleError message={state.message} onRetry={retry} /> : null}
-      {state.status === 'ready' ? <ReadyArticle major={major} topic={topic} article={state.article} /> : null}
+      {state.status === 'ready' ? (
+        <ReadyArticle major={major} topic={topic} article={state.article} />
+      ) : null}
 
       <Snackbar
         open={Boolean(copyFeedback)}

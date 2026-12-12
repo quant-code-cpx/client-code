@@ -1,15 +1,15 @@
-import type { SignalRule, EventCalendarResult } from 'src/api/event-study';
+import type { SignalRule } from 'src/api/event-study';
 
 import dayjs from 'dayjs';
-import { useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Grid from '@mui/material/Grid';
 import Stack from '@mui/material/Stack';
-import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
+
+import { useListRequest } from 'src/hooks/use-list-request';
 
 import { listSignalRules, getEventCalendar } from 'src/api/event-study';
 
@@ -22,37 +22,45 @@ import { EventCalendarHeatmap } from './event-calendar-heatmap';
 
 // ----------------------------------------------------------------------
 
+function loadCalendar() {
+  const today = dayjs();
+  return getEventCalendar({
+    startDate: today.subtract(60, 'day').format('YYYYMMDD'),
+    endDate: today.format('YYYYMMDD'),
+  });
+}
+
+async function loadActiveRules(signal: AbortSignal) {
+  const active: SignalRule[] = [];
+  let seen = 0;
+  for (let page = 1; active.length < 5; page += 1) {
+    signal.throwIfAborted();
+    const { items, total } = await listSignalRules({ page, pageSize: 50 }, signal);
+    seen += items.length;
+    active.push(...items.filter((rule) => rule.status === 'ACTIVE'));
+    if (seen >= total) break;
+    if (!items.length) throw new Error('规则列表加载不完整');
+  }
+  return active.slice(0, 5);
+}
+
 export function OverviewTab() {
-  const [calLoading, setCalLoading] = useState(true);
-  const [calendar, setCalendar] = useState<EventCalendarResult | null>(null);
-  const [calError, setCalError] = useState('');
-
-  const [activeRules, setActiveRules] = useState<SignalRule[]>([]);
-  const [rulesLoading, setRulesLoading] = useState(true);
-
-  useEffect(() => {
-    const today = dayjs();
-    const start = today.subtract(60, 'day').format('YYYYMMDD');
-    const end = today.format('YYYYMMDD');
-    getEventCalendar({ startDate: start, endDate: end })
-      .then(setCalendar)
-      .catch((e) => setCalError(e instanceof Error ? e.message : '加载日历失败'))
-      .finally(() => setCalLoading(false));
-
-    listSignalRules({ page: 1, pageSize: 50 })
-      .then((d) => {
-        const items = (d.items ?? []).filter((r) => r.status === 'ACTIVE');
-        setActiveRules(items);
-      })
-      .finally(() => setRulesLoading(false));
-  }, []);
+  const calendar = useListRequest(loadCalendar, { errorMessage: '加载日历失败' });
+  const rules = useListRequest(loadActiveRules, { errorMessage: '加载活跃规则失败' });
 
   return (
     <Stack spacing={3}>
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 8 }}>
-          <DataState loading={calLoading} error={calError} skeletonHeight={360}>
-            {calendar ? <EventCalendarHeatmap data={calendar} /> : null}
+          <DataState
+            loading={calendar.loading}
+            error={calendar.error}
+            onRetry={calendar.reload}
+            empty={!calendar.data?.cells.length}
+            emptyText="该时段暂无事件"
+            skeletonHeight={360}
+          >
+            {calendar.data && <EventCalendarHeatmap data={calendar.data} />}
           </DataState>
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
@@ -64,21 +72,18 @@ export function OverviewTab() {
                   width={18}
                   sx={{ mr: 1, verticalAlign: 'middle', color: 'warning.main' }}
                 />
-                活跃规则 Top {Math.min(5, activeRules.length)}
+                活跃规则
               </Typography>
-              {rulesLoading ? (
-                <Stack spacing={1}>
-                  {[1, 2, 3].map((i) => (
-                    <Skeleton key={i} variant="rectangular" height={56} sx={{ borderRadius: 1 }} />
-                  ))}
-                </Stack>
-              ) : activeRules.length === 0 ? (
-                <Typography variant="body2" color="text.secondary">
-                  暂无活跃规则
-                </Typography>
-              ) : (
+              <DataState
+                loading={rules.loading}
+                error={rules.error}
+                onRetry={rules.reload}
+                empty={!rules.data?.length}
+                emptyText="暂无活跃规则"
+                skeletonHeight={168}
+              >
                 <Stack spacing={1.5}>
-                  {activeRules.slice(0, 5).map((rule) => {
+                  {rules.data?.map((rule) => {
                     const cfg = SIGNAL_TYPE_CONFIG[rule.signalType];
                     return (
                       <Box
@@ -105,7 +110,7 @@ export function OverviewTab() {
                     );
                   })}
                 </Stack>
-              )}
+              </DataState>
             </CardContent>
           </Card>
         </Grid>

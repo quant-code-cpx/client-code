@@ -80,3 +80,13 @@ describe('MUI X Chat projection mappers', () => {
     expect(result.parts).toEqual([{ type: 'text', text: '研究结论' }]);
   });
 });
+
+it('一条回答流式更新时保留未变历史回答的投影引用', () => {
+  const history = agentMessage();
+  const tail = agentMessage({ messageId: 'tail', status: 'STREAMING', contentText: '初' });
+  const first = toChatMessages([history, tail]);
+  const next = toChatMessages([history, { ...tail, contentText: '初稿' }]);
+  expect(next[0]).toBe(first[0]);
+  expect(next[1]).not.toBe(first[1]);
+  expect(next[1].parts).toEqual([{ type: 'text', text: '初稿' }]);
+});

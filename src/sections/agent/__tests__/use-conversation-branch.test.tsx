@@ -399,6 +399,33 @@ describe('useConversation branch projection', () => {
     );
   });
 
+  it('普通分页错误保留消息，重试仍从原游标继续', async () => {
+    vi.spyOn(agentApi, 'getConversation').mockResolvedValue(conversation('answer-3', 5));
+    const list = vi
+      .spyOn(agentApi, 'listMessages')
+      .mockResolvedValueOnce({ ...activeProjection(false), nextBeforeMessageId: 'cursor-v5' })
+      .mockRejectedValueOnce(new Error('更早消息不可用'))
+      .mockResolvedValueOnce({ ...activeProjection(false), items: [], nextBeforeMessageId: null });
+    const { result } = renderHook(() => useConversation(CONVERSATION_ID), { wrapper });
+    await waitFor(() => expect(result.current.hasOlder).toBe(true));
+    const existing = result.current.messages;
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    expect(result.current.loadState).toMatchObject({
+      historyError: '更早消息不可用',
+      historyStatus: 'error',
+      nextBeforeMessageId: 'cursor-v5',
+    });
+    expect(result.current.messages).toEqual(existing);
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    expect(list.mock.calls[2][0].beforeMessageId).toBe('cursor-v5');
+    expect(result.current.loadState).toMatchObject({ historyError: null, historyStatus: 'ready' });
+    expect(result.current.hasOlder).toBe(false);
+  });
+
   it('分页游标遇到 6051 时丢弃旧游标并重读最新首屏', async () => {
     const listMessages = vi
       .spyOn(agentApi, 'listMessages')
@@ -428,5 +455,98 @@ describe('useConversation branch projection', () => {
       activeLeafMessageId: 'answer-1',
       branchVersion: 6,
     });
+  });
+});
+
+describe('会话快照的加载与任务登记', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it.each(['详情先失败', '详情后失败', '消息先失败', '消息后失败'])(
+    '%s时另一资源不能清理错误，且可单独重试',
+    async (order) => {
+      const failure = order.startsWith('详情') ? 'detail' : 'messages';
+      let resolveDetail!: () => void;
+      let resolveMessages!: () => void;
+      const detail = vi
+        .spyOn(agentApi, 'getConversation')
+        .mockResolvedValue(conversation('answer-3', 5))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              resolveDetail = () =>
+                failure === 'detail'
+                  ? reject(new Error('详情出错'))
+                  : resolve(conversation('answer-3', 5));
+            })
+        );
+      const list = vi
+        .spyOn(agentApi, 'listMessages')
+        .mockResolvedValue(activeProjection(false))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              resolveMessages = () =>
+                failure === 'messages'
+                  ? reject(new Error('消息出错'))
+                  : resolve(activeProjection(false));
+            })
+        );
+      const { result } = renderHook(() => useConversation(CONVERSATION_ID), { wrapper });
+      const detailFirst = (failure === 'detail') === order.includes('先');
+      await act(async () => (detailFirst ? resolveDetail() : resolveMessages()));
+      await act(async () => (detailFirst ? resolveMessages() : resolveDetail()));
+      expect(result.current.loadState).toMatchObject(
+        failure === 'detail'
+          ? { detailError: '详情出错', messagesStatus: 'ready' }
+          : { messagesError: '消息出错', detailStatus: 'ready' }
+      );
+      await act(async () =>
+        failure === 'detail' ? result.current.refreshDetail() : result.current.refreshMessages()
+      );
+      expect(detail).toHaveBeenCalledTimes(failure === 'detail' ? 2 : 1);
+      expect(list).toHaveBeenCalledTimes(failure === 'messages' ? 2 : 1);
+      expect(result.current.loadState).toMatchObject({
+        detailError: null,
+        messagesError: null,
+        messagesStatus: 'ready',
+        detailStatus: 'ready',
+      });
+    }
+  );
+  it('旧分支拒绝后不登记活动任务，不回查失败任务；自动重试仍冲突时支持手动重试', async () => {
+    const stale: AgentMessageListSnapshot = {
+      ...activeProjection(false),
+      branchVersion: 4,
+      items: ['RUNNING', 'FAILED'].map((status) => ({
+        ...answer3,
+        messageId: status,
+        run: {
+          runId: status,
+          status,
+          statusVersion: 2,
+          endedAt: null,
+          errorCode: null,
+          errorMessage: null,
+        },
+      })),
+    };
+    vi.spyOn(agentApi, 'getConversation').mockResolvedValue(conversation('answer-3', 5));
+    const list = vi
+      .spyOn(agentApi, 'listMessages')
+      .mockResolvedValueOnce(stale)
+      .mockResolvedValueOnce(stale)
+      .mockResolvedValue(activeProjection(false));
+    const check = vi.spyOn(agentApi, 'getRunStatus').mockRejectedValue(new Error('超时'));
+    const { result } = renderHook(
+      () => ({ view: useConversation(CONVERSATION_ID), state: useAgentState() }),
+      { wrapper }
+    );
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    expect(result.current.view.loadState?.messagesError).toContain('分支不一致');
+    expect(result.current.state.runs).toEqual({ byId: {}, activeRunIdByConversation: {} });
+    expect(check).not.toHaveBeenCalled();
+    await act(async () => result.current.view.refreshMessages());
+    expect(result.current.view.loadState?.messagesStatus).toBe('ready');
+    expect(result.current.state.runs.activeRunIdByConversation).toEqual({});
+    expect(result.current.view.messages.at(-1)?.messageId).toBe('answer-3');
   });
 });

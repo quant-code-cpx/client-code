@@ -73,7 +73,9 @@ export function IndexWeightDistribution({ constituents }: Props) {
         weight: weightedCount > 0 ? weight : null,
         count,
       }))
-      .sort((a, b) => (b.weight ?? Number.NEGATIVE_INFINITY) - (a.weight ?? Number.NEGATIVE_INFINITY));
+      .sort(
+        (a, b) => (b.weight ?? Number.NEGATIVE_INFINITY) - (a.weight ?? Number.NEGATIVE_INFINITY)
+      );
   }, [constituents]);
 
   const maxIndustryWeight = industryRows.find((row) => row.weight != null)?.weight ?? 1;

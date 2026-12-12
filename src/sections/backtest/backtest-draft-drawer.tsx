@@ -27,12 +27,7 @@ type Props = {
   onLoadDraft: (config: Record<string, unknown>, templateId: string) => void;
 };
 
-export function BacktestDraftDrawer({
-  open,
-  onClose,
-  autoSavedDraft,
-  onLoadDraft,
-}: Props) {
+export function BacktestDraftDrawer({ open, onClose, autoSavedDraft, onLoadDraft }: Props) {
   const [snackbarOpen, setSnackbarOpen] = useState(false);
 
   const handleLoad = (draft: StrategyDraft) => {
@@ -122,11 +117,7 @@ export function BacktestDraftDrawer({
         onClose={() => setSnackbarOpen(false)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >
-        <Alert
-          severity="success"
-          onClose={() => setSnackbarOpen(false)}
-          sx={{ width: '100%' }}
-        >
+        <Alert severity="success" onClose={() => setSnackbarOpen(false)} sx={{ width: '100%' }}>
           已恢复「上次编辑」
         </Alert>
       </Snackbar>

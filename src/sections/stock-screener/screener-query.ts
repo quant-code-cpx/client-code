@@ -51,11 +51,7 @@ export function resolveStrategySelection(item: StrategyItem): {
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
   };
-  const {
-    sortBy: nestedSortBy,
-    sortOrder: nestedSortOrder,
-    ...filters
-  } = rawFilters;
+  const { sortBy: nestedSortBy, sortOrder: nestedSortOrder, ...filters } = rawFilters;
   const sortBy = item.sortBy ?? nestedSortBy ?? 'totalMv';
   const rawSortOrder = item.sortOrder ?? nestedSortOrder;
 

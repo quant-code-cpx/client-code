@@ -75,8 +75,7 @@ describe('MarketChangeDistributionChart', () => {
     await user.click(screen.getByRole('button', { name: '触发刷新' }));
 
     expect(await screen.findByTestId('market-overview-chart')).toBeInTheDocument();
-    expect(screen.getByText(/涨停\s*2\s*家/)).toBeInTheDocument();
-    expect(screen.getByText(/跌停\s*1\s*家/)).toBeInTheDocument();
+    expect(screen.queryByText(/涨停|跌停/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(lastChartProps().series).toEqual([{ name: '家数', data: [8, 1, 12] }]);
     expect(lastChartProps().options.xaxis.categories).toEqual(['-1~0', '0~1', '1~2']);

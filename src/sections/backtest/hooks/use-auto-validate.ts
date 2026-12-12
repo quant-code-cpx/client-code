@@ -35,6 +35,7 @@ export function useAutoValidate({
   onError,
 }: UseAutoValidateArgs) {
   const requestIdRef = useRef(0);
+  const [validationError, setValidationError] = useState('');
   const [validating, setValidating] = useState(false);
   const [validatedHash, setValidatedHash] = useState('');
   const [validation, setValidation] = useState<ValidateBacktestRunResponse | null>(null);
@@ -48,6 +49,7 @@ export function useAutoValidate({
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     setValidating(true);
+    setValidationError('');
 
     try {
       const response = await validateRun(query);
@@ -59,6 +61,7 @@ export function useAutoValidate({
     } catch (err) {
       const message = err instanceof Error ? err.message : '校验失败';
       if (requestIdRef.current === requestId) {
+        setValidationError(message);
         onError?.(message);
         // Clear stale result so panel exits "正在重新校验" state
         setValidation(null);
@@ -87,10 +90,12 @@ export function useAutoValidate({
   const resetValidation = useCallback(() => {
     setValidation(null);
     setValidatedHash('');
+    setValidationError('');
   }, []);
 
   return {
     validation,
+    validationError,
     validating,
     validateNow,
     setValidation,

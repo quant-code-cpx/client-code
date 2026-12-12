@@ -1,9 +1,12 @@
 import { act, waitFor, renderHook } from '@testing-library/react';
 
 import {
+  listNewNoteDrafts,
   readResearchNoteDraft,
   writeResearchNoteDraft,
 } from 'src/utils/research-note-draft-storage';
+
+import { deferred } from 'src/test/deferred';
 
 vi.mock('src/api/research-note', () => ({
   createNote: vi.fn(),
@@ -50,16 +53,6 @@ const latestDraft: AutosavePayload = {
   tags: ['研究', '异步'],
 };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 function renderAutosave(userId: number | null, onRestore = vi.fn()) {
   return renderHook(() =>
     useNoteAutosave({
@@ -82,6 +75,81 @@ afterEach(() => {
 });
 
 describe('useNoteAutosave — 本地草稿', () => {
+  it.each([
+    [{ title: ' ' }, '请填写标题'],
+    [{ title: '文'.repeat(101) }, '标题最多 100 个字符'],
+    [{ content: '' }, '请填写正文'],
+    [{ content: '文'.repeat(10001) }, '正文最多 10,000 个字符'],
+    [{ tags: Array.from({ length: 11 }, (_, i) => String(i)) }, '最多添加 10 个标签'],
+    [{ tags: ['a'.repeat(31)] }, '每个标签最多 30 个字符'],
+  ] as const)('保存前校验字段并保留本地草稿 %#', async (patch, message) => {
+    const { result } = renderAutosave(7);
+    const payload = { ...draft, ...patch, tags: [...('tags' in patch ? patch.tags : draft.tags)] };
+    await act(async () => {
+      result.current.schedule(payload);
+      await result.current.flush();
+    });
+    expect(result.current.status).toBe('invalid');
+    expect(result.current.errorMsg).toBe(message);
+    expect(updateNote).not.toHaveBeenCalled();
+    expect(readResearchNoteDraft(7, 12)).toMatchObject(payload);
+  });
+
+  it('新建笔记各自暂存，创建 A 完成后 B 草稿仍可恢复', async () => {
+    const pending = deferred<ResearchNote>();
+    vi.mocked(createNote).mockReturnValueOnce(pending.promise);
+    const options = { noteId: null, userId: 7, initial, debounceMs: 60000 };
+    const a = renderHook(() => useNoteAutosave(options));
+    const b = renderHook(() => useNoteAutosave(options));
+    let saving!: Promise<void>;
+    const incomplete = { ...initial, content: '保留 B' };
+    await act(async () => {
+      a.result.current.schedule({ ...initial, title: '只有标题' });
+      await a.result.current.flush();
+      a.result.current.schedule(draft);
+      saving = a.result.current.flush();
+      b.result.current.schedule(incomplete);
+      await b.result.current.flush();
+    });
+    expect(listNewNoteDrafts(7)).toHaveLength(2);
+    await act(async () => {
+      pending.resolve(savedNote);
+      await saving;
+    });
+    expect(listNewNoteDrafts(7)).toHaveLength(1);
+    const c = renderHook(() => useNoteAutosave(options));
+    expect(c.result.current.restorableDraft).toMatchObject(incomplete);
+    expect(listNewNoteDrafts(8)).toHaveLength(0);
+  });
+
+  it('旧标签页保存完成不删其他标签页更新过的本地修订', async () => {
+    writeResearchNoteDraft(7, 12, draft);
+    const pending = deferred<ResearchNote>();
+    vi.mocked(updateNote).mockReturnValueOnce(pending.promise);
+    const { result } = renderAutosave(7);
+    await act(async () => {
+      result.current.restoreDraft();
+      const save = result.current.flush();
+      writeResearchNoteDraft(7, 12, latestDraft);
+      pending.resolve(savedNote);
+      await save;
+    });
+    expect(readResearchNoteDraft(7, 12)).toMatchObject(latestDraft);
+  });
+
+  it('本地存储失败会独立提示', async () => {
+    const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('quota');
+    });
+    const { result } = renderAutosave(7);
+    await act(async () => {
+      result.current.schedule({ ...draft, content: '' });
+      await result.current.flush();
+    });
+    expect(result.current.storageFailed).toBe(true);
+    fail.mockRestore();
+  });
+
   it('只向当前用户展示草稿，并在恢复时回传完整内容', async () => {
     writeResearchNoteDraft(7, 12, draft);
     const onRestore = vi.fn();

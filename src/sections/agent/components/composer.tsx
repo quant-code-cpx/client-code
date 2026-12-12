@@ -45,13 +45,14 @@ export function Composer({
   const composingRef = useRef(false);
   const trimmedLength = value.trim().length;
   const tooLong = value.length > MAX_MESSAGE_LENGTH;
-  const canSubmit = trimmedLength > 0 && !tooLong && !isSending && !blockedReason;
+  const canSubmit = trimmedLength > 0 && !tooLong && !isSending && !isRunning && !blockedReason;
   const helperText = useMemo(() => {
     if (tooLong) return `已超过 ${MAX_MESSAGE_LENGTH.toLocaleString()} 字限制`;
     if (blockedReason) return blockedReason;
+    if (isRunning) return '研究进行中，可先编辑下一条问题';
     if (recovered && value.length > 0) return '已恢复未发送草稿';
     return 'Enter 发送 · Shift + Enter 换行';
-  }, [blockedReason, recovered, tooLong, value.length]);
+  }, [blockedReason, isRunning, recovered, tooLong, value.length]);
 
   return (
     <Box

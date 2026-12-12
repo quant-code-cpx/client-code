@@ -10,7 +10,9 @@ import {
   removeHolding,
   updateHolding,
   queryTradeLog,
+  deleteRiskRule,
   getPerformance,
+  deletePortfolio,
   tradeLogSummary,
   recordPortfolioTrade,
   listPortfolioCashEvents,
@@ -28,6 +30,20 @@ vi.mock('../client', () => ({ apiClient: { post: vi.fn() } }));
 // ----------------------------------------------------------------------
 
 describe('portfolio holding mutation API contract', () => {
+  it('删除组合、持仓和风控规则使用服务端 success 回执', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ success: true });
+    const deletion = deletePortfolio({ portfolioId: 'p' });
+    const removal = removeHolding({ holdingId: 'h', idempotencyKey: 'remove-h-1' });
+    const rule = deleteRiskRule({ ruleId: 'r' });
+    expectTypeOf(deletion).toEqualTypeOf<Promise<{ success: boolean }>>();
+    expectTypeOf(removal).toEqualTypeOf(deletion);
+    expectTypeOf(rule).toEqualTypeOf(deletion);
+    await expect(Promise.all([deletion, removal, rule])).resolves.toEqual([
+      { success: true },
+      { success: true },
+      { success: true },
+    ]);
+  });
   afterEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
@@ -375,6 +391,20 @@ describe('portfolio analysis API adapters', () => {
     });
   });
 
+  it('保留跳过原因、不可行状态和现金缺口', async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      portfolioId: 'p',
+      items: [{ tsCode: '000001.SZ', action: 'SKIP', skipReason: 'NO_PRICE', deltaShares: 0 }],
+      summary: { skipCount: 1, cashAfter: -5, isFeasible: false, totalTradingCost: 5 },
+    });
+    const plan = await rebalancePlan({
+      portfolioId: 'p',
+      targets: [{ tsCode: '000001.SZ', targetWeight: 0 }],
+    });
+    expect(plan.actions[0]).toMatchObject({ action: 'SKIP', skipReason: 'NO_PRICE' });
+    expect(plan.summary).toMatchObject({ skipped: 1, isFeasible: false, cashAfter: -5 });
+  });
+
   it('renames server performance metrics and keeps the requested date range', async () => {
     vi.mocked(apiClient.post).mockResolvedValueOnce({
       portfolioId: 'portfolio-1',
@@ -519,13 +549,21 @@ describe('portfolio trade log API adapters', () => {
       ],
     });
 
-    const result = await queryTradeLog({ portfolioId: 'portfolio-1', page: 1, pageSize: 20 });
+    const { signal } = new AbortController();
+    const result = await queryTradeLog(
+      { portfolioId: 'portfolio-1', page: 1, pageSize: 20 },
+      signal
+    );
 
-    expect(apiClient.post).toHaveBeenCalledWith('/api/portfolio/trade-log', {
-      portfolioId: 'portfolio-1',
-      page: 1,
-      pageSize: 20,
-    });
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/api/portfolio/trade-log',
+      {
+        portfolioId: 'portfolio-1',
+        page: 1,
+        pageSize: 20,
+      },
+      signal
+    );
     expect(result.items[0]).toEqual({
       id: 'log-1',
       portfolioId: 'portfolio-1',
@@ -566,11 +604,16 @@ describe('portfolio trade log API adapters', () => {
       },
     ]);
 
-    const result = await tradeLogSummary({ portfolioId: 'portfolio-1' });
+    const { signal } = new AbortController();
+    const result = await tradeLogSummary({ portfolioId: 'portfolio-1' }, signal);
 
-    expect(apiClient.post).toHaveBeenCalledWith('/api/portfolio/trade-log/summary', {
-      portfolioId: 'portfolio-1',
-    });
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/api/portfolio/trade-log/summary',
+      {
+        portfolioId: 'portfolio-1',
+      },
+      signal
+    );
     expect(result).toEqual({
       portfolioId: 'portfolio-1',
       totalTrades: 6,

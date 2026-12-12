@@ -1,10 +1,6 @@
-import { useState, useEffect } from 'react';
-
 import Box from '@mui/material/Box';
 import Grid from '@mui/material/Grid';
 import Alert from '@mui/material/Alert';
-import Stack from '@mui/material/Stack';
-import Button from '@mui/material/Button';
 import Slider from '@mui/material/Slider';
 import Switch from '@mui/material/Switch';
 import Divider from '@mui/material/Divider';
@@ -19,21 +15,17 @@ import { fNumber } from 'src/utils/format-number';
 
 import { Iconify } from 'src/components/iconify';
 
-import {
-  COST_PRESETS,
-  TOOLTIP_TEXTS,
-  getCostPresetId,
-  PRICE_MODE_OPTIONS,
-  REBALANCE_FREQUENCY_OPTIONS,
-} from './constants';
+import { BacktestCostConfig } from './backtest-cost-config';
+import { TOOLTIP_TEXTS, PRICE_MODE_OPTIONS, REBALANCE_FREQUENCY_OPTIONS } from './constants';
 
 import type { BacktestRunForm } from './types';
-import type { CostPresetId } from './constants';
 
 // ----------------------------------------------------------------------
 
 interface BacktestExecutionConfigProps {
   form: BacktestRunForm;
+  costRevision?: number;
+  onCostValidChange?: (valid: boolean) => void;
   fieldErrors?: Record<string, string>;
   onChange: (updates: Partial<BacktestRunForm>) => void;
 }
@@ -59,15 +51,7 @@ function InfoTooltip({ text }: { text: string }) {
   );
 }
 
-function LabelWithTooltip({
-  id,
-  label,
-  tooltip,
-}: {
-  id?: string;
-  label: string;
-  tooltip: string;
-}) {
+function LabelWithTooltip({ id, label, tooltip }: { id?: string; label: string; tooltip: string }) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
       <Typography id={id} variant="caption" sx={{ color: 'text.secondary' }}>
@@ -139,35 +123,16 @@ function SwitchRow({
 
 export function BacktestExecutionConfig({
   form,
+  costRevision,
+  onCostValidChange,
   fieldErrors,
   onChange,
 }: BacktestExecutionConfigProps) {
-  const detectedCostPreset = getCostPresetId(form);
-  const [costMode, setCostMode] = useState<CostPresetId>(detectedCostPreset);
-
-  useEffect(() => {
-    setCostMode(detectedCostPreset);
-  }, [detectedCostPreset]);
-
   const singleStockCapital = form.initialCapital * form.maxWeightPerStock;
   const maxCapitalUsage = singleStockCapital * form.maxPositions;
   const leverageRatio = form.initialCapital > 0 ? maxCapitalUsage / form.initialCapital : 0;
   const leverageWarning = leverageRatio > 1;
   const getFieldError = (path: string) => fieldErrors?.[path] ?? '';
-
-  const handleCostPresetChange = (_: unknown, presetId: CostPresetId | null) => {
-    if (!presetId) return;
-    setCostMode(presetId);
-
-    const preset = COST_PRESETS.find((item) => item.id === presetId);
-    if (preset) {
-      onChange({
-        commissionRate: preset.commissionRate,
-        stampDutyRate: preset.stampDutyRate,
-        minCommission: preset.minCommission,
-      });
-    }
-  };
 
   return (
     <>
@@ -253,93 +218,14 @@ export function BacktestExecutionConfig({
 
       <Divider sx={{ my: 3 }} />
 
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.5 }}>
-        <SectionTitle title="交易成本" />
-        <Button
-          size="small"
-          startIcon={<Iconify icon="solar:restart-bold" width={16} />}
-          onClick={() => {
-            const preset = COST_PRESETS[0];
-            setCostMode(preset.id);
-            onChange({
-              commissionRate: preset.commissionRate,
-              stampDutyRate: preset.stampDutyRate,
-              minCommission: preset.minCommission,
-              slippageBps: 5,
-            });
-          }}
-        >
-          还原默认
-        </Button>
-      </Stack>
-
-      <Grid container spacing={2}>
-        <Grid size={{ xs: 12 }}>
-          <ToggleButtonGroup
-            value={costMode}
-            exclusive
-            size="small"
-            onChange={handleCostPresetChange}
-          >
-            {COST_PRESETS.map((preset) => (
-              <ToggleButton key={preset.id} value={preset.id}>
-                {preset.label}
-              </ToggleButton>
-            ))}
-            <ToggleButton value="CUSTOM">自定义</ToggleButton>
-          </ToggleButtonGroup>
-        </Grid>
-
-        {costMode === 'CUSTOM' ? (
-          <>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <TextField
-                label="手续费率"
-                type="number"
-                fullWidth
-                size="small"
-                value={form.commissionRate}
-                error={Boolean(getFieldError('commissionRate'))}
-                helperText={getFieldError('commissionRate') || '0.0003 = 万 3'}
-                slotProps={{ htmlInput: { step: 0.0001, min: 0 } }}
-                onChange={(event) => onChange({ commissionRate: Number(event.target.value) })}
-              />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <TextField
-                label="印花税率"
-                type="number"
-                fullWidth
-                size="small"
-                value={form.stampDutyRate}
-                error={Boolean(getFieldError('stampDutyRate'))}
-                helperText={getFieldError('stampDutyRate') || '卖出时收取'}
-                slotProps={{ htmlInput: { step: 0.0001, min: 0 } }}
-                onChange={(event) => onChange({ stampDutyRate: Number(event.target.value) })}
-              />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <TextField
-                label="最低手续费（元）"
-                type="number"
-                fullWidth
-                size="small"
-                value={form.minCommission}
-                error={Boolean(getFieldError('minCommission'))}
-                helperText={getFieldError('minCommission') || '每笔交易最低费用'}
-                onChange={(event) => onChange({ minCommission: Number(event.target.value) })}
-              />
-            </Grid>
-          </>
-        ) : (
-          <Grid size={{ xs: 12 }}>
-            <Alert severity="info">
-              当前成本档位：手续费 {(form.commissionRate * 10000).toFixed(2)} / 万，印花税{' '}
-              {(form.stampDutyRate * 10000).toFixed(2)} / 万，最低手续费 {form.minCommission} 元。
-            </Alert>
-          </Grid>
-        )}
-
+      <BacktestCostConfig
+        key={costRevision}
+        form={form}
+        fieldErrors={fieldErrors}
+        onChange={onChange}
+        onCostValidChange={onCostValidChange}
+      />
+      <Grid container spacing={2} sx={{ mt: 2 }}>
         <Grid size={{ xs: 12 }}>
           <LabelWithTooltip
             id="backtest-slippage-label"
@@ -412,8 +298,9 @@ export function BacktestExecutionConfig({
             fullWidth
             size="small"
             value={form.minDaysListed}
+            disabled={form.universe !== 'ALL_A'}
             error={Boolean(getFieldError('minDaysListed'))}
-            helperText={getFieldError('minDaysListed') || '过滤次新股，默认 60 天'}
+            helperText={getFieldError('minDaysListed') || '仅在全市场股票池生效，默认 60 天'}
             onChange={(event) => onChange({ minDaysListed: Number(event.target.value) })}
           />
         </Grid>

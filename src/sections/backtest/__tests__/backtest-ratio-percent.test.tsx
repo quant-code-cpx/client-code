@@ -50,6 +50,17 @@ describe('backtest ratio percentage rendering', () => {
     expect(screen.getByText('+23.4%')).toBeInTheDocument();
   });
 
+  it('持仓市值或浮盈亏缺失时保留空值，不显示虚假盈亏', () => {
+    renderWithProviders(
+      <BacktestPositionsTable
+        items={[{ ...position, marketValue: null, unrealizedPnl: null }]}
+        loading={false}
+      />
+    );
+    expect(screen.getAllByText('—')).toHaveLength(2);
+    expect(screen.queryByText('+0')).not.toBeInTheDocument();
+  });
+
   it('renders position weights as percentage values', () => {
     renderWithProviders(<BacktestPositionsTable items={[position]} loading={false} />);
 

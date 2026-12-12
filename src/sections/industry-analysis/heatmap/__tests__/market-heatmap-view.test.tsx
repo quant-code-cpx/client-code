@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/react';
 
@@ -23,12 +24,18 @@ vi.mock('src/api/market', () => ({
 vi.mock('../heatmap-scatter-chart', () => ({
   HeatmapScatterChart: ({
     sectors,
+    topGainersByGroup,
     onSectorClick,
   }: {
     sectors: SectorFlowItem[];
+    topGainersByGroup: unknown;
     onSectorClick: (sector: SectorFlowItem) => void;
   }) => (
-    <button type="button" onClick={() => onSectorClick(sectors[0])}>
+    <button
+      type="button"
+      data-ranking={JSON.stringify(topGainersByGroup)}
+      onClick={() => onSectorClick(sectors[0])}
+    >
       打开行业详情
     </button>
   ),
@@ -103,6 +110,38 @@ describe('MarketHeatmapView scatter detail', () => {
     ]);
   });
 
+  it('显式刷新树形图发起新请求，散点换日后清空旧涨幅榜', async () => {
+    function Harness() {
+      const [day, setDay] = useState('20260808');
+      const [version, setVersion] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setDay('20260809')}>
+            换日
+          </button>
+          <button type="button" onClick={() => setVersion((n) => n + 1)}>
+            重新加载
+          </button>
+          <MarketHeatmapView embedded tradeDate={day} refreshKey={version} />
+        </>
+      );
+    }
+    const { user } = renderWithProviders(<Harness />);
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '树形图' }));
+    await waitFor(() => expect(apiMock.fetchHeatmapData).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('button', { name: '重新加载' }));
+    await waitFor(() => expect(apiMock.fetchHeatmapData).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole('button', { name: '散点图' }));
+    expect(
+      screen.getByRole('button', { name: '打开行业详情' }).getAttribute('data-ranking')
+    ).toContain('平安银行');
+    await user.click(screen.getByRole('button', { name: '换日' }));
+    expect(screen.getByRole('button', { name: '打开行业详情' })).toHaveAttribute(
+      'data-ranking',
+      '{}'
+    );
+  });
   it('首次停留散点点击行业时按需补全个股与映射数据', async () => {
     const user = userEvent.setup();
     renderWithProviders(<MarketHeatmapView embedded tradeDate="20260808" />);

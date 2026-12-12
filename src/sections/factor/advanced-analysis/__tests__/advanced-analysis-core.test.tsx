@@ -1,19 +1,15 @@
 import { act, waitFor, renderHook } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
+
+import { defaultTradeDate } from '../../factor-trade-date';
 import { useAnalysisHistory } from '../use-analysis-history';
 import { HISTORY_MAX, HISTORY_STORAGE_KEY } from '../constants';
 import { useAdvancedAnalysisRun } from '../use-advanced-analysis-run';
-import { f4, fPct, parseTsCodes, presetToRange, defaultTradeDate, extractErrorMessage } from '../utils';
+import { f4, fPct, parseTsCodes, presetToRange, extractErrorMessage } from '../utils';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
+const auth = vi.hoisted(() => ({ userProfile: { id: 7 } }));
+vi.mock('src/auth', () => ({ useAuth: () => auth }));
 
 describe('advanced-analysis core utilities', () => {
   afterEach(() => {
@@ -93,13 +89,15 @@ describe('useAdvancedAnalysisRun', () => {
 });
 
 describe('useAnalysisHistory', () => {
+  const userKey = HISTORY_STORAGE_KEY + ':7';
   beforeEach(() => {
+    auth.userProfile = { id: 7 };
     localStorage.clear();
   });
 
   it('loads valid storage, persists a bounded history, then removes and clears entries', async () => {
     localStorage.setItem(
-      HISTORY_STORAGE_KEY,
+      userKey,
       JSON.stringify([
         {
           id: 'stored',
@@ -128,7 +126,7 @@ describe('useAnalysisHistory', () => {
       }
     });
     expect(result.current.items).toHaveLength(HISTORY_MAX);
-    expect(JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) ?? '[]')).toHaveLength(HISTORY_MAX);
+    expect(JSON.parse(localStorage.getItem(userKey) ?? '[]')).toHaveLength(HISTORY_MAX);
 
     const removedId = result.current.items[0].id;
     act(() => result.current.remove(removedId));
@@ -136,11 +134,32 @@ describe('useAnalysisHistory', () => {
 
     act(() => result.current.clear());
     expect(result.current.items).toEqual([]);
-    expect(localStorage.getItem(HISTORY_STORAGE_KEY)).toBe('[]');
+    expect(localStorage.getItem(userKey)).toBe('[]');
+  });
+
+  it('不会加载无归属历史，切换用户时隔离历史', () => {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([{ id: 'old' }]));
+    const { result, rerender } = renderHook(() => useAnalysisHistory());
+    expect(result.current.items).toEqual([]);
+    act(() =>
+      result.current.add({
+        type: 'optimization',
+        request: {},
+        summary: '模型',
+        status: 'success',
+        elapsedMs: 1,
+      })
+    );
+    auth.userProfile = { id: 8 };
+    rerender();
+    expect(result.current.items).toEqual([]);
+    auth.userProfile = { id: 7 };
+    rerender();
+    expect(result.current.items[0]?.summary).toBe('模型');
   });
 
   it('recovers from malformed storage', async () => {
-    localStorage.setItem(HISTORY_STORAGE_KEY, '{bad-json');
+    localStorage.setItem(userKey, '{bad-json');
     const { result } = renderHook(() => useAnalysisHistory());
     await waitFor(() => expect(result.current.items).toEqual([]));
   });

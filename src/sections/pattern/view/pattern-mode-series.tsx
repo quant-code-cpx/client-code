@@ -20,7 +20,7 @@ import { searchBySeries } from 'src/api/pattern';
 import { DatePicker } from 'src/components/date-picker';
 import { StockSearchAutocomplete } from 'src/components/stock-search-autocomplete';
 
-import { dateToYmd, normalizeSeries, parseSeriesInput } from './pattern-mode-utils';
+import { dateToYmd, seriesError, normalizeSeries, parseSeriesInput } from './pattern-mode-utils';
 import {
   PatternMiniChart,
   PatternResultsList,
@@ -50,20 +50,29 @@ export function PatternModeSeries() {
   const [result, setResult] = useState<Awaited<ReturnType<typeof searchBySeries>> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const extractVersion = useRef(0);
   const pastedSeries = parseSeriesInput(rawInput);
-  const pasteNormalized = normalizeSeries(pastedSeries);
-  const tooFewPaste = pastedSeries.length > 0 && pastedSeries.length < 5;
+  const pasteError = rawInput.trim() ? seriesError(pastedSeries) : '';
+  const pasteNormalized = pastedSeries.length && !pasteError ? normalizeSeries(pastedSeries) : null;
+  const activeSeries = source === 'paste' ? pasteNormalized : extractedSeries;
+  const canSearch = !!activeSeries && !loading;
 
-  const activeSeries =
-    source === 'paste' ? (pastedSeries.length >= 5 ? pasteNormalized : null) : extractedSeries;
-
-  const canSearch = !!activeSeries && activeSeries.length >= 5 && !loading;
+  const resetSeries = useCallback(() => {
+    extractVersion.current += 1;
+    abortRef.current?.abort();
+    setLoading(false);
+    setResult(null);
+    setError('');
+    setExtractLoading(false);
+    setExtractError('');
+    setExtractedSeries(null);
+  }, []);
 
   const handleExtract = useCallback(async () => {
     if (!extractStock || !extractStart || !extractEnd) return;
+    resetSeries();
+    const id = extractVersion.current;
     setExtractLoading(true);
-    setExtractError('');
-    setExtractedSeries(null);
     try {
       const data = await stockDetailApi.chart({
         tsCode: extractStock.tsCode,
@@ -72,18 +81,21 @@ export function PatternModeSeries() {
         startDate: dateToYmd(extractStart),
         endDate: dateToYmd(extractEnd),
       });
-      const closes = data.items.map((item) => item.close).filter((value): value is number => value !== null);
-      if (closes.length < 5) {
-        setExtractError('该区间交易日不足 5 个，请扩大区间。');
+      if (id !== extractVersion.current) return;
+      const closes = data.items.map((item) => item.close ?? Number.NaN);
+      const invalid = seriesError(closes, true);
+      if (invalid) {
+        setExtractError(invalid);
       } else {
         setExtractedSeries(normalizeSeries(closes));
       }
     } catch (err) {
+      if (id !== extractVersion.current) return;
       setExtractError(err instanceof Error ? err.message : '提取序列失败');
     } finally {
-      setExtractLoading(false);
+      if (id === extractVersion.current) setExtractLoading(false);
     }
-  }, [extractStock, extractStart, extractEnd]);
+  }, [extractStock, extractStart, extractEnd, resetSeries]);
 
   const handleSearch = useCallback(async () => {
     if (!canSearch || !activeSeries) return;
@@ -114,7 +126,13 @@ export function PatternModeSeries() {
     }
   }, [canSearch, activeSeries, filters]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      extractVersion.current += 1;
+      abortRef.current?.abort();
+    },
+    []
+  );
 
   return (
     <Stack spacing={3}>
@@ -130,7 +148,7 @@ export function PatternModeSeries() {
             onChange={(_, value: SeriesSource | null) => {
               if (value) {
                 setSource(value);
-                setResult(null);
+                resetSeries();
               }
             }}
             size="small"
@@ -149,17 +167,13 @@ export function PatternModeSeries() {
                 value={rawInput}
                 onChange={(event) => {
                   setRawInput(event.target.value);
-                  setResult(null);
+                  resetSeries();
                 }}
                 placeholder="例如 10, 11, 10.5, 12, 11.8, 13, 12.5"
                 fullWidth
               />
-              {tooFewPaste && (
-                <Alert severity="warning">
-                  请至少输入 5 个价格点位（当前 {pastedSeries.length} 个）。
-                </Alert>
-              )}
-              {pastedSeries.length >= 5 && (
+              {pasteError && <Alert severity="warning">{pasteError}</Alert>}
+              {pasteNormalized && (
                 <Box>
                   <Typography
                     variant="caption"
@@ -182,7 +196,7 @@ export function PatternModeSeries() {
                   value={extractStock}
                   onChange={(item) => {
                     setExtractStock(item);
-                    setExtractedSeries(null);
+                    resetSeries();
                   }}
                   sx={{ width: 240 }}
                 />
@@ -191,7 +205,7 @@ export function PatternModeSeries() {
                   value={extractStart ? dayjs(extractStart) : null}
                   onChange={(value) => {
                     setExtractStart(value?.format('YYYY-MM-DD') ?? '');
-                    setExtractedSeries(null);
+                    resetSeries();
                   }}
                 />
                 <DatePicker
@@ -199,7 +213,7 @@ export function PatternModeSeries() {
                   value={extractEnd ? dayjs(extractEnd) : null}
                   onChange={(value) => {
                     setExtractEnd(value?.format('YYYY-MM-DD') ?? '');
-                    setExtractedSeries(null);
+                    resetSeries();
                   }}
                 />
                 <Button

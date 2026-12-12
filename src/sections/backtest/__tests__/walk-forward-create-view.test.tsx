@@ -31,7 +31,7 @@ vi.mock('src/sections/backtest/walk-forward-create-mode-tabs', () => ({
   WalkForwardCreateModeTabs: ({
     onChange,
   }: {
-    onChange: (mode: 'WF_ROLLING' | 'WF_ANCHORED' | 'ROLLING') => void;
+    onChange: (mode: 'WF_ROLLING' | 'ROLLING') => void;
   }) => (
     <div role="tablist" aria-label="walk forward create mode tabs">
       <button type="button" role="tab" onClick={() => onChange('WF_ROLLING')}>
@@ -88,14 +88,11 @@ describe('WalkForwardCreateView', () => {
     await waitFor(() =>
       expect(createWalkForwardRun).toHaveBeenCalledWith({
         name: undefined,
-        mode: 'WF',
-        windowMode: 'ROLLING',
         baseStrategyType: 'SCREENING_ROTATION',
         baseStrategyConfig: {
           rankBy: 'totalMv',
           rankOrder: 'desc',
           topN: 20,
-          minDaysListed: 60,
         },
         paramSearchSpace: { topN: { type: 'range', min: 5, max: 25, step: 5 } },
         fullStartDate: '20180101',
@@ -108,18 +105,31 @@ describe('WalkForwardCreateView', () => {
         universe: 'HS300',
         initialCapital: 1_000_000,
         rebalanceFrequency: 'MONTHLY',
-        purgeDays: 0,
-        embargoDays: 0,
-        minOosTrades: 0,
       })
     );
     expect(routerPush).toHaveBeenCalledWith('/backtest/walk-forward/wf-1');
+  });
+
+  it('切换到均线策略时清除旧搜索空间，未选择股票时不允许提交', async () => {
+    const { user } = renderWithProviders(<WalkForwardCreateView />);
+    const submit = screen.getByRole('button', { name: '提交 Walk-Forward 任务' });
+    await user.click(screen.getByRole('button', { name: '启用 topN 搜索' }));
+    expect(submit).toBeEnabled();
+    await user.click(screen.getByRole('combobox', { name: '策略类型' }));
+    await user.click(screen.getByRole('option', { name: '均线择时' }));
+    expect(screen.getByText('请选择均线择时的标的股票')).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+    await user.click(screen.getByRole('combobox', { name: '策略类型' }));
+    await user.click(screen.getByRole('option', { name: '选股轮动' }));
+    expect(submit).toBeDisabled();
+    expect(createWalkForwardRun).not.toHaveBeenCalled();
   });
 
   it('uses the dedicated Rolling API body after mode switching', async () => {
     const { user } = renderWithProviders(<WalkForwardCreateView />);
 
     await user.click(screen.getByRole('tab', { name: '滚动窗口' }));
+    expect(screen.getByRole('spinbutton', { name: /步进天数/ })).toBeDisabled();
     expect(screen.getByText('Rolling 窗口设置')).toBeInTheDocument();
     expect(screen.queryByText('防泄漏与最小样本约束')).not.toBeInTheDocument();
 
@@ -134,7 +144,6 @@ describe('WalkForwardCreateView', () => {
           rankBy: 'totalMv',
           rankOrder: 'desc',
           topN: 20,
-          minDaysListed: 60,
         },
         rollingParamSpace: { topN: { type: 'range', min: 5, max: 25, step: 5 } },
         startDate: '20180101',

@@ -42,7 +42,6 @@ export function AlertLimitMainstreamBar({ items, topN = 10, onIndustryClick }: P
   const data = useMemo(() => countByIndustry(items).slice(0, topN), [items, topN]);
   const max = data.reduce((m, d) => Math.max(m, d.up), 1);
 
-  // 数据缺失（后端 BE-1 未上线）
   const hasIndustry = items.some((it) => it.industry);
 
   return (
@@ -57,7 +56,7 @@ export function AlertLimitMainstreamBar({ items, topN = 10, onIndustryClick }: P
 
         {!hasIndustry ? (
           <Typography variant="body2" sx={{ color: 'text.disabled', textAlign: 'center', py: 4 }}>
-            等待后端字段：industry
+            当前记录缺少行业信息
           </Typography>
         ) : data.length === 0 ? (
           <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center', py: 4 }}>

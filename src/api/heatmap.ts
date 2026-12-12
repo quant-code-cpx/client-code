@@ -54,7 +54,10 @@ export type HeatmapSectorSummary = {
 
 /** 涨跌分布统计（由 computeDistribution 从 HeatmapItem[] 计算） */
 export type HeatmapDistribution = {
+  /** 固定涨幅 / 跌幅阈值 9.9%，不代表实际封板状态。 */
   limitUp: number;
+  /** -5% 位于 [-5,-4) 内，单独统计避免边界遗漏。 */
+  strongDownCount?: number;
   limitDown: number;
   upCount: number;
   downCount: number;

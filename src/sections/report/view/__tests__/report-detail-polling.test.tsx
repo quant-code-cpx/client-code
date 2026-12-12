@@ -3,6 +3,7 @@ import type * as ReactRouterDomModule from 'react-router-dom';
 
 import { act, screen } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { ReportDetailView } from '../report-detail-view';
@@ -20,14 +21,6 @@ vi.mock('src/api/report', async (importOriginal) => {
   const actual = await importOriginal<typeof ReportApiModule>();
   return { ...actual, getReportDetail: mocks.getReportDetail };
 });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
 
 const pendingReport: ReportApiModule.Report = {
   id: 'report-pending',

@@ -1,7 +1,7 @@
 import type { LabelColor } from 'src/components/label/types';
 
 import { varAlpha } from 'minimal-shared/utils';
-import { memo, useState, useCallback } from 'react';
+import { memo, useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -20,16 +20,17 @@ import { CONFIG } from 'src/config-global';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
-import { Markdown } from 'src/components/markdown/markdown';
 
+import { Markdown } from './agent-markdown';
 import { CitationList } from './citation-list';
 import { ThinkingPanel } from './thinking-panel';
-import { BlockRenderer } from './blocks/block-renderer';
+import { ParsedMessageBlocks } from './blocks/block-renderer';
 import { groupCitationSources } from '../lib/evidence-display';
 import { ModelFailureDiagnostics } from './model-failure-diagnostics';
 import { parseSupportedMessageBlock } from '../lib/message-block-guards';
 
 import type {
+  AgentAnswerAction,
   AgentMessageEntity,
   AgentRunProjection,
   AgentMessageSiblingGroup,
@@ -38,10 +39,11 @@ import type {
 type MessageItemProps = {
   message: AgentMessageEntity;
   run: AgentRunProjection | null;
-  onRegenerate: (messageId: string) => void;
+  currentModel?: string | null;
+  actionDisabledReason?: string | null;
+  onRegenerate: (messageId: string, action: AgentAnswerAction) => void;
   onRetry: (message: AgentMessageEntity) => void;
   onSaveReport: (runId: string) => void;
-  onContinue: () => void;
   onRetryFinalSnapshot: () => void;
   siblingGroup?: AgentMessageSiblingGroup;
   canMutateMessage?: boolean;
@@ -67,10 +69,11 @@ function statusColor(status: AgentMessageEntity['status']): LabelColor {
 function MessageItemComponent({
   message,
   run,
+  currentModel,
+  actionDisabledReason,
   onRegenerate,
   onRetry,
   onSaveReport,
-  onContinue,
   onRetryFinalSnapshot,
   siblingGroup,
   canMutateMessage = true,
@@ -96,14 +99,19 @@ function MessageItemComponent({
       : null;
   const runId = message.run?.runId ?? matchingRun?.runId ?? null;
   const runStatusVersion = message.run?.statusVersion ?? matchingRun?.statusVersion;
-  const hasMarkdownBlock = message.contentBlocks.some((input) => {
-    const result = parseSupportedMessageBlock(input);
-    return result.ok && result.block.type === 'MARKDOWN';
-  });
+  const parsedBlocks = useMemo(
+    () => message.contentBlocks.map(parseSupportedMessageBlock),
+    [message.contentBlocks]
+  );
+  const hasMarkdownBlock = parsedBlocks.some(
+    (result) => result.ok && result.block.type === 'MARKDOWN'
+  );
   const canRegenerate =
     canMutateMessage &&
     message.role === 'ASSISTANT' &&
     ['COMPLETED', 'FAILED', 'CANCELLED'].includes(message.status);
+  const canResume = Boolean(message.run?.runId) && matchingRun?.canRetry !== false;
+  const sourceModel = message.modelName ?? matchingRun?.failureDiagnostics?.model ?? '原模型';
   const canSaveReport =
     isAssistant &&
     message.status === 'COMPLETED' &&
@@ -310,11 +318,11 @@ function MessageItemComponent({
 
         {isAssistant && runId ? (
           <ThinkingPanel
+            key={runId}
             runId={runId}
             statusVersion={runStatusVersion}
             messageStatus={message.status}
             run={matchingRun}
-            onContinue={onContinue}
           />
         ) : null}
 
@@ -379,23 +387,16 @@ function MessageItemComponent({
 
         {isAssistant && !streaming && message.contentBlocks.length > 0 ? (
           <Stack spacing={1.5} sx={{ mt: message.contentText && !hasMarkdownBlock ? 1.5 : 0 }}>
-            {message.contentBlocks.map((block, index) => (
-              <BlockRenderer
-                key={
-                  typeof block.blockId === 'string'
-                    ? block.blockId
-                    : `${message.messageId}-block-${index}`
-                }
-                block={block}
-                context={{
-                  messageId: message.messageId,
-                  runId: message.run?.runId,
-                  streaming: false,
-                  richBlocksEnabled: CONFIG.agentRichBlocksEnabled,
-                  citations: message.citations,
-                }}
-              />
-            ))}
+            <ParsedMessageBlocks
+              blocks={parsedBlocks}
+              context={{
+                messageId: message.messageId,
+                runId: message.run?.runId,
+                streaming: false,
+                richBlocksEnabled: CONFIG.agentRichBlocksEnabled,
+                citations: message.citations,
+              }}
+            />
           </Stack>
         ) : null}
 
@@ -403,6 +404,8 @@ function MessageItemComponent({
 
         <Stack
           className="agent-message-actions"
+          useFlexGap
+          flexWrap="wrap"
           direction="row"
           spacing={0.5}
           alignItems="center"
@@ -411,7 +414,7 @@ function MessageItemComponent({
             pt: isAssistant ? 1 : 0,
             borderTop: isAssistant ? 1 : 0,
             borderColor: 'divider',
-            opacity: { xs: 1, md: 0.64 },
+            opacity: message.status === 'FAILED' ? 1 : { xs: 1, md: 0.64 },
             transition: theme.transitions.create('opacity', {
               duration: theme.transitions.duration.short,
             }),
@@ -425,15 +428,48 @@ function MessageItemComponent({
               </IconButton>
             </Tooltip>
           ) : null}
-          {canRegenerate ? (
-            <Tooltip title="重新生成">
-              <IconButton
+          {canRegenerate && message.status === 'FAILED' ? (
+            <>
+              {canResume ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={Boolean(actionDisabledReason)}
+                  onClick={() => onRegenerate(message.messageId, 'CONTINUE')}
+                  sx={{ maxWidth: 1, overflowWrap: 'anywhere' }}
+                >
+                  用 {sourceModel} 继续
+                </Button>
+              ) : null}
+              <Button
                 size="small"
-                aria-label="重新生成回答"
-                onClick={() => onRegenerate(message.messageId)}
+                variant="outlined"
+                disabled={Boolean(actionDisabledReason)}
+                onClick={() => onRegenerate(message.messageId, 'REGENERATE')}
+                sx={{ maxWidth: 1, overflowWrap: 'anywhere' }}
               >
-                <Iconify icon="solar:restart-bold" width={17} />
-              </IconButton>
+                用 {currentModel ?? '当前模型'} 重新回答
+              </Button>
+              <Typography variant="caption" sx={{ color: 'text.secondary', width: 1 }}>
+                {actionDisabledReason ??
+                  (canResume
+                    ? '继续会复用可用的研究资料，重新回答会从头执行研究。'
+                    : '暂无可用检查点，重新回答会从头执行研究。')}
+              </Typography>
+            </>
+          ) : canRegenerate ? (
+            <Tooltip title={actionDisabledReason ?? '重新生成'}>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="重新生成回答"
+                  title={actionDisabledReason ?? undefined}
+                  disabled={Boolean(actionDisabledReason)}
+                  onClick={() => onRegenerate(message.messageId, 'REGENERATE')}
+                >
+                  <Iconify icon="solar:restart-bold" width={17} />
+                </IconButton>
+              </span>
             </Tooltip>
           ) : null}
           {canSaveReport && message.run?.runId ? (
@@ -448,9 +484,18 @@ function MessageItemComponent({
             </Tooltip>
           ) : null}
           {message.deliveryStatus === 'UNSENT' && canMutateMessage ? (
-            <Button size="small" onClick={() => onRetry(message)}>
-              重新发送
-            </Button>
+            <Tooltip title={actionDisabledReason ?? ''}>
+              <span>
+                <Button
+                  size="small"
+                  title={actionDisabledReason ?? undefined}
+                  disabled={Boolean(actionDisabledReason)}
+                  onClick={() => onRetry(message)}
+                >
+                  重新发送
+                </Button>
+              </span>
+            </Tooltip>
           ) : null}
         </Stack>
       </Box>

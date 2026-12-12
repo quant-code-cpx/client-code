@@ -1,168 +1,190 @@
-import path from 'path';
-import { fileURLToPath } from 'url';
+import type { Page, Locator } from '@playwright/test';
 
-import { test, expect } from './fixtures/auth.fixture';
-import { waitForPageReady, waitForSkeletonGone } from './helpers/wait-helpers';
+import { deferred } from '../src/test/deferred';
+import { readSample } from './fixtures/mock-data';
+import { test, expect, expectPost } from './fixtures/offline.fixture';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const stock = readSample('stock');
+const tsCode = '688525.SH';
+const chartPath = '/api/stock/detail/chart';
+const url = '/stock/detail?code=' + tsCode;
+const overview = stock.detail_overview.data;
+const sampleChart = stock.detail_chart.data;
+const chart = ({ period, adjustType }: Record<string, unknown>) => ({
+  ...sampleChart,
+  tsCode,
+  period,
+  adjustType,
+  hasMore: false,
+});
 
-test.describe('Stock Detail Page E2E (688525.SH 科兴制药)', () => {
-  const tsCode = '688525.SH';
-  const screenshotDir = path.join(__dirname, '..', '..', '.gemini', 'antigravity', 'browser_recordings');
+test.beforeEach(({ api }) => {
+  api.set(chartPath, chart);
+  api.set('/api/stock/detail/overview', () => ({
+    ...overview,
+    basic: {
+      ...overview.basic,
+      tsCode,
+      symbol: '688525',
+      name: '样本科技',
+      market: '科创板',
+      exchange: '上交所',
+    },
+  }));
+  const detail = {
+    'money-flow': stock.detail_moneyFlow.data,
+    'today-flow': stock.detail_todayFlow.data,
+    financials: stock.detail_financials.data,
+    shareholders: stock.detail_shareholders.data,
+    'financial-statements': stock.detail_financialStatements.data,
+    'analysis/technical': stock.detail_technicalIndicators.data,
+    'analysis/timing-signals': stock.detail_timingSignals.data,
+    'analysis/chip-distribution': stock.detail_chipDistribution.data,
+    'analysis/relative-strength': stock.detail_relativeStrength.data,
+    'main-money-flow': stock.detail_mainMoneyFlow.data,
+    concepts: stock.detail_concepts.data,
+  };
+  for (const [path, data] of Object.entries(detail))
+    api.set('/api/stock/detail/' + path, () => ({ ...data, tsCode }));
+  api.set('/api/research-note/stock', () => []);
+});
 
-  test('Execute full stock detail test suite', async ({ authedPage }) => {
-    // 收集控制台日志和报错
-    const consoleErrors: string[] = [];
-    authedPage.on('console', (msg) => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(`[Console Error] ${msg.text()}`);
-      }
-    });
+function chartHost(page: Page) {
+  return page.getByRole('img', { name: tsCode + ' K 线行情图' });
+}
 
-    authedPage.on('pageerror', (err) => {
-      consoleErrors.push(`[Page Error] ${err.message}\n${err.stack}`);
-    });
+// KLineCharts 为每个绘图区生成多个图层。按实际绘制过像素的大画布纵坐标去重，排除坐标轴和空覆盖层。
+async function expectPanes(host: Locator, count: number) {
+  await expect(host).toBeVisible();
+  await expect(host).toHaveAttribute('aria-busy', 'false');
+  await expect
+    .poll(() =>
+      host.locator('canvas').evaluateAll((canvases) => {
+        const positions = new Set<number>();
+        for (const node of canvases) {
+          const canvas = node as HTMLCanvasElement;
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width < 200 || rect.height < 60) continue;
+          const pixels = canvas
+            .getContext('2d')
+            ?.getImageData(0, 0, canvas.width, canvas.height).data;
+          if (pixels?.some((value, i) => i % 4 === 3 && value > 0))
+            positions.add(Math.round(rect.top));
+        }
+        return positions.size;
+      })
+    )
+    .toBe(count);
+}
 
-    // SD-688525-001: 访问页面 & 首屏加载
-    console.log('Navigating to stock detail for 688525.SH...');
-    await authedPage.goto(`/stock/detail?code=${tsCode}`);
-    await waitForPageReady(authedPage);
-    await waitForSkeletonGone(authedPage);
-    await authedPage.waitForTimeout(2000); // 确保图表初始化完毕
+test('首屏显示报价、资金流和两块有效绘图区，关闭副图后只保留主图', async ({ page }) => {
+  const body = await expectPost(page, chartPath, () => page.goto(url));
+  expect(body).toMatchObject({ tsCode, period: 'D', adjustType: 'qfq' });
+  await expect(page.getByText('样本科技', { exact: true }).first()).toBeVisible();
+  for (const label of ['今开', '昨收', '最高', '最低', '总市值', '流通市值', '今日资金流向']) {
+    await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
+  }
+  const host = chartHost(page);
+  const sub = page.getByRole('combobox', { name: '副图指标' });
+  await expect(sub).toContainText('VOL');
+  await expectPanes(host, 2);
+  await sub.click();
+  await page.getByRole('option', { name: '无', exact: true }).click();
+  await expectPanes(host, 1);
+  await sub.click();
+  await page.getByRole('option', { name: 'VOL' }).click();
+  await expectPanes(host, 2);
+});
 
-    // 截图保存首屏状态
-    const mainScreenshot = path.join(screenshotDir, '01_market_tab.png');
-    await authedPage.screenshot({ path: mainScreenshot });
-    console.log(`Saved screenshot to ${mainScreenshot}`);
-
-    // 断言股票名称和代码
-    const nameHeader = authedPage.locator('h4').filter({ hasText: '科兴制药' });
-    await expect(nameHeader).toBeVisible();
-    await expect(authedPage.getByText(tsCode)).toBeVisible();
-
-    // SD-688525-002: 验证头部 KPI
-    const statItemValue = authedPage.locator('body');
-    await expect(statItemValue).toContainText('今开');
-    await expect(statItemValue).toContainText('昨收');
-    await expect(statItemValue).toContainText('最高');
-    await expect(statItemValue).toContainText('最低');
-    await expect(statItemValue).toContainText('总市值');
-    await expect(statItemValue).toContainText('流通市值');
-
-    // SD-688525-003: 行情 K 线渲染
-    const candleChart = authedPage.locator('[key*="candle-"]').first();
-    await expect(candleChart).toBeVisible();
-    const volChart = authedPage.locator('[key*="vol-"]').first();
-    await expect(volChart).toBeVisible();
-
-    // SD-688525-004: 周期和复权切换
-    // 切换到 "周"
-    const weekBtn = authedPage.getByRole('button', { name: '周', exact: true });
-    await weekBtn.click();
-    await authedPage.waitForTimeout(1000);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '02_market_tab_weekly.png') });
-
-    // 切换到 "月"
-    const monthBtn = authedPage.getByRole('button', { name: '月', exact: true });
-    await monthBtn.click();
-    await authedPage.waitForTimeout(1000);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '03_market_tab_monthly.png') });
-
-    // 切回 "日"
-    const dayBtn = authedPage.getByRole('button', { name: '日', exact: true });
-    await dayBtn.click();
-    await authedPage.waitForTimeout(1000);
-
-    // SD-688525-005: 资金流向
-    await expect(authedPage.locator('h6', { hasText: '今日资金流向' })).toBeVisible();
-    await expect(authedPage.locator('h6', { hasText: '资金流向' })).toBeVisible();
-
-    // SD-688525-006: 切换至 "分析" Tab 并检查子 Tab
-    console.log('Switching to Analysis Tab...');
-    const analysisTab = authedPage.getByRole('tab', { name: '分析' });
-    await analysisTab.click();
-    await authedPage.waitForTimeout(1500);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '04_analysis_technical.png') });
-
-    // 验证技术指标均线/信号
-    await expect(authedPage.locator('body')).toContainText('多头排列');
-
-    // 择时信号
-    const timingTab = authedPage.getByRole('tab', { name: '择时信号' });
-    await timingTab.click();
-    await authedPage.waitForTimeout(1500);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '05_analysis_timing.png') });
-
-    // 筹码分布
-    const chipTab = authedPage.getByRole('tab', { name: '筹码分布' });
-    await chipTab.click();
-    await authedPage.waitForTimeout(1500);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '06_analysis_chip.png') });
-
-    // 主力资金
-    const mainMoneyTab = authedPage.getByRole('tab', { name: '主力资金' });
-    await mainMoneyTab.click();
-    await authedPage.waitForTimeout(1500);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '07_analysis_main_money.png') });
-
-    // 相对强弱
-    const relativeTab = authedPage.getByRole('tab', { name: '相对强弱' });
-    await relativeTab.click();
-    await authedPage.waitForTimeout(1500);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '08_analysis_relative_strength.png') });
-
-    // SD-688525-007: 切换至 "财务" Tab
-    console.log('Switching to Financials Tab...');
-    const financialsTab = authedPage.getByRole('tab', { name: '财务' });
-    await financialsTab.click();
-    await authedPage.waitForTimeout(1500);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '09_financials_tab.png') });
-    await expect(authedPage.locator('body')).toContainText('关键指标');
-
-    // 切换至 "利润表"
-    const incomeTab = authedPage.getByRole('tab', { name: '利润表' });
-    await incomeTab.click();
-    await authedPage.waitForTimeout(1000);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '10_financials_income.png') });
-
-    // SD-688525-008: 切换至 "公司与股本" Tab
-    console.log('Switching to Company Suite Tab...');
-    const companyTab = authedPage.getByRole('tab', { name: '公司与股本' });
-    await companyTab.click();
-    await authedPage.waitForTimeout(1500);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '11_company_tab.png') });
-    await expect(authedPage.locator('body')).toContainText('成立日期');
-
-    // 十大股东
-    const topHoldersTab = authedPage.getByRole('tab', { name: '十大股东' });
-    await topHoldersTab.click();
-    await authedPage.waitForTimeout(1000);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '12_company_top_holders.png') });
-
-    // SD-688525-009: 测试 "我的研究" 抽屉和 "生成研报" 对话框
-    // 1. 我的研究笔记
-    console.log('Testing My Research Notes drawer...');
-    const notesBtn = authedPage.getByRole('button', { name: '我的研究' });
-    await notesBtn.click();
-    await authedPage.waitForTimeout(1000);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '13_notes_drawer.png') });
-    // 关闭抽屉
-    await authedPage.keyboard.press('Escape');
-    await authedPage.waitForTimeout(500);
-
-    // 2. 生成研报
-    console.log('Testing Generate Report dialog...');
-    const reportBtn = authedPage.getByRole('button', { name: '生成研报' });
-    await reportBtn.click();
-    await authedPage.waitForTimeout(1000);
-    await authedPage.screenshot({ path: path.join(screenshotDir, '14_report_dialog.png') });
-    await authedPage.keyboard.press('Escape');
-
-    // 检查是否有控制台报错
-    if (consoleErrors.length > 0) {
-      console.error('Test detected console errors:', consoleErrors);
-    }
-    expect(consoleErrors.filter(err => err.includes('[Page Error]') || err.includes('failed to load') || err.includes('ErrorBoundary')).length).toBe(0);
+test('延迟响应时保留加载状态，完成后可核对行情表最后一个交易日', async ({ page, api }) => {
+  const gate = deferred<void>();
+  api.set(chartPath, async (body) => {
+    await gate.promise;
+    return chart(body);
   });
+  const host = chartHost(page);
+  try {
+    await expectPost(page, chartPath, () => page.goto(url));
+    await expect(host).toHaveAttribute('aria-busy', 'true');
+  } finally {
+    gate.resolve();
+  }
+  await expectPanes(host, 2);
+  await page.getByText(/查看行情数据表/).click();
+  const last = page
+    .getByRole('table', { name: tsCode + ' 行情数据' })
+    .locator('tbody tr')
+    .first();
+  await expect(last).toContainText('2026-04-17');
+  await expect(last).toContainText('11.01');
+});
+
+test('空序列展示无行情提示', async ({ page, api }) => {
+  api.set(chartPath, (body) => ({ ...chart(body), items: [] }));
+  await page.goto(url);
+  await expect(page.getByText('当前周期暂无可用行情数据')).toBeVisible();
+  await expect(page.getByText(/查看行情数据表/)).toHaveCount(0);
+});
+
+test('周期与复权方式切换均发送对应行情请求并重新绘图', async ({ page }) => {
+  await page.goto(url);
+  const host = chartHost(page);
+  await expectPanes(host, 2);
+  for (const [name, period] of [
+    ['周', 'W'],
+    ['月', 'M'],
+    ['日', 'D'],
+  ]) {
+    const button = page.getByRole('button', { name, exact: true });
+    const body = await expectPost(page, chartPath, () => button.click());
+    expect(body).toMatchObject({ period, tsCode });
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expectPanes(host, 2);
+  }
+  await page.getByRole('combobox', { name: '复权方式' }).click();
+  const body = await expectPost(page, chartPath, () =>
+    page.getByRole('option', { name: '后复权' }).click()
+  );
+  expect(body).toMatchObject({ adjustType: 'hfq', tsCode });
+  await expectPanes(host, 2);
+});
+
+async function showTab(page: Page, name: string, content: string) {
+  await page.getByRole('tab', { name, exact: true }).click();
+  await expect(page.getByText(content, { exact: true }).first()).toBeVisible();
+}
+
+test('分析子页加载真实指标区块', async ({ page }) => {
+  await page.goto(url);
+  await showTab(page, '分析', '均线系统');
+  await showTab(page, '择时信号', '综合择时评分');
+  await showTab(page, '筹码分布', '筹码摘要');
+  await showTab(page, '主力资金', '主力资金流向趋势');
+  await showTab(page, '相对强弱', '相对强弱对比');
+});
+
+test('财务报表与股东明细可切换', async ({ page }) => {
+  await page.goto(url);
+  await showTab(page, '财务', '关键指标');
+  await page.getByRole('tab', { name: '利润表' }).click();
+  await expect(page.getByText(/营业收入/).first()).toBeVisible();
+  await showTab(page, '公司与股本', '公司简介');
+  await showTab(page, '股东', '前十大股东');
+});
+
+test('可打开和关闭研究笔记及报告对话框', async ({ page }) => {
+  await page.goto(url);
+  const body = await expectPost(page, '/api/research-note/stock', () =>
+    page.getByRole('button', { name: '我的研究' }).click()
+  );
+  expect(body).toMatchObject({ tsCode });
+  const drawer = page.getByRole('heading', { name: '我的研究 · 样本科技' });
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await page.getByRole('button', { name: '生成研报' }).click();
+  const title = page.getByText('生成量化报告', { exact: true });
+  await expect(title).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(title).toBeHidden();
 });

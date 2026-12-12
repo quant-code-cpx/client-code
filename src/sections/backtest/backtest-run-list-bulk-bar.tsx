@@ -8,6 +8,8 @@ import Typography from '@mui/material/Typography';
 
 import { Iconify } from 'src/components/iconify';
 
+import { canCompareCount, COMPARISON_COUNT_HINT } from './utils/comparison-selection';
+
 // ----------------------------------------------------------------------
 
 interface BacktestRunListBulkBarProps {
@@ -34,6 +36,7 @@ export function BacktestRunListBulkBar({
   backendActionsReady = false,
 }: BacktestRunListBulkBarProps) {
   if (selectedCount === 0) return null;
+  const canCompare = canCompareCount(selectedCount);
 
   return (
     <Paper
@@ -54,11 +57,17 @@ export function BacktestRunListBulkBar({
     >
       <Typography variant="body2" sx={{ flexGrow: 1, fontWeight: 600 }}>
         已选 {selectedCount} 项
+        {!canCompare && (
+          <Typography component="span" variant="body2" role="status" sx={{ ml: 1 }}>
+            {COMPARISON_COUNT_HINT}
+          </Typography>
+        )}
       </Typography>
 
       <Button
         size="small"
         variant="contained"
+        disabled={!canCompare}
         onClick={onAddComparison}
         startIcon={<Iconify icon="solar:chart-square-bold" width={16} />}
       >

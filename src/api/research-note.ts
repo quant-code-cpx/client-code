@@ -32,8 +32,9 @@ export type ResearchNoteQuery = {
   pageSize?: number;
   sortBy?: 'createdAt' | 'updatedAt';
   sortOrder?: 'asc' | 'desc';
-  /** v2 扩展，等后端就绪后启用 */
-  dateRange?: 'today' | '7d' | '30d' | 'month';
+  /** 创建日期范围，后端按 UTC 自然日计算，含首尾两日。 */
+  since?: string;
+  until?: string;
   pinnedOnly?: boolean;
   hasStock?: boolean;
 };
@@ -71,8 +72,11 @@ export function deleteNote(id: number) {
   return apiClient.post<{ message: string }>('/api/research-note/delete', { id });
 }
 
-export function getUserTags() {
-  return apiClient.post<{ tags: string[] }>('/api/research-note/tags');
+export async function getUserTags() {
+  const { tags } = await apiClient.post<{ tags: Array<{ tag: string; count: number } | string> }>(
+    '/api/research-note/tags'
+  );
+  return { tags: tags.map((item) => (typeof item === 'string' ? item : item.tag)) };
 }
 
 /** BE returns { notes, total }; adapter unwraps to flat array */

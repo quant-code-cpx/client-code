@@ -126,18 +126,44 @@ export type MetricDefinition = {
 export type SubscriptionMetricCatalog = {
   catalogVersion: string;
   metrics: MetricDefinition[];
-  warnings?: Array<{ code: string; message: string }>;
+  warning?: { code: 'CATALOG_VERSION_UPDATED'; message: string };
 };
+
+type SignalReadings = Record<string, number | string | boolean | null>;
 
 export type SubscriptionHitEvidence = {
   tsCode: string;
-  metricId: string;
-  metricLabel: string;
-  operator: string;
-  previousValue?: number | string | null;
-  currentValue?: number | string | null;
-  compareValue?: number | string | [number, number];
+  kind: 'MATCH' | 'ENTER' | 'EXIT' | 'EVENT';
   reason: string;
+  details: {
+    asOfTradeDate?: string;
+    filters?: ScreenerFilters;
+    conditions?: Array<{
+      factorId: string;
+      label: string;
+      operator: FactorRuleOperator;
+      compareValue: number | [number, number];
+      currentValue: number | null;
+      percentile: number | null;
+    }>;
+    eventTradeDate?: string;
+    minSatisfied?: number;
+    events?: Array<{
+      metricId: string;
+      eventType: SignalEventType;
+      semanticsVersion?: string;
+      strength: number | null;
+      evidence: {
+        displayName?: string;
+        previous?: SignalReadings;
+        current?: SignalReadings;
+        parameters?: SignalReadings;
+      } | null;
+    }>;
+    ruleType?: SubscriptionRuleType;
+    ruleVersion?: number;
+    tradeDate?: string;
+  };
 };
 
 export type SubscriptionPreviewResult = {
@@ -154,8 +180,14 @@ export type SubscriptionPreviewResult = {
   executionMs: number;
 };
 
-export type SubscriptionHit = SubscriptionHitEvidence & {
-  id: number;
+export type SubscriptionHit = {
+  id: string;
+  subscriptionId: number;
+  logId: number;
+  tsCode: string;
+  eventKey: string;
+  eventTradeDate?: string | null;
+  evidence: SubscriptionHitEvidence;
   kind: 'ENTER' | 'EXIT' | 'EVENT';
   tradeDate: string;
   createdAt: string;
@@ -170,13 +202,7 @@ export type SubscriptionHitsResult = {
 
 export type SubscriptionRunStatus = {
   jobId: string;
-  status:
-    | 'QUEUED'
-    | 'RUNNING'
-    | 'SUCCESS'
-    | 'FAILED'
-    | 'SKIPPED_DATA_NOT_READY'
-    | 'NOT_FOUND';
+  status: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'SKIPPED_DATA_NOT_READY' | 'NOT_FOUND';
   subscriptionId?: number | null;
   logId?: number | null;
   errorCode?: string | null;
@@ -225,6 +251,8 @@ export type ScreenerSubscription = {
   lastRunAt: string | null;
   lastEvaluatedTradeDate?: string | null;
   lastRunResult: {
+    runKey?: string;
+    ruleVersion?: number;
     tradeDate: string;
     matchCount: number;
     newEntryCount: number;
@@ -237,6 +265,8 @@ export type ScreenerSubscription = {
 };
 
 export type SubscriptionLog = {
+  runKey?: string | null;
+  status: 'QUEUED' | 'RUNNING' | 'SKIPPED_DATA_NOT_READY' | 'FAILED' | 'SUCCESS';
   id: number;
   tradeDate: string;
   matchCount: number;
@@ -282,18 +312,12 @@ export type UpdateSubscriptionRequest = Partial<CreateSubscriptionRequest> & {
 export type ValidateSubscriptionRuleRequest = {
   id?: number;
   ruleSpec?: SubscriptionRuleSpec;
-  triggerSpec?: Partial<SubscriptionTriggerSpec>;
-  catalogVersion?: string;
   filters?: Partial<ScreenerFilters>;
   strategyId?: number;
 };
 
 export type ValidateSubscriptionRuleResult = {
-  ruleFingerprint?: string;
-  catalogVersion?: string;
-  valid?: boolean;
-  warnings?: Array<{ code: string; message: string }>;
-  hasDuplicate?: boolean;
+  hasDuplicate: boolean;
   similarSubscriptions?: Array<{ id: number; name: string; similarity: string }>;
 };
 
@@ -336,9 +360,13 @@ export function getSubscriptionRunStatus(jobId: string) {
   return apiClient.post<SubscriptionRunStatus>('/api/screener-subscription/run/status', { jobId });
 }
 
-export function getSubscriptionMetrics(sources?: MetricDefinition['source'][]) {
+export function getSubscriptionMetrics(
+  sources?: MetricDefinition['source'][],
+  catalogVersion?: string
+) {
   return apiClient.post<SubscriptionMetricCatalog>('/api/screener-subscription/metrics', {
     sources,
+    catalogVersion,
   });
 }
 

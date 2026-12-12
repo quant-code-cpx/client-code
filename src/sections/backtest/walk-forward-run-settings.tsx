@@ -16,28 +16,81 @@ import { Iconify } from 'src/components/iconify';
 import { DatePicker } from 'src/components/date-picker';
 
 import { WalkForwardWindowPreview } from './walk-forward-window-preview';
-import { WalkForwardAdvancedFields } from './walk-forward-advanced-fields';
+import { estimateCalendarCoverageDays, computeTotalParamCombinations } from './walk-forward-utils';
 import {
   UNIVERSE_OPTIONS,
   BENCHMARK_OPTIONS,
-  OPTIMIZE_METRIC_OPTIONS,
+  WF_OPTIMIZE_METRIC_OPTIONS,
   REBALANCE_FREQUENCY_OPTIONS,
 } from './constants';
 
-import type { CreateWalkForwardFormState } from './types';
+import type { WalkForwardStrategy, CreateWalkForwardFormState } from './types';
 
 // ----------------------------------------------------------------------
 
 type Props = {
   form: CreateWalkForwardFormState;
   submitting: boolean;
-  onChange: (patch: Partial<CreateWalkForwardFormState>) => void;
+  onChange: (patch: Partial<Omit<CreateWalkForwardFormState, keyof WalkForwardStrategy>>) => void;
   onSubmit: () => void;
 };
 
+function positiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function validationMessage(form: CreateWalkForwardFormState, stepDays: number) {
+  const { inSampleDays, outOfSampleDays, paramSearchSpace, fullStartDate, fullEndDate } = form;
+  if (form.baseStrategyType === 'MA_CROSS_SINGLE' && !form.baseStrategyConfig.tsCode.trim())
+    return '请选择均线择时的标的股票';
+  if (form.baseStrategyType === 'FACTOR_RANKING' && !form.baseStrategyConfig.factorName.trim())
+    return '请选择排序因子';
+  const entries = Object.values(paramSearchSpace);
+  if (!entries.length) return '请至少启用一个参数搜索空间';
+  for (const item of entries) {
+    if (item.type === 'enum') {
+      const values = item.values ?? [];
+      if (
+        !values.length ||
+        values.length > 100 ||
+        values.some((v) => !positiveInteger(v)) ||
+        new Set(values).size !== values.length
+      ) {
+        return '每组枚举请输入 1 至 100 个不重复的正整数';
+      }
+    } else if (
+      !positiveInteger(item.min) ||
+      !positiveInteger(item.max) ||
+      !positiveInteger(item.step) ||
+      item.min > item.max
+    ) {
+      return '区间和步长须为正整数，最小值不得大于最大值';
+    }
+  }
+  if (computeTotalParamCombinations(paramSearchSpace) > 1000) return '参数组合不得超过 1000 组';
+  if (
+    !positiveInteger(inSampleDays) ||
+    inSampleDays < 60 ||
+    inSampleDays > 2520 ||
+    !positiveInteger(outOfSampleDays) ||
+    outOfSampleDays < 20 ||
+    outOfSampleDays > 504 ||
+    !positiveInteger(stepDays) ||
+    stepDays < 20 ||
+    stepDays > 504
+  )
+    return '请按标注范围设置窗口和步进天数';
+  const days = estimateCalendarCoverageDays(fullStartDate, fullEndDate);
+  if (!days || days < inSampleDays + outOfSampleDays) return '请选择可生成完整窗口的日期区间';
+  if (form.initialCapital < 1000 || !Number.isFinite(form.initialCapital))
+    return '初始资金不得低于 1000 元';
+  return '';
+}
+
 export function WalkForwardRunSettings({ form, submitting, onChange, onSubmit }: Props) {
   const isRollingMode = form.mode === 'ROLLING';
-  const hasSearchSpace = Object.keys(form.paramSearchSpace).length > 0;
+  const stepDays = isRollingMode ? form.outOfSampleDays : form.stepDays;
+  const issue = validationMessage(form, stepDays);
 
   return (
     <>
@@ -52,9 +105,7 @@ export function WalkForwardRunSettings({ form, submitting, onChange, onSubmit }:
               <DatePicker
                 label="全量开始日期"
                 value={form.fullStartDate ? dayjs(form.fullStartDate) : null}
-                onChange={(value) =>
-                  onChange({ fullStartDate: value?.format('YYYY-MM-DD') ?? '' })
-                }
+                onChange={(value) => onChange({ fullStartDate: value?.format('YYYY-MM-DD') ?? '' })}
                 sx={{ width: '100%' }}
               />
               <DatePicker
@@ -72,7 +123,7 @@ export function WalkForwardRunSettings({ form, submitting, onChange, onSubmit }:
               type="number"
               value={form.inSampleDays}
               onChange={(event) => onChange({ inSampleDays: Number(event.target.value) })}
-              helperText={isRollingMode ? 'Rolling 优化回看窗口' : '60–2520 交易日'}
+              helperText="60–2520 自然日"
             />
             <TextField
               fullWidth
@@ -81,16 +132,17 @@ export function WalkForwardRunSettings({ form, submitting, onChange, onSubmit }:
               type="number"
               value={form.outOfSampleDays}
               onChange={(event) => onChange({ outOfSampleDays: Number(event.target.value) })}
-              helperText={isRollingMode ? 'Rolling 每段持有/评估周期' : '20–504 交易日'}
+              helperText="20–504 自然日"
             />
             <TextField
               fullWidth
               size="small"
               label="步进天数"
               type="number"
-              value={form.stepDays}
+              value={stepDays}
+              disabled={isRollingMode}
               onChange={(event) => onChange({ stepDays: Number(event.target.value) })}
-              helperText="20–504 交易日"
+              helperText={isRollingMode ? '与持有期相同' : '20–504 自然日'}
             />
 
             <FormControl size="small" fullWidth>
@@ -103,7 +155,7 @@ export function WalkForwardRunSettings({ form, submitting, onChange, onSubmit }:
                 value={form.optimizeMetric}
                 onChange={(event) => onChange({ optimizeMetric: event.target.value })}
               >
-                {OPTIMIZE_METRIC_OPTIONS.map((option) => (
+                {WF_OPTIMIZE_METRIC_OPTIONS.map((option) => (
                   <MenuItem key={option.value} value={option.value}>
                     {option.label}
                   </MenuItem>
@@ -114,28 +166,13 @@ export function WalkForwardRunSettings({ form, submitting, onChange, onSubmit }:
         </CardContent>
       </Card>
 
-      {!isRollingMode && (
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <WalkForwardAdvancedFields
-              purgeDays={form.purgeDays}
-              embargoDays={form.embargoDays}
-              minOosTrades={form.minOosTrades}
-              onChange={onChange}
-            />
-          </CardContent>
-        </Card>
-      )}
-
       <Box sx={{ mb: 3 }}>
         <WalkForwardWindowPreview
           fullStartDate={form.fullStartDate}
           fullEndDate={form.fullEndDate}
           inSampleDays={form.inSampleDays}
           outOfSampleDays={form.outOfSampleDays}
-          stepDays={form.stepDays}
-          purgeDays={isRollingMode ? 0 : form.purgeDays}
-          embargoDays={isRollingMode ? 0 : form.embargoDays}
+          stepDays={stepDays}
           paramSearchSpace={form.paramSearchSpace}
         />
       </Box>
@@ -219,24 +256,20 @@ export function WalkForwardRunSettings({ form, submitting, onChange, onSubmit }:
         fullWidth
         variant="contained"
         size="large"
-        disabled={submitting || !hasSearchSpace}
+        disabled={submitting || !!issue}
         onClick={onSubmit}
         startIcon={<Iconify icon="solar:play-circle-bold" width={20} />}
       >
-        {submitting
-          ? '提交中…'
-          : isRollingMode
-            ? '提交 Rolling 任务'
-            : '提交 Walk-Forward 任务'}
+        {submitting ? '提交中…' : isRollingMode ? '提交 Rolling 任务' : '提交 Walk-Forward 任务'}
       </Button>
 
-      {!hasSearchSpace && (
+      {issue && (
         <Typography
           variant="caption"
-          color="text.disabled"
+          color="text.secondary"
           sx={{ mt: 1, display: 'block', textAlign: 'center' }}
         >
-          请至少启用一个参数搜索空间
+          {issue}
         </Typography>
       )}
     </>

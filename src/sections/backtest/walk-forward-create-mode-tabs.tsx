@@ -1,14 +1,13 @@
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
-import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 
 import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
 
-export type WalkForwardCreateMode = 'WF_ROLLING' | 'WF_ANCHORED' | 'ROLLING';
+export type WalkForwardCreateMode = 'WF_ROLLING' | 'ROLLING';
 
 type Props = {
   value: WalkForwardCreateMode;
@@ -32,17 +31,6 @@ export function WalkForwardCreateModeTabs({ value, onChange }: Props) {
           iconPosition="start"
           label="滚动 WF"
         />
-        <Tooltip title="后端 windowMode=ANCHORED 就绪后开放；当前先保留入口" placement="top">
-          <span>
-            <Tab
-              disabled
-              value="WF_ANCHORED"
-              icon={<Iconify icon="solar:shield-warning-bold" width={18} />}
-              iconPosition="start"
-              label="锚定 WF"
-            />
-          </span>
-        </Tooltip>
         <Tab
           value="ROLLING"
           icon={<Iconify icon="solar:history-bold" width={18} />}
@@ -52,8 +40,7 @@ export function WalkForwardCreateModeTabs({ value, onChange }: Props) {
       </Tabs>
 
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-        滚动 WF 用样本内/样本外切片验证稳健性；Rolling
-        窗口复用独立后端端点，适合固定持有期滚动优化。
+        滚动 WF 可配置步进天数。滚动窗口按固定持有期步进。
       </Typography>
     </Box>
   );

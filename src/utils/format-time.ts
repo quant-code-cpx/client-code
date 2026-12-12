@@ -108,11 +108,31 @@ export function fToNow(date: DatePickerFormat): string {
  *   fmtTradeDate('20240115', 'MM-DD')   // → '01-15'
  *   fmtTradeDate('20240115', 'MM/DD')   // → '01/15'
  */
-export function fmtTradeDate(d: string, fmt = 'YYYY-MM-DD'): string {
-  if (!d) return d;
-  if (/^\d{8}$/.test(d)) return dayjs(d, 'YYYYMMDD').format(fmt);
-  if (d.includes('T')) return dayjs(d).format(fmt);
-  return dayjs(d).format(fmt);
+export function fmtTradeDate(
+  d: string | null | undefined,
+  fmt = 'YYYY-MM-DD',
+  fallback = '—'
+): string {
+  return parseTradeDate(d)?.format(fmt) ?? fallback;
+}
+
+/** 两个缺失或非法日期都没有可比的交易日。 */
+export function isSameTradeDate(
+  first: string | null | undefined,
+  second: string | null | undefined
+): boolean {
+  const date = parseTradeDate(first);
+  return date != null && date.valueOf() === parseTradeDate(second)?.valueOf();
+}
+
+/** 交易日是日历日期。序列化的 UTC 午夜保留日期部分，真实时间戳使用 fDateTime。 */
+export function parseTradeDate(value: string | null | undefined): Dayjs | null {
+  if (typeof value !== 'string' || !value) return null;
+  const compact = /^\d{8}$/.test(value);
+  const date = value.includes('T') ? value.split('T')[0] : value;
+  if (date !== value && !Number.isFinite(Date.parse(value))) return null;
+  const parsed = dayjs(date, compact ? 'YYYYMMDD' : 'YYYY-MM-DD', true);
+  return parsed.isValid() ? parsed : null;
 }
 
 // ----------------------------------------------------------------------

@@ -1,7 +1,5 @@
 import type { BuySignal, ScreenerFilters } from 'src/api/screener';
 
-import type { HeadCell } from './types';
-
 // ----------------------------------------------------------------------
 // 默认筛选条件（空 = 无限制）
 // ----------------------------------------------------------------------
@@ -56,242 +54,10 @@ export const SORT_OPTIONS = [
   { value: 'debtToAssets', label: '资产负债率' },
 ] as const;
 
-// ----------------------------------------------------------------------
-// 结果表格列配置
-// ----------------------------------------------------------------------
-
-export const SCREENER_HEAD_CELLS: HeadCell[] = [
-  {
-    id: 'name',
-    label: '股票名称/代码',
-    sortable: false,
-    minWidth: 180,
-    sticky: true,
-    defaultVisible: true,
-  },
-  {
-    id: 'close',
-    label: '最新价',
-    sortable: false,
-    align: 'right',
-    minWidth: 90,
-    defaultVisible: true,
-  },
-  {
-    id: 'pctChg',
-    label: '涨跌幅',
-    sortable: true,
-    align: 'right',
-    minWidth: 90,
-    defaultVisible: true,
-  },
-  {
-    id: 'totalMv',
-    label: '总市值',
-    sortable: true,
-    align: 'right',
-    minWidth: 100,
-    defaultVisible: true,
-  },
-  {
-    id: 'peTtm',
-    label: 'PE TTM',
-    sortable: true,
-    align: 'right',
-    minWidth: 80,
-    defaultVisible: true,
-  },
-  { id: 'pb', label: 'PB', sortable: true, align: 'right', minWidth: 80, defaultVisible: true },
-  {
-    id: 'dvTtm',
-    label: '股息率',
-    sortable: true,
-    align: 'right',
-    minWidth: 80,
-    defaultVisible: true,
-  },
-  {
-    id: 'turnoverRate',
-    label: '换手率',
-    sortable: true,
-    align: 'right',
-    minWidth: 80,
-    defaultVisible: true,
-  },
-  { id: 'roe', label: 'ROE', sortable: true, align: 'right', minWidth: 80, defaultVisible: false },
-  {
-    id: 'revenueYoy',
-    label: '营收增速',
-    sortable: true,
-    align: 'right',
-    minWidth: 90,
-    defaultVisible: false,
-  },
-  {
-    id: 'netprofitYoy',
-    label: '净利增速',
-    sortable: true,
-    align: 'right',
-    minWidth: 90,
-    defaultVisible: false,
-  },
-  {
-    id: 'grossMargin',
-    label: '毛利率',
-    sortable: true,
-    align: 'right',
-    minWidth: 80,
-    defaultVisible: false,
-  },
-  {
-    id: 'netMargin',
-    label: '净利率',
-    sortable: true,
-    align: 'right',
-    minWidth: 80,
-    defaultVisible: false,
-  },
-  {
-    id: 'debtToAssets',
-    label: '资产负债率',
-    sortable: true,
-    align: 'right',
-    minWidth: 90,
-    defaultVisible: false,
-  },
-  {
-    id: 'currentRatio',
-    label: '流动比率',
-    sortable: false,
-    align: 'right',
-    minWidth: 80,
-    defaultVisible: false,
-  },
-  {
-    id: 'quickRatio',
-    label: '速动比率',
-    sortable: false,
-    align: 'right',
-    minWidth: 80,
-    defaultVisible: false,
-  },
-  {
-    id: 'ocfToNetprofit',
-    label: 'OCF/净利',
-    sortable: false,
-    align: 'right',
-    minWidth: 90,
-    defaultVisible: false,
-  },
-  {
-    id: 'mainNetInflow5d',
-    label: '5日主力净流入',
-    sortable: true,
-    align: 'right',
-    minWidth: 120,
-    defaultVisible: false,
-  },
-  {
-    id: 'mainNetInflow20d',
-    label: '20日主力净流入',
-    sortable: false,
-    align: 'right',
-    minWidth: 120,
-    defaultVisible: false,
-  },
-  {
-    id: 'buySignalCount',
-    label: '偏多信号',
-    sortable: true,
-    align: 'left',
-    minWidth: 180,
-    defaultVisible: false,
-  },
-  {
-    id: 'psTtm',
-    label: 'PS TTM',
-    sortable: true,
-    align: 'right',
-    minWidth: 80,
-    defaultVisible: false,
-  },
-  {
-    id: 'concepts',
-    label: '概念板块',
-    sortable: false,
-    align: 'left',
-    minWidth: 140,
-    defaultVisible: false,
-  },
-  {
-    id: 'industry',
-    label: '行业',
-    sortable: false,
-    align: 'left',
-    minWidth: 90,
-    defaultVisible: true,
-  },
-  {
-    id: 'market',
-    label: '板块',
-    sortable: false,
-    align: 'left',
-    minWidth: 80,
-    defaultVisible: true,
-  },
-  {
-    id: 'latestFinDate',
-    label: '财报期',
-    sortable: false,
-    align: 'center',
-    minWidth: 100,
-    defaultVisible: false,
-  },
-];
-
-// ----------------------------------------------------------------------
-// 条件字段 → 触发显示的列 ID 映射
-// ----------------------------------------------------------------------
-
-export const FILTER_TO_COLUMN_MAP: Record<string, string[]> = {
-  minRoe: ['roe'],
-  maxRoe: ['roe'],
-  minRevenueYoy: ['revenueYoy'],
-  maxRevenueYoy: ['revenueYoy'],
-  minNetprofitYoy: ['netprofitYoy'],
-  maxNetprofitYoy: ['netprofitYoy'],
-  minGrossMargin: ['grossMargin'],
-  maxGrossMargin: ['grossMargin'],
-  minNetMargin: ['netMargin'],
-  maxNetMargin: ['netMargin'],
-  maxDebtToAssets: ['debtToAssets'],
-  minCurrentRatio: ['currentRatio'],
-  minQuickRatio: ['quickRatio'],
-  minOcfToNetprofit: ['ocfToNetprofit'],
-  minMainNetInflow5d: ['mainNetInflow5d'],
-  minMainNetInflow20d: ['mainNetInflow20d'],
-  minPsTtm: ['psTtm'],
-  maxPsTtm: ['psTtm'],
-  conceptCodes: ['concepts'],
-  northboundOnly: ['mainNetInflow5d'],
-  minBuySignalCount: ['buySignalCount'],
-};
-
-// 排序字段 → 触发显示的列 ID 映射
-export const SORT_TO_COLUMN_MAP: Record<string, string> = {
-  roe: 'roe',
-  revenueYoy: 'revenueYoy',
-  netprofitYoy: 'netprofitYoy',
-  mainNetInflow5d: 'mainNetInflow5d',
-  psTtm: 'psTtm',
-  close: 'close',
-  buySignalCount: 'buySignalCount',
-};
-
 export const BUY_SIGNAL_LABELS: Record<BuySignal, string> = {
   MACD_GOLDEN_CROSS: 'MACD 金叉',
   KDJ_GOLDEN_CROSS: 'KDJ 金叉',
-  MA_BULLISH: '均线多头',
+  MA_BULLISH: '收盘价高于 BOLL 中轨且 DIF 为正',
   BOLL_OVERSOLD: 'BOLL 超卖',
   RSI_OVERSOLD: 'RSI 超卖',
 };
@@ -314,8 +80,8 @@ export const KDJ_SIGNAL_OPTIONS = [
 
 export const RSI_SIGNAL_OPTIONS = [
   { value: '', label: '不限' },
-  { value: 'overbought', label: '超买 (RSI>70)' },
-  { value: 'oversold', label: '超卖 (RSI<30)' },
+  { value: 'overbought', label: '超买 (RSI6 > 80)' },
+  { value: 'oversold', label: '超卖 (RSI6 < 20)' },
 ] as const;
 
 export const BOLL_SIGNAL_OPTIONS = [
@@ -327,6 +93,6 @@ export const BOLL_SIGNAL_OPTIONS = [
 
 export const MA_TREND_OPTIONS = [
   { value: '', label: '不限' },
-  { value: 'bullish', label: '多头排列' },
-  { value: 'bearish', label: '空头排列' },
+  { value: 'bullish', label: '收盘价高于 BOLL 中轨且 DIF 为正' },
+  { value: 'bearish', label: '收盘价低于 BOLL 中轨且 DIF 为负' },
 ] as const;

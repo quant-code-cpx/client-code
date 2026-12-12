@@ -1,12 +1,7 @@
-import type {
-  SyncLogItem,
-  SyncLogQuery,
-  TushareSyncStatus,
-  SyncLogSummaryItem,
-} from 'src/api/tushare-sync';
+import type { SyncLogItem, SyncLogQuery, TushareSyncStatus } from 'src/api/tushare-sync';
 
 import dayjs from 'dayjs';
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -34,6 +29,8 @@ import TableContainer from '@mui/material/TableContainer';
 import LinearProgress from '@mui/material/LinearProgress';
 import TablePagination from '@mui/material/TablePagination';
 
+import { useListRequest } from 'src/hooks/use-list-request';
+
 import { fDateTime, fmtTradeDate } from 'src/utils/format-time';
 
 import { tushareSyncApi } from 'src/api/tushare-sync';
@@ -57,20 +54,69 @@ const SYNC_STATUS_LABEL: Record<string, string> = {
   SKIPPED: '跳过',
 };
 
-type Props = { refreshKey?: number; initialFilters?: Pick<SyncLogQuery, 'task' | 'status' | 'startDate' | 'endDate'> };
+type Props = {
+  refreshKey?: number;
+  initialFilters?: Pick<SyncLogQuery, 'task' | 'status' | 'startDate' | 'endDate'>;
+};
 function formatPayload(payload: Record<string, unknown> | null): string {
   if (!payload) return '';
   return JSON.stringify(payload, null, 2);
 }
 export function SyncLogTab({ refreshKey = 0, initialFilters }: Props) {
-  const [summary, setSummary] = useState<SyncLogSummaryItem[]>([]);
-  const [summaryLoading, setSummaryLoading] = useState(true);
-  const [summaryError, setSummaryError] = useState('');
+  const {
+    data: summaryItems,
+    loading: summaryLoading,
+    error: summaryError,
+    reload: fetchSummary,
+  } = useListRequest(tushareSyncApi.getSyncLogsSummary, {
+    errorMessage: '获取同步日志摘要失败',
+    refreshKey,
+  });
+  const summary = summaryItems ?? [];
+  const successCount = summary.filter((s) => s.lastStatus === 'SUCCESS').length;
+  const failedCount = summary.filter((s) => s.lastStatus === 'FAILED').length;
+  const skippedCount = summary.filter((s) => s.lastStatus === 'SKIPPED').length;
+  const warningCount = summary.filter((s) => s.consecutiveFailures > 0).length;
 
-  const [logs, setLogs] = useState<SyncLogItem[]>([]);
-  const [logsLoading, setLogsLoading] = useState(true);
-  const [logsError, setLogsError] = useState('');
-  const [total, setTotal] = useState(0);
+  const filterKey = JSON.stringify([
+    initialFilters?.task,
+    initialFilters?.status,
+    initialFilters?.startDate,
+    initialFilters?.endDate,
+  ]);
+  return (
+    <Box sx={{ mt: 3 }}>
+      {summaryError && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={fetchSummary}>
+              重试
+            </Button>
+          }
+        >
+          {summaryError}
+          {summary.length > 0 ? '，当前展示上次成功快照。' : ''}
+        </Alert>
+      )}
+
+      <SyncLogSummaryCards
+        loading={summaryLoading}
+        hasError={Boolean(summaryError)}
+        hasSnapshot={summary.length > 0}
+        successCount={successCount}
+        failedCount={failedCount}
+        skippedCount={skippedCount}
+        warningCount={warningCount}
+      />
+
+      <SyncLogDetails key={filterKey} initialFilters={initialFilters} refreshKey={refreshKey} />
+    </Box>
+  );
+}
+
+function SyncLogDetails({ refreshKey, initialFilters }: Props) {
   const [page, setPage] = useState(0);
   const pageSize = 20;
 
@@ -84,84 +130,34 @@ export function SyncLogTab({ refreshKey = 0, initialFilters }: Props) {
     startDate: initialFilters?.startDate ?? '',
     endDate: initialFilters?.endDate ?? '',
   });
-  const initialFilterKey = [
-    initialFilters?.task ?? '',
-    initialFilters?.status ?? '',
-    initialFilters?.startDate ?? '',
-    initialFilters?.endDate ?? '',
-  ].join('|');
-  const previousInitialFilterKey = useRef(initialFilterKey);
   const [payloadDrawer, setPayloadDrawer] = useState<SyncLogItem | null>(null);
 
-  const successCount = summary.filter((s) => s.lastStatus === 'SUCCESS').length;
-  const failedCount = summary.filter((s) => s.lastStatus === 'FAILED').length;
-  const skippedCount = summary.filter((s) => s.lastStatus === 'SKIPPED').length;
-  const warningCount = summary.filter((s) => s.consecutiveFailures > 0).length;
-
-  const fetchSummary = useCallback(async () => {
-    setSummaryLoading(true);
-    setSummaryError('');
-    try {
-      const data = await tushareSyncApi.getSyncLogsSummary();
-      setSummary(data);
-    } catch (err) {
-      setSummaryError(err instanceof Error ? err.message : '获取同步日志摘要失败');
-    } finally {
-      setSummaryLoading(false);
-    }
-  }, []);
-
-  const fetchLogs = useCallback(async () => {
-    setLogsLoading(true);
-    setLogsError('');
-    try {
-      const result = await tushareSyncApi.getSyncLogs({
-        task: appliedFilters.task || undefined,
-        status: (appliedFilters.status as TushareSyncStatus) || undefined,
-        startDate: appliedFilters.startDate || undefined,
-        endDate: appliedFilters.endDate || undefined,
-        page: page + 1,
-        pageSize,
-      });
-      setLogs(result.items);
-      setTotal(result.total);
-    } catch (err) {
-      setLogsError(err instanceof Error ? err.message : '获取同步日志失败');
-    } finally {
-      setLogsLoading(false);
-    }
-  }, [page, pageSize, appliedFilters]);
-
-  useEffect(() => {
-    if (initialFilterKey === previousInitialFilterKey.current) return;
-    previousInitialFilterKey.current = initialFilterKey;
-    const nextFilters = {
-      task: initialFilters?.task ?? '',
-      status: initialFilters?.status ?? '',
-      startDate: initialFilters?.startDate ?? '',
-      endDate: initialFilters?.endDate ?? '',
-    };
-    setFilterTask(nextFilters.task);
-    setFilterStatus(nextFilters.status);
-    setStartDate(nextFilters.startDate);
-    setEndDate(nextFilters.endDate);
-    setAppliedFilters(nextFilters);
-    setPage(0);
-  }, [
-    initialFilterKey,
-    initialFilters?.task,
-    initialFilters?.status,
-    initialFilters?.startDate,
-    initialFilters?.endDate,
-  ]);
-
-  useEffect(() => {
-    fetchSummary();
-  }, [fetchSummary, refreshKey]);
-
-  useEffect(() => {
-    fetchLogs();
-  }, [fetchLogs, refreshKey]);
+  const loadLogs = useCallback(
+    (signal: AbortSignal) =>
+      tushareSyncApi.getSyncLogs(
+        {
+          task: appliedFilters.task || undefined,
+          status: (appliedFilters.status as TushareSyncStatus) || undefined,
+          startDate: appliedFilters.startDate || undefined,
+          endDate: appliedFilters.endDate || undefined,
+          page: page + 1,
+          pageSize,
+        },
+        signal
+      ),
+    [page, pageSize, appliedFilters]
+  );
+  const {
+    data,
+    loading: logsLoading,
+    error: logsError,
+    reload: fetchLogs,
+  } = useListRequest(loadLogs, {
+    errorMessage: '获取同步日志失败',
+    refreshKey,
+  });
+  const logs = data?.items ?? [];
+  const total = data?.total ?? 0;
 
   const handleSearch = () => {
     setPage(0);
@@ -203,32 +199,7 @@ export function SyncLogTab({ refreshKey = 0, initialFilters }: Props) {
   };
 
   return (
-    <Box sx={{ mt: 3 }}>
-      {summaryError && (
-        <Alert
-          severity="error"
-          sx={{ mb: 2 }}
-          action={
-            <Button color="inherit" size="small" onClick={fetchSummary}>
-              重试
-            </Button>
-          }
-        >
-          {summaryError}
-          {summary.length > 0 ? '，当前展示上次成功快照。' : ''}
-        </Alert>
-      )}
-
-      <SyncLogSummaryCards
-        loading={summaryLoading}
-        hasError={Boolean(summaryError)}
-        hasSnapshot={summary.length > 0}
-        successCount={successCount}
-        failedCount={failedCount}
-        skippedCount={skippedCount}
-        warningCount={warningCount}
-      />
-
+    <>
       <Card>
         <Box sx={{ px: 3, py: 2 }}>
           <Stack
@@ -313,9 +284,7 @@ export function SyncLogTab({ refreshKey = 0, initialFilters }: Props) {
           </Stack>
         </Box>
 
-        {logsLoading && logs.length > 0 && (
-          <LinearProgress aria-label="同步日志更新中" />
-        )}
+        {logsLoading && logs.length > 0 && <LinearProgress aria-label="同步日志更新中" />}
         {logsError && (
           <Alert
             severity="error"
@@ -445,18 +414,20 @@ export function SyncLogTab({ refreshKey = 0, initialFilters }: Props) {
           </TableContainer>
         </Scrollbar>
 
-        <TablePagination
-          component="div"
-          count={total}
-          page={page}
-          rowsPerPage={pageSize}
-          rowsPerPageOptions={[20]}
-          onPageChange={(_, newPage) => setPage(newPage)}
-          labelRowsPerPage="每页"
-          labelDisplayedRows={({ from, to, count }) =>
-            `${from}–${to} / 共 ${count !== -1 ? count : `超过 ${to}`} 条`
-          }
-        />
+        {data && (
+          <TablePagination
+            component="div"
+            count={total}
+            page={page}
+            rowsPerPage={pageSize}
+            rowsPerPageOptions={[20]}
+            onPageChange={(_, newPage) => setPage(newPage)}
+            labelRowsPerPage="每页"
+            labelDisplayedRows={({ from, to, count }) =>
+              `${from}–${to} / 共 ${count !== -1 ? count : `超过 ${to}`} 条`
+            }
+          />
+        )}
       </Card>
 
       <Drawer anchor="right" open={payloadDrawer !== null} onClose={() => setPayloadDrawer(null)}>
@@ -493,6 +464,6 @@ export function SyncLogTab({ refreshKey = 0, initialFilters }: Props) {
           </Box>
         </Box>
       </Drawer>
-    </Box>
+    </>
   );
 }

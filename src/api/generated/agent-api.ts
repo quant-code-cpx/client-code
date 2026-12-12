@@ -1273,7 +1273,7 @@ export interface components {
       requiredWatermarks: components["schemas"]["RequiredWatermarkDto"][];
       /** @default stock_research */
       workflowKey: string;
-      /** @default 19 */
+      /** @default 20 */
       workflowVersion: number;
       /**
        * @default MANUAL

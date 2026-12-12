@@ -1,12 +1,8 @@
 import type { IconifyProps } from 'src/components/iconify';
-import type {
-  WalkForwardWindow,
-  WalkForwardRunDetail,
-  WalkForwardEquityPoint,
-} from 'src/api/backtest';
+import type { WalkForwardWindow, WalkForwardRunDetail } from 'src/api/backtest';
 
-import { useState, useEffect, useCallback } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
@@ -20,6 +16,8 @@ import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
 import { RouterLink } from 'src/routes/components';
+
+import { useListRequest } from 'src/hooks/use-list-request';
 
 import { fmtTradeDate } from 'src/utils/format-time';
 
@@ -46,7 +44,7 @@ import {
   STATUS_COLOR,
   STATUS_LABEL,
   STRATEGY_TYPE_LABEL,
-  OPTIMIZE_METRIC_OPTIONS,
+  WF_OPTIMIZE_METRIC_OPTIONS,
 } from '../constants';
 
 import type { BacktestProgressEvent } from '../hooks/use-backtest-job';
@@ -71,49 +69,82 @@ export function WalkForwardDetailView() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [detail, setDetail] = useState<WalkForwardRunDetail | null>(null);
-  const [equity, setEquity] = useState<WalkForwardEquityPoint[]>([]);
+  const [equityVersion, refreshEquity] = useState(0);
+  const loadEquity = useCallback(
+    (signal: AbortSignal) => getWalkForwardEquity(wfRunId ?? '', signal),
+    [wfRunId]
+  );
+  const equity = useListRequest(loadEquity, {
+    errorMessage: '净值曲线加载失败',
+    enabled: !!wfRunId && detail?.wfRunId === wfRunId && detail.status === 'COMPLETED',
+    refreshKey: equityVersion,
+  });
   const [progressEvent, setProgressEvent] = useState<BacktestProgressEvent | null>(null);
   const [selectedWindow, setSelectedWindow] = useState<WalkForwardWindow | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(true);
-  const [loadingEquity, setLoadingEquity] = useState(false);
   const [error, setError] = useState('');
 
-  const loadDetail = useCallback(async () => {
-    if (!wfRunId) {
-      setLoadingDetail(false);
-      return;
-    }
-    setLoadingDetail(true);
-    setError('');
-    try {
-      const d = await getWalkForwardRunDetail(wfRunId);
-      setDetail(d);
-
-      if (d.status === 'COMPLETED') {
-        setLoadingEquity(true);
-        try {
-          const eq = await getWalkForwardEquity(wfRunId);
-          setEquity(eq.points ?? []);
-        } catch {
-          // equity not ready
-        } finally {
-          setLoadingEquity(false);
-        }
-      } else {
-        setEquity([]);
+  const requestVersion = useRef(0);
+  const pending = useRef(false);
+  const loadDetail = useCallback(
+    async (background = false) => {
+      if (background && pending.current) return;
+      const version = ++requestVersion.current;
+      if (!wfRunId) {
+        setLoadingDetail(false);
+        return;
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '获取详情失败');
-    } finally {
-      setLoadingDetail(false);
-    }
-  }, [wfRunId]);
+      pending.current = true;
+      if (!background) setLoadingDetail(true);
+      setError('');
+      try {
+        const d = await getWalkForwardRunDetail(wfRunId);
+        if (requestVersion.current !== version) return;
+        if (!d) throw new Error('任务不存在');
+        setDetail(d);
+
+        if (d.status === 'COMPLETED') refreshEquity((versionKey) => versionKey + 1);
+      } catch (err) {
+        if (requestVersion.current === version)
+          setError(err instanceof Error ? err.message : '获取详情失败');
+      } finally {
+        if (requestVersion.current === version) {
+          pending.current = false;
+          setLoadingDetail(false);
+        }
+      }
+    },
+    [wfRunId]
+  );
 
   useEffect(() => {
+    setDetail(null);
+    setProgressEvent(null);
+    setSelectedWindow(null);
     void loadDetail();
+    return () => {
+      requestVersion.current += 1;
+      pending.current = false;
+    };
   }, [loadDetail]);
 
+  useEffect(() => {
+    if (
+      detail?.status !== 'RUNNING' &&
+      detail?.status !== 'QUEUED' &&
+      detail?.status !== 'CANCEL_REQUESTED'
+    )
+      return undefined;
+    const timer = window.setInterval(() => {
+      void loadDetail(true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [detail?.status, loadDetail]);
+
   useBacktestJob(detail?.jobId, {
+    onReconnect: () => {
+      void loadDetail(true);
+    },
     onProgress: (evt) => {
       setProgressEvent(evt);
       setDetail((prev) =>
@@ -142,7 +173,7 @@ export function WalkForwardDetailView() {
       await cancelWalkForwardRun(wfRunId);
       await loadDetail();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '取消接口待后端支持，前端已保留操作入口');
+      setError(err instanceof Error ? err.message : '取消失败，请重试');
     }
   }, [loadDetail, wfRunId]);
 
@@ -159,13 +190,22 @@ export function WalkForwardDetailView() {
   if (!detail) {
     return (
       <DashboardContent>
-        <Alert severity="error">{error || '任务不存在'}</Alert>
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" onClick={() => void loadDetail()}>
+              重试
+            </Button>
+          }
+        >
+          {error || '任务不存在'}
+        </Alert>
       </DashboardContent>
     );
   }
 
   const optimizeLabel =
-    OPTIMIZE_METRIC_OPTIONS.find((o) => o.value === detail.optimizeMetric)?.label ??
+    WF_OPTIMIZE_METRIC_OPTIONS.find((o) => o.value === detail.optimizeMetric)?.label ??
     detail.optimizeMetric;
   const activeTab = resolveTab(searchParams.get('tab'));
   const robustnessStats = computeRobustnessStats(detail);
@@ -193,7 +233,9 @@ export function WalkForwardDetailView() {
         </Button>
         <Box sx={{ flex: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-            <Typography variant="h5">{detail.name || '未命名 WF 任务'}</Typography>
+            <Typography component="h1" variant="h5">
+              {detail.name || '未命名 WF 任务'}
+            </Typography>
             <Label color={STATUS_COLOR[detail.status] ?? 'default'}>
               {STATUS_LABEL[detail.status] ?? detail.status}
             </Label>
@@ -282,11 +324,21 @@ export function WalkForwardDetailView() {
               <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
                 OOS 净值曲线
               </Typography>
-              {loadingEquity ? (
-                <Skeleton variant="rounded" height={280} />
-              ) : (
-                <WalkForwardEquityChart points={equity} />
+              {equity.error && (
+                <Alert
+                  severity="error"
+                  action={
+                    <Button color="inherit" onClick={equity.reload}>
+                      重试净值
+                    </Button>
+                  }
+                >
+                  {equity.error}
+                  {equity.data && '。保留上次成功加载的结果。'}
+                </Alert>
               )}
+              {equity.loading && !equity.data && <Skeleton variant="rounded" height={280} />}
+              {equity.data && <WalkForwardEquityChart points={equity.data.points} />}
             </CardContent>
           </Card>
         </Stack>

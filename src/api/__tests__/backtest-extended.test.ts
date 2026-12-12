@@ -36,17 +36,17 @@ describe('backtest extended API contracts', () => {
   });
 
   it('run 管理动作始终使用 POST body，不把 runId 放 path/query', async () => {
-    await getRunStats({ status: 'FAILED', page: 2 });
+    await getRunStats();
     await renameRun({ runId: 'r1', name: '新名称' });
-    await deleteRun({ runId: 'r1', hard: false });
+    await deleteRun({ runId: 'r1' });
     await archiveRun({ runId: 'r1', archived: true });
     await starRun({ runId: 'r1', starred: true });
     await retryRun({ runId: 'r1' });
 
     expect(post().mock.calls).toEqual([
-      ['/api/backtests/runs/stats', { status: 'FAILED', page: 2 }],
+      ['/api/backtests/runs/stats', {}],
       ['/api/backtests/runs/rename', { runId: 'r1', name: '新名称' }],
-      ['/api/backtests/runs/delete', { runId: 'r1', hard: false }],
+      ['/api/backtests/runs/delete', { runId: 'r1' }],
       ['/api/backtests/runs/archive', { runId: 'r1', archived: true }],
       ['/api/backtests/runs/star', { runId: 'r1', starred: true }],
       ['/api/backtests/runs/retry', { runId: 'r1' }],
@@ -78,7 +78,7 @@ describe('backtest extended API contracts', () => {
     await createComparison({ name: 'A/B' } as never);
     await listComparisons({ page: 2, pageSize: 12, status: 'COMPLETED' });
     await getComparisonDetail('cmp-1');
-    await getComparisonEquity('cmp-1', { mode: 'EXCESS', maxPoints: 500 });
+    await getComparisonEquity('cmp-1');
     await runAttribution({ runId: 'r1', industryLevel: 'L1' });
     await createParamSensitivity({ runId: 'r1' } as never);
     await getParamSensitivityResult('sweep-1');
@@ -88,7 +88,7 @@ describe('backtest extended API contracts', () => {
       ['/api/backtests/comparisons', { name: 'A/B' }],
       ['/api/backtests/comparisons/list', { page: 2, pageSize: 12, status: 'COMPLETED' }],
       ['/api/backtests/comparisons/detail', { groupId: 'cmp-1' }],
-      ['/api/backtests/comparisons/equity', { groupId: 'cmp-1', mode: 'EXCESS', maxPoints: 500 }],
+      ['/api/backtests/comparisons/equity', { groupId: 'cmp-1' }],
       ['/api/backtests/runs/attribution', { runId: 'r1', industryLevel: 'L1' }],
       ['/api/backtests/runs/param-sensitivity', { runId: 'r1' }],
       ['/api/backtests/runs/param-sensitivity/result', { sweepId: 'sweep-1' }],

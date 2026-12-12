@@ -295,6 +295,33 @@ describe('fetchRotationDetail', () => {
 // ----------------------------------------------------------------------
 
 describe('industry rotation request dedupe', () => {
+  it('以数字周期对齐所有行业，缺失与零收益分开保留', async () => {
+    mockPost().mockResolvedValueOnce({
+      tradeDate: '20260515',
+      industries: [
+        { tsCode: 'a', returns: { 60: -1, 5: 0 } },
+        { tsCode: 'b', returns: { 20: 2 } },
+      ],
+    });
+    const result = await fetchReturnComparison();
+    expect(result.tradeDate).toBe('20260515');
+    expect(result.periods).toEqual([5, 20, 60]);
+    expect(result.sectors[0].data).toEqual([
+      { periodDays: 5, cumReturn: 0 },
+      { periodDays: 20, cumReturn: null },
+      { periodDays: 60, cumReturn: -1 },
+    ]);
+    expect(result.sectors[1].data[1]).toEqual({ periodDays: 20, cumReturn: 2 });
+  });
+  it('空响应保留查询的周期，交易日期保持空值', async () => {
+    mockPost().mockResolvedValueOnce({ tradeDate: '', industries: [] });
+    expect(await fetchReturnComparison({ periods: [20, 5] })).toMatchObject({
+      tradeDate: null,
+      periods: [5, 20],
+      sectors: [],
+    });
+  });
+
   it('shares one in-flight return-comparison request for identical payloads', async () => {
     mockPost().mockResolvedValueOnce({
       tradeDate: '20260515',
@@ -387,7 +414,7 @@ describe('fetchFlowAnalysis', () => {
         netInflowYuan: -250_000_000,
         inflowAmountYuan: 0,
         outflowAmountYuan: 250_000_000,
-          inflowRatio: null,
+        inflowRatio: null,
       },
     ]);
   });

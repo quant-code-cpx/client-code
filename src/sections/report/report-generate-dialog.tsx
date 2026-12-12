@@ -1,6 +1,6 @@
 import type { ReportType, ReportFormat, CreateStrategyResearchReportParams } from 'src/api/report';
 
-import { useMemo, useState, useEffect } from 'react';
+import { useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -15,6 +15,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
+import { getRunDetail } from 'src/api/backtest';
 import {
   createStockReport,
   createBacktestReport,
@@ -48,7 +49,14 @@ export type ReportGenerateDialogProps = {
 
 // ─── Component ─────────────────────────────────────────────────────────────
 
-export function ReportGenerateDialog({
+export function ReportGenerateDialog(props: ReportGenerateDialogProps) {
+  if (!props.open) return null;
+  return (
+    <ReportGenerateForm key={JSON.stringify([props.defaultType, props.defaultParams])} {...props} />
+  );
+}
+
+function ReportGenerateForm({
   open,
   onClose,
   onGenerated,
@@ -88,21 +96,21 @@ export function ReportGenerateDialog({
 
   const [valid, setValid] = useState(false);
 
-  // Reset state when dialog opens
-  useEffect(() => {
-    if (!open) return;
-    setReportType(defaultType);
-    setTitle('');
-    setFormat('JSON');
-    setErrorMsg('');
-  }, [open, defaultType]);
-
-  const submitDisabled = useMemo(() => submitting || !valid, [submitting, valid]);
+  const submitDisabled = submitting || !valid;
 
   const handleSubmit = async () => {
     setErrorMsg('');
     setSubmitting(true);
     try {
+      if (reportType === 'BACKTEST' || reportType === 'STRATEGY_RESEARCH') {
+        const runId = (
+          reportType === 'BACKTEST' ? backtestParams.runId : strategyParams.backtestRunId
+        ).trim();
+        const run = await getRunDetail(runId);
+        if (run.runId !== runId || run.status !== 'COMPLETED') {
+          throw new Error('仅能使用已完成的回测生成报告，请重新选择。');
+        }
+      }
       if (reportType === 'BACKTEST') {
         await createBacktestReport({
           runId: backtestParams.runId.trim(),
@@ -141,10 +149,10 @@ export function ReportGenerateDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={submitting ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>生成量化报告</DialogTitle>
       <DialogContent dividers>
-        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
+        <Stack spacing={2.5} inert={submitting} sx={{ pt: 0.5 }}>
           {/* Type picker */}
           <Box>
             <Typography

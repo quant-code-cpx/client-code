@@ -22,15 +22,15 @@ export type IndexDailyQuery = {
 
 export type IndexDailyItem = {
   tradeDate: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  preClose: number;
-  change: number;
-  pctChg: number;
-  vol: number;
-  amount: number;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number | null;
+  preClose: number | null;
+  change: number | null;
+  pctChg: number | null;
+  vol: number | null;
+  amount: number | null;
 };
 
 /** BE returns { tsCode, name, data: IndexDailyItem[] }; adapter unwraps to flat array */
@@ -65,6 +65,7 @@ export type IndexConstituentResult = {
   tsCode: string;
   name: string;
   tradeDate: string;
+  dailyTradeDate?: string | null;
   totalCount: number;
   constituents: IndexConstituentItem[];
 };
@@ -78,6 +79,7 @@ export async function fetchIndexConstituents(
     indexCode: string;
     indexName: string;
     tradeDate: string;
+    dailyTradeDate: string | null;
     total: number;
     constituents: Array<{
       conCode: string;
@@ -96,6 +98,7 @@ export async function fetchIndexConstituents(
     tsCode: res?.indexCode ?? '',
     name: res?.indexName ?? '',
     tradeDate: res?.tradeDate ?? '',
+    dailyTradeDate: res?.dailyTradeDate ?? null,
     totalCount: res?.total ?? 0,
     constituents: (res?.constituents ?? []).map((c) => ({
       tsCode: c.conCode,

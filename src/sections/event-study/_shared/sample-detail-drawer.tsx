@@ -38,17 +38,20 @@ export function SampleDetailDrawer({ open, onClose, sample, preDays }: Props) {
     stroke: { width: 2, curve: 'smooth' },
     xaxis: { categories, tickAmount: Math.min(10, categories.length) },
     yaxis: {
-      labels: { formatter: (v: number) => `${(v * 100).toFixed(2)}%` },
+      labels: { formatter: (v: number) => `${v.toFixed(2)}%` },
     },
-    tooltip: { y: { formatter: (v: number) => `${(v * 100).toFixed(3)}%` } },
+    tooltip: { y: { formatter: (v: number) => `${v.toFixed(3)}%` } },
     annotations: {
       xaxis: [
         {
-          x: preDays,
+          x: '0',
           borderColor: theme.palette.error.main,
           label: {
             text: '事件日',
-            style: { color: '#fff', background: theme.palette.error.main },
+            style: {
+              color: theme.palette.error.contrastText,
+              background: theme.palette.error.main,
+            },
           },
         },
       ],
@@ -109,9 +112,7 @@ export function SampleDetailDrawer({ open, onClose, sample, preDays }: Props) {
                       : 'text.secondary',
               }}
             >
-              {sample?.car != null
-                ? `${sample.car > 0 ? '+' : ''}${(sample.car * 100).toFixed(2)}%`
-                : '-'}
+              {sample?.car != null ? `${sample.car > 0 ? '+' : ''}${sample.car.toFixed(2)}%` : '-'}
             </Typography>
           </Box>
           <Button
@@ -131,7 +132,7 @@ export function SampleDetailDrawer({ open, onClose, sample, preDays }: Props) {
         {arSeries.length > 0 ? (
           <Chart
             type="line"
-            series={[{ name: 'AR', data: arSeries.map((v) => Number((v * 100).toFixed(4))) }]}
+            series={[{ name: 'AR', data: arSeries.map((v) => Number(v.toFixed(4))) }]}
             options={chartOptions}
             sx={{ height: 240 }}
           />

@@ -27,13 +27,15 @@ type NewsHighlightsResponse = {
   rankingVersion: 'impact-v1';
   rankingStatus: 'READY' | 'STALE' | 'RECENT_FALLBACK';
   displayMode: 'HIGHLIGHTS' | 'RECENT';
-  items: Array<Schemas['NewsArticleListItemDto'] & {
-    impactLevel: 'CRITICAL' | 'MAJOR' | 'RECENT';
-    impactScore: number;
-    reasonCodes: string[];
-    corroboratingSourceCount: number;
-    relatedArticleCount: number;
-  }>;
+  items: Array<
+    Schemas['NewsArticleListItemDto'] & {
+      impactLevel: 'CRITICAL' | 'MAJOR' | 'RECENT';
+      impactScore: number;
+      reasonCodes: string[];
+      corroboratingSourceCount: number;
+      relatedArticleCount: number;
+    }
+  >;
 };
 
 type NewsApiContract = {

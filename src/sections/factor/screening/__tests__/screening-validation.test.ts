@@ -1,4 +1,4 @@
-import { it, expect, describe } from 'vitest';
+import { vi, it, expect, describe } from 'vitest';
 
 import { __screeningStateInternals } from 'src/sections/factor/screening/use-screening-state';
 import {
@@ -69,6 +69,7 @@ describe('screening-validation · validateConditions', () => {
       { factorName: 'pe', operator: 'gt', value: 5 },
       { factorName: 'pe', operator: 'lt', value: 50 },
     ]);
+    expect(v.ok).toBe(true);
     expect(v.rows[0].some((e) => e.message.includes('多次'))).toBe(true);
     expect(v.rows[1].some((e) => e.message.includes('多次'))).toBe(true);
   });
@@ -120,4 +121,21 @@ describe('use-screening-state · encode/decode 往返', () => {
   it('decode 忽略非法 operator', () => {
     expect(decodeConditions('pe:bogus:v1')).toEqual([]);
   });
+});
+
+it('选股默认日期在周末退回周五，显式指定日期保持不变', () => {
+  vi.useFakeTimers();
+  try {
+    const { resolveTradeDate } = __screeningStateInternals;
+    for (const day of [11, 12, 13]) {
+      vi.setSystemTime(new Date(`2026-12-${day}T12:00:00+08:00`));
+      expect(resolveTradeDate(null)).toBe('20261211');
+    }
+    vi.setSystemTime(new Date('2026-10-07T11:00:00+08:00'));
+    expect(resolveTradeDate(null)).toBe('20260930');
+    expect(resolveTradeDate('20261210')).toBe('20261210');
+    expect(resolveTradeDate('20261212')).toBe('20261212');
+  } finally {
+    vi.useRealTimers();
+  }
 });

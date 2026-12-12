@@ -11,6 +11,7 @@ import { FinancialMetricsBlock } from './financial-metrics-block';
 import { parseSupportedMessageBlock } from '../../lib/message-block-guards';
 
 import type { AgentMessageEntity } from '../../state/agent-state.types';
+import type { SupportedMessageBlock } from '../../lib/message-block-guards';
 
 export type BlockRenderContext = {
   messageId: string;
@@ -26,16 +27,68 @@ type BlockRendererProps = {
 };
 
 export function BlockRenderer({ block: input, context }: BlockRendererProps) {
-  const parsed = parseSupportedMessageBlock(input);
-  if (!parsed.ok) {
-    return <Alert severity="warning">此内容块暂无法展示：{parsed.reason}。</Alert>;
-  }
+  return <MessageBlocks blocks={[input]} context={context} />;
+}
 
-  const { block } = parsed;
-  if (!context.richBlocksEnabled && block.type !== 'MARKDOWN') {
-    return <Alert severity="info">富数据块灰度开关未开启，当前版本暂不展示此数据块。</Alert>;
-  }
+const RICH_BLOCK_LABELS = {
+  TABLE: '表格',
+  CHART: '图表',
+  KLINE: 'K 线',
+  FINANCIAL_METRICS: '财务指标',
+};
 
+export function MessageBlocks({
+  blocks,
+  context,
+}: {
+  blocks: unknown[];
+  context: BlockRenderContext;
+}) {
+  return <ParsedMessageBlocks blocks={blocks.map(parseSupportedMessageBlock)} context={context} />;
+}
+
+export function ParsedMessageBlocks({
+  blocks,
+  context,
+}: {
+  blocks: ReturnType<typeof parseSupportedMessageBlock>[];
+  context: BlockRenderContext;
+}) {
+  const hiddenLabels = new Set<string>();
+  const content = blocks.map((parsed, index) => {
+    if (!parsed.ok) {
+      return (
+        <Alert key={`invalid-${index}`} severity="warning">
+          此内容块暂无法展示：{parsed.reason}。
+        </Alert>
+      );
+    }
+
+    const { block } = parsed;
+    if (!context.richBlocksEnabled && block.type !== 'MARKDOWN' && block.type !== 'RISK_NOTICE') {
+      hiddenLabels.add(RICH_BLOCK_LABELS[block.type]);
+      return null;
+    }
+    return <SupportedBlock key={block.blockId} block={block} context={context} />;
+  });
+
+  return (
+    <>
+      {content}
+      {hiddenLabels.size > 0 ? (
+        <Alert severity="info">当前版本暂不显示{[...hiddenLabels].join('、')}。</Alert>
+      ) : null}
+    </>
+  );
+}
+
+function SupportedBlock({
+  block,
+  context,
+}: {
+  block: SupportedMessageBlock;
+  context: BlockRenderContext;
+}) {
   let content: React.ReactNode;
   switch (block.type) {
     case 'MARKDOWN':

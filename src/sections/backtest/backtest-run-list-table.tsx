@@ -25,13 +25,20 @@ import TablePagination from '@mui/material/TablePagination';
 
 import { fRatioPercent } from 'src/utils/format-number';
 import { fDateTime, fmtTradeDate } from 'src/utils/format-time';
+import { getRunDuration, formatRunDuration } from 'src/utils/backtest-duration';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 
 import { BacktestRunListTableHead } from './backtest-run-list-table-head';
-import { STATUS_COLOR, STATUS_LABEL, STRATEGY_TYPE_LABEL } from './constants';
+import {
+  STATUS_COLOR,
+  STATUS_LABEL,
+  STRATEGY_TYPE_LABEL,
+  RUN_LIST_PAGE_SIZES,
+  BACKTEST_PAGINATION_LABELS,
+} from './constants';
 
 import type { RunListSort } from './hooks/use-backtest-run-list-state';
 
@@ -39,6 +46,7 @@ import type { RunListSort } from './hooks/use-backtest-run-list-state';
 
 interface BacktestRunListTableProps {
   items: BacktestRunListItem[];
+  sampledAt: number;
   total: number;
   page: number;
   pageSize: number;
@@ -114,31 +122,6 @@ function numberCell(value: number | null) {
   );
 }
 
-function diffSeconds(start: string | null | undefined, end: string | null | undefined) {
-  if (!start || !end) return null;
-  const startTime = new Date(start).getTime();
-  const endTime = new Date(end).getTime();
-  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime) return null;
-  return Math.round((endTime - startTime) / 1000);
-}
-
-function formatDuration(seconds: number | null | undefined) {
-  if (seconds == null) return '—';
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)}min`;
-  return `${(seconds / 3600).toFixed(1)}h`;
-}
-
-function getDuration(item: BacktestRunListItem) {
-  return (
-    item.durationSeconds ??
-    diffSeconds(item.startedAt ?? item.createdAt, item.completedAt) ??
-    (item.status === 'RUNNING'
-      ? diffSeconds(item.startedAt ?? item.createdAt, new Date().toISOString())
-      : null)
-  );
-}
-
 function StatusCell({ item }: { item: BacktestRunListItem }) {
   if (item.status === 'RUNNING') {
     return (
@@ -168,7 +151,7 @@ function StatusCell({ item }: { item: BacktestRunListItem }) {
         </Label>
         {item.etaSeconds ? (
           <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mt: 0.5 }}>
-            预计 {formatDuration(item.etaSeconds)}
+            预计 {formatRunDuration(item.etaSeconds)}
           </Typography>
         ) : null}
       </Box>
@@ -210,6 +193,7 @@ function tagColor(color: string | undefined) {
 
 export function BacktestRunListTable({
   items,
+  sampledAt,
   total,
   page,
   pageSize,
@@ -380,7 +364,7 @@ export function BacktestRunListTable({
 
                         <TableCell>
                           <Typography variant="body2" sx={{ fontFeatureSettings: '"tnum"' }}>
-                            {formatDuration(getDuration(item))}
+                            {formatRunDuration(getRunDuration(item, sampledAt))}
                           </Typography>
                         </TableCell>
 
@@ -434,14 +418,14 @@ export function BacktestRunListTable({
       </Scrollbar>
 
       <TablePagination
+        {...BACKTEST_PAGINATION_LABELS}
         component="div"
         count={total}
         page={page}
         rowsPerPage={pageSize}
         onPageChange={(_, p) => onPageChange(p)}
         onRowsPerPageChange={(e) => onPageSizeChange(Number(e.target.value))}
-        rowsPerPageOptions={[10, 20, 50]}
-        labelRowsPerPage="每页"
+        rowsPerPageOptions={RUN_LIST_PAGE_SIZES}
       />
 
       <Menu open={Boolean(menuAnchor)} anchorEl={menuAnchor} onClose={closeMenu}>

@@ -32,12 +32,49 @@ describe('backtest run list URL state', () => {
       status: 'FAILED',
       strategyType: 'FACTOR_RANKING',
       keyword: 'alpha',
-      createdStart: '2026-04-01',
-      createdEnd: '2026-05-01',
+      createdStart: '2026-04-01T00:00:00.000+08:00',
+      createdEnd: '2026-05-01T23:59:59.999+08:00',
       archived: undefined,
-      tagIds: ['t1', 't2'],
       sort: 'sharpeRatio',
       order: 'asc',
+    });
+  });
+
+  it('忽略旧链接中仅对比支持的部分完成状态', () => {
+    expect(
+      toRunListQuery(parseRunListState(new URLSearchParams('status=PARTIAL'))).status
+    ).toBeUndefined();
+  });
+
+  it.each(['0.5', '1.5', '-2', '0', 'abc', 'Infinity', '1001'])(
+    '拒绝越界或非整数的 URL 分页参数 %s',
+    (raw) => {
+      const state = parseRunListState(
+        new URLSearchParams({
+          page: raw,
+          pageSize: raw,
+          sort: 'unknown',
+          status: '???',
+          strategyType: 'BAD',
+          start: '2026-02-30',
+        })
+      );
+      expect(toRunListQuery(state)).toEqual({ page: 1, pageSize: 20, archived: false });
+      expect(serializeRunListState(state).toString()).toBe('');
+    }
+  );
+
+  it('保留合法旧页长与完整日期和可用策略类型', () => {
+    const state = parseRunListState(
+      new URLSearchParams(
+        'page=1000&pageSize=100&start=20260201&strategyType=FACTOR_SCREENING_ROTATION'
+      )
+    );
+    expect(toRunListQuery(state)).toMatchObject({
+      page: 1000,
+      pageSize: 100,
+      createdStart: '2026-02-01T00:00:00.000+08:00',
+      strategyType: 'FACTOR_SCREENING_ROTATION',
     });
   });
 
@@ -52,6 +89,6 @@ describe('backtest run list URL state', () => {
       new URLSearchParams('status=RUNNING&keyword=ma&archived=archived&tagIds=t1')
     );
 
-    expect(countActiveRunFilters(state.filter)).toBe(4);
+    expect(countActiveRunFilters(state.filter)).toBe(3);
   });
 });

@@ -1,9 +1,6 @@
 import type { Chart as KLineChartInstance } from 'klinecharts';
 
-import {
-  aShareTimelineSlotIndex,
-  A_SHARE_TIMELINE_SLOT_COUNT,
-} from './market-kline-data';
+import { aShareTimelineSlotIndex, A_SHARE_TIMELINE_SLOT_COUNT } from './market-kline-data';
 
 import type { MarketPeriod, MarketKLineData } from './market-kline.types';
 

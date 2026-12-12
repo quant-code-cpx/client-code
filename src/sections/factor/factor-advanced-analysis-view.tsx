@@ -1,5 +1,4 @@
 import type {
-  FactorDef,
   FamaMacBethRequest,
   OrthogonalizeRequest,
   FactorOptimizationRequest,
@@ -12,9 +11,13 @@ import { useMemo, useState, useEffect, useCallback } from 'react';
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
+import LinearProgress from '@mui/material/LinearProgress';
+
+import { useListRequest } from 'src/hooks/use-list-request';
 
 import { factorApi } from 'src/api/factor';
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -43,8 +46,14 @@ const TAB_OPTIONS: { value: TabKey; label: string }[] = [
 
 // ----------------------------------------------------------------------
 
+async function loadFactors(signal: AbortSignal) {
+  const lib = await factorApi.library({}, signal);
+  return lib.categories.flatMap((category) => category.factors);
+}
+
 export function FactorAdvancedAnalysisView() {
-  const [allFactors, setAllFactors] = useState<FactorDef[]>([]);
+  const library = useListRequest(loadFactors, { errorMessage: '因子库加载失败' });
+  const allFactors = library.data ?? [];
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tabParam = (searchParams.get('tab') as TabKey | null) ?? 'orthogonalize';
@@ -83,14 +92,6 @@ export function FactorAdvancedAnalysisView() {
     },
     [searchParams, setSearchParams]
   );
-
-  // 加载因子库
-  useEffect(() => {
-    factorApi
-      .library()
-      .then((lib) => setAllFactors(lib.categories.flatMap((c) => c.factors)))
-      .catch(() => setAllFactors([]));
-  }, []);
 
   // 历史
   const {
@@ -144,7 +145,9 @@ export function FactorAdvancedAnalysisView() {
         sx={{ alignItems: { xs: 'stretch', md: 'flex-start' }, justifyContent: 'space-between' }}
       >
         <Stack spacing={0.75} sx={{ minWidth: 0 }}>
-          <Typography variant="h4">因子高级分析</Typography>
+          <Typography variant="h4" component="h1">
+            因子高级分析
+          </Typography>
           <Typography variant="body2" color="text.secondary">
             多因子共线性诊断 · 风险溢价显著性检验 · 组合权重优化
           </Typography>
@@ -159,6 +162,23 @@ export function FactorAdvancedAnalysisView() {
           {historyItems.length > 0 ? ` (${historyItems.length})` : ''}
         </Button>
       </Stack>
+
+      {library.loading && <LinearProgress aria-label="正在加载因子库" />}
+      {library.error && (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" onClick={library.reload}>
+              重试因子库
+            </Button>
+          }
+        >
+          因子库加载失败{library.error !== '因子库加载失败' && '（' + library.error + '）'}
+        </Alert>
+      )}
+      {!library.loading && !library.error && library.data?.length === 0 && (
+        <Alert severity="info">因子库暂无可选因子</Alert>
+      )}
 
       <AnalysisContextBar
         universe={universe}

@@ -1,6 +1,6 @@
 import type { ScreenerSubscription } from 'src/api/screener-subscription';
 
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useState, useEffect, useCallback } from 'react';
 
 import Alert from '@mui/material/Alert';
@@ -53,7 +53,12 @@ export function ScreenerSubscriptionBuilderView({ mode }: Props) {
     setLoading(true);
     setError('');
     try {
-      setSubscription(await getSubscriptionById(numericId));
+      const data = await getSubscriptionById(numericId);
+      if (!data || data.id !== numericId) {
+        setError('未获取到当前订阅，无法编辑。请重试或返回订阅列表。');
+        return;
+      }
+      setSubscription(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载订阅失败');
     } finally {

@@ -77,7 +77,7 @@ function MiniSparkline({
 export function AlertLimitTopSummary({ items, summary, onMaxStreakClick }: Props) {
   const theme = useTheme();
   const summaryList = useMemo<LimitSummaryDay[]>(
-    () => (Array.isArray(summary) ? summary : []),
+    () => (Array.isArray(summary) ? [...summary].sort((a, b) => a.date.localeCompare(b.date)) : []),
     [summary]
   );
 
@@ -87,7 +87,7 @@ export function AlertLimitTopSummary({ items, summary, onMaxStreakClick }: Props
     const streak2 = items.filter((it) => getStreakDays(it) >= 2);
     const maxStreak = items.reduce((m, it) => Math.max(m, getStreakDays(it)), 0);
 
-    const today = summaryList[0];
+    const today = summaryList.at(-1);
     const sealRate = today?.sealRate;
     const promoteRate = today?.promoteRate;
 
@@ -131,7 +131,7 @@ export function AlertLimitTopSummary({ items, summary, onMaxStreakClick }: Props
         label: '封板率',
         value: sealRate != null ? fPercent(sealRate * 100) : '—',
         accent: 'info',
-        tooltip: '封住数 / 触板数（依赖后端 limit-summary）',
+        tooltip: '封住数 / 触板数',
       },
       {
         key: 'promote',
@@ -144,22 +144,8 @@ export function AlertLimitTopSummary({ items, summary, onMaxStreakClick }: Props
   }, [items, summaryList, onMaxStreakClick]);
 
   // 5 日趋势
-  const sparklineUp = useMemo(
-    () =>
-      summaryList
-        .slice()
-        .reverse()
-        .map((d) => d.limitUp),
-    [summaryList]
-  );
-  const sparklineMaxStreak = useMemo(
-    () =>
-      summaryList
-        .slice()
-        .reverse()
-        .map((d) => d.maxStreak),
-    [summaryList]
-  );
+  const sparklineUp = useMemo(() => summaryList.map((d) => d.limitUp), [summaryList]);
+  const sparklineMaxStreak = useMemo(() => summaryList.map((d) => d.maxStreak), [summaryList]);
 
   return (
     <Grid container spacing={2}>
@@ -245,7 +231,7 @@ export function AlertLimitTopSummary({ items, summary, onMaxStreakClick }: Props
                     }),
                   })}
                 >
-                  vs 5 日均值 {delta >= 0 ? '+' : ''}
+                  vs {summaryList.length} 日均值 {delta >= 0 ? '+' : ''}
                   {fPercent(delta * 100)}
                 </Typography>
               ) : null}
@@ -267,7 +253,7 @@ export function AlertLimitTopSummary({ items, summary, onMaxStreakClick }: Props
                   variant="body2"
                   sx={{ color: 'text.primary', fontFeatureSettings: '"tnum"' }}
                 >
-                  {fNumber(summaryList[0]?.limitUp ?? 0)}
+                  {fNumber(summaryList.at(-1)?.limitUp)}
                 </Typography>
               </Stack>
               <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1 }}>
@@ -279,7 +265,7 @@ export function AlertLimitTopSummary({ items, summary, onMaxStreakClick }: Props
                   variant="body2"
                   sx={{ color: 'text.primary', fontFeatureSettings: '"tnum"' }}
                 >
-                  {fNumber(summaryList[0]?.maxStreak ?? 0)} 板
+                  {fNumber(summaryList.at(-1)?.maxStreak)} 板
                 </Typography>
               </Stack>
             </Stack>

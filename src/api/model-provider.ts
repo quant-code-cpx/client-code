@@ -135,7 +135,7 @@ export interface CreateModelDeploymentPayload {
   reasoningMode: ModelReasoningMode;
   reasoningEfforts: string[];
   defaultReasoningEffort?: string;
-  reasoningBudgetTokens?: number;
+  reasoningBudgetTokens?: number | null;
   dataClasses: ModelProviderDataClass[];
   timeoutMs: number;
   maxRetries: number;

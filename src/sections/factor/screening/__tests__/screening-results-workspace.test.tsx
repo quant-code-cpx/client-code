@@ -21,9 +21,7 @@ const factor: FactorDef = {
   isBuiltin: true,
 };
 
-const conditions: FactorCondition[] = [
-  { factorName: factor.name, operator: 'gte', value: 0.1 },
-];
+const conditions: FactorCondition[] = [{ factorName: factor.name, operator: 'gte', value: 0.1 }];
 
 const result: FactorScreeningResult = {
   tradeDate: '20240801',
@@ -42,7 +40,9 @@ const result: FactorScreeningResult = {
   ],
 };
 
-function renderWorkspace(overrides: Partial<ComponentProps<typeof ScreeningResultsWorkspace>> = {}) {
+function renderWorkspace(
+  overrides: Partial<ComponentProps<typeof ScreeningResultsWorkspace>> = {}
+) {
   const props: ComponentProps<typeof ScreeningResultsWorkspace> = {
     result,
     loading: false,
@@ -74,6 +74,8 @@ describe('ScreeningResultsWorkspace', () => {
   it('keeps table, diagnostics and action log as one result workspace', async () => {
     const { user } = renderWorkspace();
 
+    expect(screen.getByRole('checkbox', { name: '全选当前页股票' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '选择股票 600000.SH' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '600000.SH' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: '诊断' }));

@@ -1,7 +1,7 @@
 import type { FactorStatus, FactorSourceType } from 'src/api/factor';
 
 import { useMemo, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 
 // ----------------------------------------------------------------------
 
@@ -18,8 +18,6 @@ export type FactorLibraryFilters = {
   coverageMin: number | null;
   sortBy: SortKey;
   sortOrder: 'asc' | 'desc';
-  /** 收益周期切换（默认 10d，依赖 BE-11） */
-  icPeriod: '5d' | '10d' | '20d';
 };
 
 const DEFAULTS: FactorLibraryFilters = {
@@ -30,9 +28,8 @@ const DEFAULTS: FactorLibraryFilters = {
   statuses: [],
   icMin: null,
   coverageMin: null,
-  sortBy: 'ir',
+  sortBy: 'coverage',
   sortOrder: 'desc',
-  icPeriod: '10d',
 };
 
 const KEY = {
@@ -45,7 +42,6 @@ const KEY = {
   coverageMin: 'covMin',
   sortBy: 'sb',
   sortOrder: 'so',
-  icPeriod: 'p',
 } as const;
 
 function parseList<T extends string>(raw: string | null): T[] {
@@ -54,6 +50,19 @@ function parseList<T extends string>(raw: string | null): T[] {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean) as T[];
+}
+
+function parseSortKey(value: string | null): SortKey {
+  switch (value) {
+    case 'ir':
+    case 'ic10d':
+    case 'lastComputeDate':
+    case 'coverage':
+    case 'name':
+      return value;
+    default:
+      return DEFAULTS.sortBy;
+  }
 }
 
 function parseNum(raw: string | null): number | null {
@@ -78,9 +87,8 @@ export function useFactorLibraryFilters() {
       statuses: parseList<FactorStatus>(params.get(KEY.statuses)),
       icMin: parseNum(params.get(KEY.icMin)),
       coverageMin: parseNum(params.get(KEY.coverageMin)),
-      sortBy: (params.get(KEY.sortBy) as SortKey) || DEFAULTS.sortBy,
-      sortOrder: (params.get(KEY.sortOrder) as 'asc' | 'desc') || DEFAULTS.sortOrder,
-      icPeriod: (params.get(KEY.icPeriod) as FactorLibraryFilters['icPeriod']) || DEFAULTS.icPeriod,
+      sortBy: parseSortKey(params.get(KEY.sortBy)),
+      sortOrder: params.get(KEY.sortOrder) === 'asc' ? 'asc' : DEFAULTS.sortOrder,
     }),
     [params]
   );
@@ -109,6 +117,7 @@ export function useFactorLibraryFilters() {
   const reset = useCallback(() => {
     const next = new URLSearchParams(params);
     Object.values(KEY).forEach((k) => next.delete(k));
+    next.delete('p');
     setParams(next, { replace: true });
   }, [params, setParams]);
 

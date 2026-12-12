@@ -3,7 +3,8 @@
 import type { SignalRule } from 'src/api/event-study';
 
 import { vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { act, screen, waitFor, fireEvent } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 import {
@@ -96,7 +97,7 @@ describe('SignalRuleWizardDialog', () => {
     await user.click(screen.getByRole('button', { name: '下一步' }));
     expect(screen.getByText('请选择事件类型')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('combobox'));
+    await user.click(screen.getByRole('combobox', { name: '事件类型 *' }));
     await user.click(screen.getByRole('option', { name: '业绩预告' }));
     await user.click(screen.getByRole('button', { name: '卖出' }));
     await user.click(screen.getByRole('button', { name: '下一步' }));
@@ -111,7 +112,6 @@ describe('SignalRuleWizardDialog', () => {
     expect(previewSignalRule).toHaveBeenCalledWith({
       eventType: 'FORECAST',
       conditions: { pChangeMin: { gte: 20 } },
-      signalType: 'SELL',
     });
     expect(await screen.findByText('000001.SZ · 平安银行 · 2026-08-08')).toBeInTheDocument();
     expect(screen.getByText('600000.SH · - · 2026-08-09')).toBeInTheDocument();
@@ -139,6 +139,8 @@ describe('SignalRuleWizardDialog', () => {
   it('编辑模式锁定事件类型，只提交可编辑字段并覆盖零命中告警', async () => {
     vi.mocked(previewSignalRule).mockResolvedValue({
       matchCount: 0,
+      total: 1000,
+      sampledCount: 200,
       distribution: {},
       samples: [],
     });
@@ -156,7 +158,10 @@ describe('SignalRuleWizardDialog', () => {
 
     expect(screen.getByRole('heading', { name: '编辑信号规则' })).toBeInTheDocument();
     await waitFor(() => expect(getEventSchema).toHaveBeenCalledWith('FORECAST'));
-    expect(screen.getByRole('combobox')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('combobox', { name: '事件类型 *' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
     await user.clear(screen.getByRole('textbox', { name: '规则名称 *' }));
     await user.type(screen.getByRole('textbox', { name: '规则名称 *' }), '更新规则');
     await user.clear(screen.getByRole('textbox', { name: '描述' }));
@@ -164,7 +169,10 @@ describe('SignalRuleWizardDialog', () => {
     await user.click(screen.getByRole('button', { name: '下一步' }));
     expect(await screen.findByText(/pChangeMin/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '下一步' }));
-    expect(await screen.findByText('该条件未命中任何事件，建议放宽阈值后重试。')).toBeInTheDocument();
+    expect(await screen.findByText('共 1000 条候选事件，预览最近 200 条')).toBeInTheDocument();
+    expect(
+      await screen.findByText('本次预览样本中未命中事件，建议放宽阈值后重试。')
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '下一步' }));
     await user.click(screen.getByRole('button', { name: '保存' }));
 
@@ -194,7 +202,7 @@ describe('SignalRuleWizardDialog', () => {
     );
 
     await user.type(screen.getByRole('textbox', { name: '规则名称 *' }), '错误恢复规则');
-    await user.click(screen.getByRole('combobox'));
+    await user.click(screen.getByRole('combobox', { name: '事件类型 *' }));
     await user.click(screen.getByRole('option', { name: '业绩预告' }));
     expect(await screen.findByText('字段定义不可用')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '下一步' }));
@@ -209,4 +217,96 @@ describe('SignalRuleWizardDialog', () => {
     await user.click(screen.getByRole('button', { name: '上一步' }));
     expect(screen.getByRole('button', { name: '下一步' })).toBeInTheDocument();
   });
+
+  it.each(['success', 'error'] as const)(
+    '提交期间禁止 Esc、遮罩和取消，写入 %s 后恢复操作',
+    async (outcome) => {
+      const onSaved = vi.fn();
+      const onClose = vi.fn();
+      let finish!: () => void;
+      vi.mocked(updateSignalRule).mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          finish = () =>
+            outcome === 'success' ? resolve(editingRule) : reject(new Error('保存重试'));
+        })
+      );
+      const { user } = renderWithProviders(
+        <SignalRuleWizardDialog
+          open
+          onSaved={onSaved}
+          onClose={onClose}
+          editingRule={editingRule}
+          eventTypes={eventTypes}
+        />
+      );
+      for (let i = 0; i < 3; i += 1)
+        await user.click(screen.getByRole('button', { name: '下一步' }));
+      const save = screen.getByRole('button', { name: '保存' });
+      fireEvent.click(save);
+      fireEvent.click(save);
+      expect(updateSignalRule).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: '取消' })).toBeDisabled();
+      await user.keyboard('{Escape}');
+      const backdrop = document.querySelector('.MuiDialog-container')!;
+      fireEvent.mouseDown(backdrop);
+      fireEvent.click(backdrop);
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => finish());
+      if (outcome === 'success') {
+        expect(onSaved).toHaveBeenCalledTimes(1);
+      } else {
+        expect(screen.getByText('保存重试')).toBeInTheDocument();
+        expect(onSaved).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('button', { name: '取消' }));
+      }
+      expect(onClose).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(['success', 'error'] as const)(
+    '外部重开后，旧会话的 %s 不改变新表单',
+    async (outcome) => {
+      const onSaved = vi.fn();
+      const onClose = vi.fn();
+      let finish!: () => void;
+      vi.mocked(updateSignalRule).mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          finish = () =>
+            outcome === 'success' ? resolve(editingRule) : reject(new Error('旧保存失败'));
+        })
+      );
+      function Harness() {
+        const [open, setOpen] = useState(true);
+        return (
+          <>
+            <button data-testid="toggle" type="button" onClick={() => setOpen((v) => !v)}>
+              外部切换
+            </button>
+            <SignalRuleWizardDialog
+              open={open}
+              onSaved={onSaved}
+              onClose={onClose}
+              editingRule={editingRule}
+              eventTypes={eventTypes}
+            />
+          </>
+        );
+      }
+      const { user } = renderWithProviders(<Harness />);
+      for (let i = 0; i < 3; i += 1)
+        await user.click(screen.getByRole('button', { name: '下一步' }));
+      await user.click(screen.getByRole('button', { name: '保存' }));
+      fireEvent.click(screen.getByTestId('toggle'));
+      fireEvent.click(screen.getByTestId('toggle'));
+      const name = screen.getByRole('textbox', { name: '规则名称 *' });
+      await user.clear(name);
+      await user.type(name, '新草稿');
+      await act(async () => finish());
+      expect(name).toHaveValue('新草稿');
+      expect(screen.queryByText('旧保存失败')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '取消' })).toBeEnabled();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    }
+  );
 });

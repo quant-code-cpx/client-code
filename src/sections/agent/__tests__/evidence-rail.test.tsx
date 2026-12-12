@@ -62,9 +62,18 @@ describe('EvidenceRail', () => {
     expect(screen.getByText('币种 CNY')).toBeInTheDocument();
   });
 
+  it('本次回答没有引用时仍保留自身富块的数据口径', () => {
+    renderWithProviders(<EvidenceRail message={{ ...message, citations: [] }} />);
+    expect(screen.getByText('本次回答暂无引用')).toBeInTheDocument();
+    expect(screen.getByText('交易日 2026-01-02')).toBeInTheDocument();
+    expect(screen.queryByText('公司年度报告')).not.toBeInTheDocument();
+  });
+
   it('在 Drawer 模式保留关闭动作', async () => {
     const onClose = vi.fn();
-    const { user } = renderWithProviders(<EvidenceRail drawer message={message} onClose={onClose} />);
+    const { user } = renderWithProviders(
+      <EvidenceRail drawer message={message} onClose={onClose} />
+    );
 
     await user.click(screen.getByRole('button', { name: '关闭证据面板' }));
     expect(onClose).toHaveBeenCalledTimes(1);

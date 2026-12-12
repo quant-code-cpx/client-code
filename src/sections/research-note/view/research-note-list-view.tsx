@@ -1,7 +1,7 @@
 import type { ResearchNote } from 'src/api/research-note';
 
 import { useSearchParams } from 'react-router';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Grid from '@mui/material/Grid';
@@ -18,6 +18,8 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 
 import { useRouter } from 'src/routes/hooks';
 
+import { parseListPage, parseListOption } from 'src/utils/list-params';
+
 import { DashboardContent } from 'src/layouts/dashboard';
 import { listNotes, getUserTags } from 'src/api/research-note';
 
@@ -27,7 +29,7 @@ import { PageHeader } from 'src/components/page-header';
 import { NOTE_TEMPLATES } from '../templates';
 import { ResearchNoteCard } from '../research-note-card';
 import { ResearchNoteTable } from '../research-note-table';
-import { ResearchNoteListToolbar } from '../research-note-list-toolbar';
+import { hasNoteListFilters, ResearchNoteListToolbar } from '../research-note-list-toolbar';
 
 import type { ViewMode, NoteListFilters } from '../research-note-list-toolbar';
 
@@ -56,9 +58,15 @@ function parseFiltersFromUrl(params: URLSearchParams): NoteListFilters {
   return {
     keyword: params.get('keyword') ?? '',
     tsCode: params.get('tsCode') ?? '',
-    tags: params.get('tags') ? params.get('tags')!.split(',').filter(Boolean) : [],
-    sortBy: (params.get('sortBy') as 'updatedAt' | 'createdAt') || 'updatedAt',
-    dateRange: (params.get('dateRange') as NoteListFilters['dateRange']) || '',
+    tags: params.has('tag')
+      ? params.getAll('tag').filter(Boolean)
+      : (params.get('tags')?.split(',').filter(Boolean) ?? []),
+    sortBy: parseListOption(params.get('sortBy'), ['updatedAt', 'createdAt'] as const, 'updatedAt'),
+    dateRange: parseListOption(
+      params.get('dateRange'),
+      ['today', '7d', '30d', 'month'] as const,
+      ''
+    ),
     pinnedOnly: params.get('pinned') === '1',
     hasStock: params.get('hasStock') === '1',
   };
@@ -68,7 +76,7 @@ function filtersToUrl(filters: NoteListFilters, page: number): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.keyword) params.set('keyword', filters.keyword);
   if (filters.tsCode) params.set('tsCode', filters.tsCode);
-  if (filters.tags.length > 0) params.set('tags', filters.tags.join(','));
+  filters.tags.forEach((tag) => params.append('tag', tag));
   if (filters.sortBy !== 'updatedAt') params.set('sortBy', filters.sortBy);
   if (filters.dateRange) params.set('dateRange', filters.dateRange);
   if (filters.pinnedOnly) params.set('pinned', '1');
@@ -77,19 +85,39 @@ function filtersToUrl(filters: NoteListFilters, page: number): URLSearchParams {
   return params;
 }
 
+// 与服务端创建时间查询一致，范围为 UTC 自然日，含首尾两天。
+export function noteCreatedRange(key: NoteListFilters['dateRange'], now = new Date()) {
+  if (!['today', '7d', '30d', 'month'].includes(key)) return {};
+  const from = new Date(now);
+  if (key === 'month') from.setUTCDate(1);
+  else if (key === '7d' || key === '30d')
+    from.setUTCDate(from.getUTCDate() - (key === '7d' ? 6 : 29));
+  const compact = (date: Date) => date.toISOString().slice(0, 10).replace(/-/g, '');
+  return { since: compact(from), until: compact(now) };
+}
+
 export function ResearchNoteListView() {
   const router = useRouter();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [notes, setNotes] = useState<ResearchNote[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [createMenuEl, setCreateMenuEl] = useState<HTMLElement | null>(null);
 
   const filters = useMemo(() => parseFiltersFromUrl(searchParams), [searchParams]);
-  const page = Number(searchParams.get('page') ?? '1');
+  const page = parseListPage(
+    searchParams.get('page'),
+    1,
+    Math.floor(Number.MAX_SAFE_INTEGER / PAGE_SIZE)
+  );
+  const invalidParams =
+    (searchParams.has('page') && searchParams.get('page') !== String(page)) ||
+    (searchParams.has('sortBy') && searchParams.get('sortBy') !== filters.sortBy) ||
+    (searchParams.has('dateRange') && searchParams.get('dateRange') !== filters.dateRange);
+  const isFiltered = hasNoteListFilters(filters);
   const [viewMode, setViewMode] = useState<ViewMode>(readViewMode);
 
   const updateUrl = useCallback(
@@ -114,7 +142,12 @@ export function ResearchNoteListView() {
 
   const handlePageChange = (nextPage: number) => updateUrl(filters, nextPage);
 
+  const requestId = useRef(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previousFilters = useRef(filters);
+
   const fetchNotes = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
     setError('');
     try {
@@ -126,31 +159,35 @@ export function ResearchNoteListView() {
         keyword: filters.keyword || undefined,
         sortBy: filters.sortBy,
         sortOrder: 'desc',
-        dateRange: filters.dateRange || undefined,
+        ...noteCreatedRange(filters.dateRange),
         pinnedOnly: filters.pinnedOnly || undefined,
         hasStock: filters.hasStock || undefined,
       });
+      if (requestId.current !== id) return;
+      const lastPage = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+      if (page > lastPage) {
+        requestId.current += 1;
+        updateUrl(filters, lastPage);
+        return;
+      }
       setNotes(data.notes);
       setTotal(data.total);
     } catch (err) {
+      if (requestId.current !== id) return;
+      setNotes([]);
+      setTotal(0);
       setError(err instanceof Error ? err.message : '获取笔记列表失败');
     } finally {
-      setLoading(false);
+      if (requestId.current === id) setLoading(false);
     }
-  }, [filters, page]);
+  }, [filters, page, updateUrl]);
 
   useEffect(() => {
     let cancelled = false;
     getUserTags()
       .then((data) => {
         if (cancelled) return;
-        // 兼容 v2：后端返回 { tags: Array<{tag,count}> } 时降级为字符串数组
-        const list = data.tags as unknown;
-        if (Array.isArray(list) && list.length > 0 && typeof list[0] === 'object') {
-          setAvailableTags((list as Array<{ tag: string }>).map((t) => t.tag));
-        } else {
-          setAvailableTags(list as string[]);
-        }
+        setAvailableTags(data.tags);
       })
       .catch(() => {
         /* non-critical */
@@ -160,9 +197,32 @@ export function ResearchNoteListView() {
     };
   }, []);
 
-  useEffect(() => {
-    fetchNotes();
+  const submitSearch = useCallback(() => {
+    if (searchTimer.current == null) return;
+    clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+    void fetchNotes();
   }, [fetchNotes]);
+
+  useEffect(() => {
+    if (invalidParams) {
+      updateUrl(filters, page);
+      return undefined;
+    }
+    const previous = previousFilters.current;
+    previousFilters.current = filters;
+    if (previous.keyword !== filters.keyword || previous.tsCode !== filters.tsCode) {
+      setLoading(true);
+      searchTimer.current = setTimeout(submitSearch, 300);
+    } else {
+      void fetchNotes();
+    }
+    return () => {
+      requestId.current += 1;
+      if (searchTimer.current != null) clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+    };
+  }, [fetchNotes, filters, submitSearch, invalidParams, updateUrl, page]);
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
@@ -226,13 +286,13 @@ export function ResearchNoteListView() {
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           onFilterChange={handleFilterChange}
-          onSearch={fetchNotes}
+          onSearch={submitSearch}
           onResetFilters={handleResetFilters}
           trashDisabled
         />
       </Card>
 
-      {loading ? (
+      {error ? null : loading ? (
         <Grid container spacing={2} sx={{ mt: 1 }}>
           {Array.from({ length: 6 }).map((_, i) => (
             <Grid key={i} size={{ xs: 12, md: 6, lg: 4 }}>
@@ -248,10 +308,10 @@ export function ResearchNoteListView() {
             sx={{ color: 'text.disabled', mb: 1 }}
           />
           <Typography color="text.secondary" sx={{ mb: 1 }}>
-            还没有研究笔记
+            {isFiltered ? '没有符合当前条件的笔记' : '还没有研究笔记'}
           </Typography>
           <Typography variant="caption" color="text.disabled">
-            从一份模板开始，记录今天的市场观察
+            {isFiltered ? '请调整或清空筛选条件' : '从一份模板开始，记录今天的市场观察'}
           </Typography>
         </Box>
       ) : viewMode === 'table' ? (
@@ -266,7 +326,7 @@ export function ResearchNoteListView() {
         </Grid>
       )}
 
-      {totalPages > 1 && (
+      {!loading && totalPages > 1 && (
         <Box sx={{ mt: 4, display: 'flex', justifyContent: 'center' }}>
           <Pagination
             count={totalPages}

@@ -38,6 +38,7 @@ export function RotationValuationChart({ tradeDate, onSectorClick, refreshKey }:
     let cancelled = false;
     setLoading(true);
     setError('');
+    setSectors([]);
 
     fetchSectorValuation({
       trade_date: tradeDate,
@@ -96,8 +97,9 @@ export function RotationValuationChart({ tradeDate, onSectorClick, refreshKey }:
       toolbar: { show: false },
 
       events: {
-        dataPointSelection: (_e: unknown, _chart: unknown, opts: any) => {
-          const idx = (opts as { dataPointIndex: number })?.dataPointIndex;
+        dataPointSelection: (_e, _chart, opts) => {
+          if (!opts) return;
+          const idx = opts.dataPointIndex;
           const name = categories[idx];
           if (name && onSectorClick) onSectorClick(name);
         },
@@ -125,7 +127,7 @@ export function RotationValuationChart({ tradeDate, onSectorClick, refreshKey }:
       shared: false,
       intersect: true,
 
-      custom: ({ dataPointIndex }: any) => {
+      custom: ({ dataPointIndex }: { dataPointIndex: number }) => {
         const item = sorted[dataPointIndex];
         if (!item) return '';
         const percentile = valMode === 'pe' ? item.pePercentile : item.pbPercentile;

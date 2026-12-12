@@ -113,8 +113,8 @@ describe('首页市场数据缺失语义', () => {
     expect(await screen.findByText('0.00')).toHaveStyle({ color: 'var(--palette-text-secondary)' });
     expect(screen.getByText('0.00亿')).toHaveStyle({ color: 'var(--palette-text-secondary)' });
     expect(screen.getByText('0.0亿')).toHaveStyle({ color: 'var(--palette-text-secondary)' });
-    expect(screen.getByText('+1.0亿')).toHaveStyle({ color: 'var(--palette-error-main)' });
-    expect(screen.getByText('-1.0亿')).toHaveStyle({ color: 'var(--palette-success-main)' });
+    expect(screen.getByText('+1.0亿')).toHaveStyle({ color: 'var(--palette-text-rise)' });
+    expect(screen.getByText('-1.0亿')).toHaveStyle({ color: 'var(--palette-text-fall)' });
     expect(screen.queryByText(/\+0\.0/)).not.toBeInTheDocument();
     expect(screen.getByText('12.3亿')).toBeInTheDocument();
 
@@ -153,7 +153,7 @@ describe('首页市场数据缺失语义', () => {
     expect(screen.getByText('+1.00')).toBeInTheDocument();
 
     await rendered.user.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByText('-1.00')).toHaveStyle({ color: 'var(--palette-success-main)' });
+    expect(await screen.findByText('-1.00')).toHaveStyle({ color: 'var(--palette-text-fall)' });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -218,11 +218,11 @@ describe('首页市场数据缺失语义', () => {
     });
     const { user } = renderWithProviders(<DashboardSectorWind />);
 
-    expect(await screen.findByText('+2.00%')).toHaveStyle({ color: 'var(--palette-error-main)' });
-    expect(screen.getByText('-1.00%')).toHaveStyle({ color: 'var(--palette-success-main)' });
+    expect(await screen.findByText('+2.00%')).toHaveStyle({ color: 'var(--palette-text-rise)' });
+    expect(screen.getByText('-1.00%')).toHaveStyle({ color: 'var(--palette-text-fall)' });
     expect(screen.getByText('0.00%')).toHaveStyle({ color: 'var(--palette-text-secondary)' });
-    expect(screen.getByText(/\+2亿/)).toHaveStyle({ color: 'var(--palette-error-main)' });
-    expect(screen.getByText(/1亿/)).toHaveStyle({ color: 'var(--palette-success-main)' });
+    expect(screen.getByText(/\+2亿/)).toHaveStyle({ color: 'var(--palette-text-rise)' });
+    expect(screen.getByText(/1亿/)).toHaveStyle({ color: 'var(--palette-text-fall)' });
     expect(screen.getByText('0')).toHaveStyle({ color: 'var(--palette-text-secondary)' });
     expect(mocks.fetchSectorRanking).toHaveBeenCalledWith({ limit: 10, sort_by: 'pct_change' });
     expect(mocks.fetchSectorFlowRanking).toHaveBeenCalledWith({
@@ -242,13 +242,11 @@ describe('首页市场数据缺失语义', () => {
         tradeDate: '20260808',
         sectors: [sectorRanking('BK.OK', '恢复行业', 1)],
       });
-    mocks.fetchSectorFlowRanking
-      .mockRejectedValueOnce('unknown')
-      .mockResolvedValueOnce({
-        tradeDate: '20260808',
-        contentType: 'INDUSTRY',
-        sectors: [sectorFlow('BK.FLOW', '恢复资金', 100_000_000)],
-      });
+    mocks.fetchSectorFlowRanking.mockRejectedValueOnce('unknown').mockResolvedValueOnce({
+      tradeDate: '20260808',
+      contentType: 'INDUSTRY',
+      sectors: [sectorFlow('BK.FLOW', '恢复资金', 100_000_000)],
+    });
     const { user } = renderWithProviders(<DashboardSectorWind />);
 
     const alert = await screen.findByRole('alert');

@@ -88,9 +88,9 @@ const summary = {
   activeDeployments: 1,
   verifiedConnections: 1,
   failedProbes: 0,
-    configurationIssues: 0,
-    activeVersion: null,
-    hasUnpublishedChanges: false,
+  configurationIssues: 0,
+  activeVersion: null,
+  hasUnpublishedChanges: false,
 };
 
 beforeEach(() => {

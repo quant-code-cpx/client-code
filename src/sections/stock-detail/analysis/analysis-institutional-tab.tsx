@@ -7,6 +7,7 @@ import Grid from '@mui/material/Grid';
 import Table from '@mui/material/Table';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -17,7 +18,7 @@ import CardContent from '@mui/material/CardContent';
 import TableContainer from '@mui/material/TableContainer';
 
 import { fDate } from 'src/utils/format-time';
-import { fNumber } from 'src/utils/format-number';
+import { fNumber, fRatePercent } from 'src/utils/format-number';
 
 import { fetchInstitutionalHoldings } from 'src/api/fund';
 
@@ -58,11 +59,28 @@ export function AnalysisInstitutionalTab({ tsCode }: Props) {
   }
 
   if (error) {
-    return <Alert severity="error">{error}</Alert>;
+    return (
+      <Alert
+        severity="error"
+        action={
+          <Button color="inherit" onClick={() => void fetchData()}>
+            重试
+          </Button>
+        }
+      >
+        {error}
+      </Alert>
+    );
   }
 
   const fundCount = new Set(data.map((d) => d.fundCode)).size;
-  const totalMv = data.reduce((sum, d) => sum + d.marketValue, 0);
+  const totalMv =
+    data.length === 0
+      ? null
+      : data.reduce<number | null>(
+          (sum, d) => (sum == null || d.marketValue == null ? null : sum + d.marketValue),
+          0
+        );
 
   return (
     <Stack spacing={3}>
@@ -93,7 +111,7 @@ export function AnalysisInstitutionalTab({ tsCode }: Props) {
                 ...theme.applyStyles('dark', { color: 'info.light' }),
               })}
             >
-              {fNumber(Math.round(totalMv))}万
+              {totalMv == null ? '—' : `${fNumber(totalMv)}万`}
             </Typography>
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
               总持仓市值
@@ -140,14 +158,18 @@ export function AnalysisInstitutionalTab({ tsCode }: Props) {
                   data.map((row, idx) => (
                     <TableRow key={`${row.fundCode}-${idx}`}>
                       <TableCell>
-                        <Typography variant="subtitle2">{row.fundName}</Typography>
+                        <Typography variant="subtitle2">{row.fundName ?? '—'}</Typography>
                         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                           {row.fundCode}
                         </Typography>
                       </TableCell>
-                      <TableCell align="right">{fNumber(Math.round(row.marketValue))}</TableCell>
-                      <TableCell align="right">{(row.navPercent * 100).toFixed(2)}%</TableCell>
-                      <TableCell align="right">{fNumber(row.holdVolume)}</TableCell>
+                      <TableCell align="right">
+                        {row.marketValue == null ? '—' : fNumber(row.marketValue)}
+                      </TableCell>
+                      <TableCell align="right">{fRatePercent(row.navPercent)}</TableCell>
+                      <TableCell align="right">
+                        {row.holdVolume == null ? '—' : fNumber(row.holdVolume)}
+                      </TableCell>
                       <TableCell>{fDate(row.endDate, 'YYYY-MM-DD')}</TableCell>
                     </TableRow>
                   ))

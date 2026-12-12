@@ -47,6 +47,7 @@ const completedItem: BacktestRunListItem = {
 function renderTable(overrides: Partial<ComponentProps<typeof BacktestRunListTable>> = {}) {
   const props: ComponentProps<typeof BacktestRunListTable> = {
     items: [runningItem, completedItem],
+    sampledAt: Date.parse('2026-08-13T00:02:00.000Z'),
     total: 2,
     page: 0,
     pageSize: 20,

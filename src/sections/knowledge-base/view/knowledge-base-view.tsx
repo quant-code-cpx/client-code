@@ -1,8 +1,10 @@
 import { useParams } from 'react-router';
+import { lazy, Suspense, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
@@ -11,9 +13,19 @@ import { RouterLink } from 'src/routes/components';
 import { DashboardContent } from 'src/layouts/dashboard';
 
 import { KnowledgeOverview } from '../knowledge-overview';
-import { KnowledgeTopicArticle } from '../knowledge-topic-article';
 import { KnowledgeMajorOverview } from '../knowledge-major-overview';
 import { findKnowledgeMajor, findKnowledgeTopic } from '../content/knowledge-catalog';
+
+import type { KnowledgeMajor } from '../types';
+import type { KnowledgeMajorEntry } from '../content/knowledge-catalog';
+
+const KnowledgeTopicArticle = lazy(() =>
+  import('../knowledge-topic-article').then((module) => ({ default: module.KnowledgeTopicArticle }))
+);
+
+function TopicLoading() {
+  return <Skeleton aria-label="正在加载专题" variant="rounded" height={240} />;
+}
 
 function KnowledgeNotFound({ majorSlug }: { majorSlug?: string }) {
   return (
@@ -37,13 +49,60 @@ function KnowledgeNotFound({ majorSlug }: { majorSlug?: string }) {
   );
 }
 
-export function KnowledgeBaseView() {
-  const { majorSlug, topicSlug } = useParams<{ majorSlug?: string; topicSlug?: string }>();
+function KnowledgeMajorRoute({
+  entry,
+  topicSlug,
+}: {
+  entry: KnowledgeMajorEntry;
+  topicSlug?: string;
+}) {
+  const [major, setMajor] = useState<KnowledgeMajor | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
-  if (!majorSlug) return <KnowledgeOverview />;
+  useEffect(() => {
+    let active = true;
+    entry.loadTopics().then(
+      (topics) => {
+        if (active) setMajor({ ...entry, topics });
+      },
+      () => {
+        if (active) setFailed(true);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [entry, retry]);
 
-  const major = findKnowledgeMajor(majorSlug);
-  if (!major) return <KnowledgeNotFound />;
+  if (failed) {
+    return (
+      <DashboardContent>
+        <Alert
+          severity="error"
+          action={
+            <Button
+              color="inherit"
+              onClick={() => {
+                setFailed(false);
+                setRetry((n) => n + 1);
+              }}
+            >
+              重试
+            </Button>
+          }
+        >
+          专题目录加载失败
+        </Alert>
+      </DashboardContent>
+    );
+  }
+  if (!major)
+    return (
+      <DashboardContent>
+        <TopicLoading />
+      </DashboardContent>
+    );
   if (!topicSlug) return <KnowledgeMajorOverview major={major} />;
 
   const topic = findKnowledgeTopic(major, topicSlug);
@@ -51,7 +110,18 @@ export function KnowledgeBaseView() {
 
   return (
     <DashboardContent maxWidth="xl">
-      <KnowledgeTopicArticle major={major} topic={topic} />
+      <Suspense fallback={<TopicLoading />}>
+        <KnowledgeTopicArticle key={topic.slug} major={major} topic={topic} />
+      </Suspense>
     </DashboardContent>
   );
+}
+
+export function KnowledgeBaseView() {
+  const { majorSlug, topicSlug } = useParams<{ majorSlug?: string; topicSlug?: string }>();
+  if (!majorSlug) return <KnowledgeOverview />;
+  const entry = findKnowledgeMajor(majorSlug);
+  if (!entry) return <KnowledgeNotFound />;
+
+  return <KnowledgeMajorRoute key={entry.slug} entry={entry} topicSlug={topicSlug} />;
 }

@@ -29,8 +29,6 @@ type Props = {
   inSampleDays: number;
   outOfSampleDays: number;
   stepDays: number;
-  purgeDays: number;
-  embargoDays: number;
   paramSearchSpace: Record<
     string,
     { type: 'range' | 'enum'; min?: number; max?: number; step?: number; values?: unknown[] }
@@ -50,8 +48,6 @@ export function WalkForwardWindowPreview({
   inSampleDays,
   outOfSampleDays,
   stepDays,
-  purgeDays,
-  embargoDays,
   paramSearchSpace,
 }: Props) {
   const windows = generateWalkForwardWindowPreview({
@@ -60,11 +56,9 @@ export function WalkForwardWindowPreview({
     inSampleDays,
     outOfSampleDays,
     stepDays,
-    purgeDays,
-    embargoDays,
   });
   const combos = computeTotalParamCombinations(paramSearchSpace);
-  const totalJobs = Math.max(1, windows.length) * Math.max(1, combos);
+  const totalJobs = windows.length * (combos + 1);
 
   return (
     <Card
@@ -85,7 +79,7 @@ export function WalkForwardWindowPreview({
           <Box>
             <Typography variant="subtitle2">窗口预览与计算预算</Typography>
             <Typography variant="caption" color="text.secondary">
-              预览按自然日估算，真实交易日切窗以后端结果为准。
+              按自然日切窗，样本内结束次日进入样本外，无额外隔离期或最少成交笔数限制。
             </Typography>
           </Box>
 

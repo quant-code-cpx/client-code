@@ -1,8 +1,14 @@
 import type { ReactNode } from 'react';
-import type { KlineBar, DataProvenance, PriceAdjustment } from 'src/types/agent/generated';
+import type {
+  KlineBar,
+  KlineBlock,
+  DataProvenance,
+  PriceAdjustment,
+} from 'src/types/agent/generated';
 
 export type NormalizedKlineSeries = {
   tsCode: string;
+  frequency: KlineBlock['frequency'];
   adjustment: PriceAdjustment;
   timezone: string;
   priceUnit: string;

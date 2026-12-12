@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react';
 
-import { Navigate } from 'react-router-dom';
 import { renderHook } from '@testing-library/react';
 
 import { AuthGuard } from 'src/routes/components';
@@ -26,6 +25,7 @@ vi.mock('react-router', async (importOriginal) => {
 
 import {
   routesSection,
+  LegacyRedirect,
   createAgentRoutes,
   legacyReportDetailPath,
   LegacyReportDetailRedirect,
@@ -67,9 +67,15 @@ describe('路由结构 — 静态配置断言', () => {
 
   describe('模型供应商权限', () => {
     it('仅超级管理员显示模型供应商导航', () => {
-      expect(createNavData(true, 'SUPER_ADMIN').some((item) => item.path === '/admin/model-providers')).toBe(true);
-      expect(createNavData(true, 'ADMIN').some((item) => item.path === '/admin/model-providers')).toBe(false);
-      expect(createNavData(true, 'USER').some((item) => item.path === '/admin/model-providers')).toBe(false);
+      expect(
+        createNavData(true, 'SUPER_ADMIN').some((item) => item.path === '/admin/model-providers')
+      ).toBe(true);
+      expect(
+        createNavData(true, 'ADMIN').some((item) => item.path === '/admin/model-providers')
+      ).toBe(false);
+      expect(
+        createNavData(true, 'USER').some((item) => item.path === '/admin/model-providers')
+      ).toBe(false);
     });
   });
 
@@ -170,13 +176,15 @@ describe('路由结构 — 静态配置断言', () => {
 
     it('登录与 404 路由保留原页面标题', () => {
       const signInRoute = routesSection.find((route) => route.path === 'sign-in');
-      const notFoundRoutes = routesSection.filter((route) => route.path === '404' || route.path === '*');
+      const notFoundRoutes = routesSection.filter(
+        (route) => route.path === '404' || route.path === '*'
+      );
 
       expect(signInRoute?.handle).toMatchObject({ title: `Sign in - ${CONFIG.appName}` });
       expect(notFoundRoutes).toHaveLength(2);
       notFoundRoutes.forEach((route) => {
         expect(route.handle).toMatchObject({
-          title: `404 page not found! | Error - ${CONFIG.appName}`,
+          title: `404 · 页面不存在 - ${CONFIG.appName}`,
         });
       });
     });
@@ -189,7 +197,7 @@ describe('路由结构 — 静态配置断言', () => {
       return children.some((r) => {
         if (r.path !== fromPath) return false;
         const el = r.element as ReactElement | undefined;
-        return el?.type === Navigate && (el?.props as { to?: string })?.to === toPath;
+        return el?.type === LegacyRedirect && (el?.props as { to?: string })?.to === toPath;
       });
     }
 

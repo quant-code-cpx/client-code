@@ -5,8 +5,8 @@ import type { LimitType, LimitListItem, LimitSealPattern, LimitStreakStatus } fr
 // ----------------------------------------------------------------------
 
 export const LIMIT_GLOSSARY = {
-  sealAmount: '封单额 = 封单笔数 × 当前价（单位：万元）',
-  sealRatio: '封单额 / 流通市值。比例越高代表封板越硬。',
+  sealAmount: '封单额（万元），占流通 = 封单额 / 流通市值',
+  sealRatio: '封单额 / 成交额',
   streakDays: '连板/连跌天数：本日封板与昨日封板连续累积的天数。',
   streakStatus:
     '首板：今日首次封板；续板：连续封板；晋级：昨日 N 板 → 今日 N+1 板；断板：昨日封板今日未封；炸板：触板后开板未再封住。',
@@ -117,4 +117,14 @@ export function formatFirstSealTime(value: string | null | undefined): string {
     return `${hh}:${mm}`;
   }
   return value;
+}
+
+export function marketValueBucket(floatMv: number | null | undefined) {
+  if (floatMv == null || !Number.isFinite(floatMv)) return null;
+  const value = floatMv / 100_000_000;
+  if (value < 50) return 'UNDER_50';
+  if (value < 200) return '50_200';
+  if (value < 500) return '200_500';
+  if (value <= 1000) return '500_1000';
+  return 'ABOVE_1000';
 }

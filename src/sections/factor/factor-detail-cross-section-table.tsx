@@ -1,7 +1,7 @@
+import type { Dayjs } from 'dayjs';
 import type { FactorValuesResult } from 'src/api/factor';
 
-import dayjs from 'dayjs';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -27,6 +27,8 @@ import { factorApi } from 'src/api/factor';
 
 import { DatePicker } from 'src/components/date-picker';
 
+import { defaultTradeDate } from './factor-trade-date';
+
 // ----------------------------------------------------------------------
 
 type FactorDetailCrossSectionTableProps = {
@@ -36,37 +38,40 @@ type FactorDetailCrossSectionTableProps = {
 const PAGE_SIZE = 50;
 
 export function FactorDetailCrossSectionTable({ factorName }: FactorDetailCrossSectionTableProps) {
-  const [tradeDate, setTradeDate] = useState(dayjs().format('YYYY-MM-DD'));
+  const [tradeDate, setTradeDate] = useState<Dayjs | null>(defaultTradeDate);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<FactorValuesResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const fetchData = useCallback(async () => {
-    if (!factorName) return;
+  const dateCode = tradeDate?.isValid() ? tradeDate.format('YYYYMMDD') : null;
+  useEffect(() => {
+    setResult(null);
+    if (!factorName || !dateCode) {
+      setError(dateCode ? '' : '请选择有效交易日期');
+      setLoading(false);
+      return undefined;
+    }
+
+    let active = true;
     setLoading(true);
     setError('');
-    try {
-      const tradeDateFmt = dayjs(tradeDate).format('YYYYMMDD');
-      const data = await factorApi.values({
-        factorName,
-        tradeDate: tradeDateFmt,
-        sortOrder,
-        page: page + 1,
-        pageSize: PAGE_SIZE,
+    factorApi
+      .values({ factorName, tradeDate: dateCode, sortOrder, page: page + 1, pageSize: PAGE_SIZE })
+      .then((data) => {
+        if (active) setResult(data);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : '获取截面数据失败');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
-      setResult(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '获取截面数据失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [factorName, tradeDate, sortOrder, page]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    return () => {
+      active = false;
+    };
+  }, [factorName, dateCode, sortOrder, page]);
 
   return (
     <Card>
@@ -74,9 +79,9 @@ export function FactorDetailCrossSectionTable({ factorName }: FactorDetailCrossS
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
           <DatePicker
             label="交易日期"
-            value={tradeDate ? dayjs(tradeDate) : null}
+            value={tradeDate}
             onChange={(v) => {
-              setTradeDate(v?.format('YYYY-MM-DD') ?? '');
+              setTradeDate(v);
               setPage(0);
             }}
           />

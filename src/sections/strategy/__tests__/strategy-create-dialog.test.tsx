@@ -44,9 +44,7 @@ describe('StrategyCreateDialog', () => {
     await user.type(screen.getByLabelText('策略描述（可选）'), '  双均线验证  ');
     await user.click(screen.getByRole('button', { name: /均线择时/ }));
 
-    expect(screen.getByText(/config:MA_CROSS_SINGLE/)).toHaveTextContent(
-      '"shortWindow":5'
-    );
+    expect(screen.getByText(/config:MA_CROSS_SINGLE/)).toHaveTextContent('"shortWindow":5');
     await user.click(screen.getByRole('button', { name: '设置确定配置' }));
     await user.click(screen.getByRole('button', { name: '创建' }));
 
@@ -86,9 +84,7 @@ describe('StrategyCreateDialog', () => {
     await view.user.type(screen.getByLabelText(/策略名称/), '临时草稿');
     await view.user.click(screen.getByRole('button', { name: /均线择时/ }));
 
-    view.rerender(
-      <StrategyCreateDialog open onClose={onClose} onConfirm={vi.fn()} submitting />
-    );
+    view.rerender(<StrategyCreateDialog open onClose={onClose} onConfirm={vi.fn()} submitting />);
     expect(screen.getByRole('button', { name: '取消' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
 

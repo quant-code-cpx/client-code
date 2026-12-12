@@ -1,290 +1,337 @@
-import type { FactorAttributionResponse, FactorBacktestSubmitResponse } from 'src/api/factor';
+import type {
+  FactorCondition,
+  SaveAsStrategyRequest,
+  FactorAttributionResponse,
+  FactorBacktestSubmitResponse,
+} from 'src/api/factor';
 
 import dayjs from 'dayjs';
-import { useState, useCallback } from 'react';
+import { Link } from 'react-router';
+import { useState, useEffect } from 'react';
 
-import Box from '@mui/material/Box';
-import Card from '@mui/material/Card';
 import Alert from '@mui/material/Alert';
+import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
-import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
-import Skeleton from '@mui/material/Skeleton';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
-import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
-import InputLabel from '@mui/material/InputLabel';
+import TableBody from '@mui/material/TableBody';
 import Typography from '@mui/material/Typography';
-import CardContent from '@mui/material/CardContent';
-import FormControl from '@mui/material/FormControl';
-import TableContainer from '@mui/material/TableContainer';
 
+import { fmtTradeDate } from 'src/utils/format-time';
+
+import { getRunDetail } from 'src/api/backtest';
 import { getFactorAttribution, submitFactorBacktest, saveFactorAsStrategy } from 'src/api/factor';
 
-import { Label } from 'src/components/label';
+import { DatePicker } from 'src/components/date-picker';
 
-// ----------------------------------------------------------------------
-
-const UNIVERSE_OPTIONS = [
-  { label: '全市场', value: '' },
-  { label: '沪深300', value: '000300.SH' },
-  { label: '中证500', value: '000905.SH' },
-  { label: '中证1000', value: '000852.SH' },
-];
-
-function fPct(v: number | null) {
-  if (v == null) return '--';
-  return `${(v * 100).toFixed(2)}%`;
-}
-
-// ----------------------------------------------------------------------
-
-interface FactorBacktestPanelProps {
+export const BACKTEST_POOLS: Record<string, string> = {
+  '': '全市场',
+  '000300.SH': '沪深300',
+  '000905.SH': '中证500',
+  '000852.SH': '中证1000',
+  '000016.SH': '上证50',
+};
+const FREQUENCY: Record<number, string> = { 1: '每日', 5: '每周', 20: '每月', 60: '每季度' };
+const STATUS: Record<string, string> = {
+  QUEUED: '已排队',
+  RUNNING: '运行中',
+  COMPLETED: '已完成',
+  FAILED: '执行失败',
+  CANCELLED: '已取消',
+  CANCEL_REQUESTED: '取消中',
+};
+type Config = Omit<SaveAsStrategyRequest, 'name'>;
+type Props = {
   factorName: string;
   params: { startDate: string; endDate: string; universe?: string };
+  screening?: {
+    conditions: FactorCondition[];
+    sortBy: string;
+    sortOrder: 'asc' | 'desc';
+    mode: 'save' | 'run';
+  };
+};
+
+function pct(value: number) {
+  return Number.isFinite(value) ? `${value > 0 ? '+' : ''}${(value * 100).toFixed(2)}%` : '—';
 }
-
-export function FactorBacktestPanel({ factorName, params }: FactorBacktestPanelProps) {
-  const [universe, setUniverse] = useState(params.universe ?? '');
-  const [quantiles, setQuantiles] = useState('5');
-  const [rebalanceDays, setRebalanceDays] = useState('20');
-  const [topN, setTopN] = useState('50');
-  const [weightMethod, setWeightMethod] = useState<'equal_weight' | 'factor_weight'>(
-    'equal_weight'
-  );
-
-  const [backtestResult, setBacktestResult] = useState<FactorBacktestSubmitResponse | null>(null);
-  const [attribution, setAttribution] = useState<FactorAttributionResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+function TaskResult({ receipt }: { receipt: FactorBacktestSubmitResponse }) {
+  const [status, setStatus] = useState(receipt.status);
   const [error, setError] = useState('');
-  const [attrLoading, setAttrLoading] = useState(false);
-  const [attrError, setAttrError] = useState('');
-
-  const [strategyName, setStrategyName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saveMsg, setSaveMsg] = useState('');
-
-  const handleSubmit = useCallback(async () => {
-    setLoading(true);
+  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<FactorAttributionResponse | null>(null);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const detail = await getRunDetail(receipt.runId);
+        if (!active) return;
+        setStatus(detail.status);
+        if (detail.status === 'FAILED' || detail.status === 'CANCELLED') {
+          setError(detail.failedReason || STATUS[detail.status]);
+          return;
+        }
+        if (detail.status !== 'COMPLETED') {
+          timer = setTimeout(load, 3000);
+          return;
+        }
+        const data = await getFactorAttribution({ id: receipt.runId });
+        if (active) setResult(data);
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : '任务状态或归因查询失败');
+      }
+    };
     setError('');
-    setAttrError('');
-    setAttribution(null);
-    let runId: string | null = null;
-    try {
-      const res = await submitFactorBacktest({
-        conditions: [{ factorName, operator: 'top_pct', percent: Number(topN) }],
-        startDate: params.startDate,
-        endDate: params.endDate,
-        universe: universe || undefined,
-        rebalanceDays: Number(rebalanceDays),
-        topN: Number(topN),
-        weightMethod,
-      });
-      setBacktestResult(res);
-      runId = res.runId;
-    } catch {
-      setError('因子回测提交失败');
-    } finally {
-      setLoading(false);
-    }
-    if (!runId) return;
-    setAttrLoading(true);
-    try {
-      const attr = await getFactorAttribution({ id: runId });
-      setAttribution(attr);
-    } catch {
-      setAttrError('归因数据加载失败');
-    } finally {
-      setAttrLoading(false);
-    }
-  }, [factorName, params.startDate, params.endDate, universe, rebalanceDays, topN, weightMethod]);
-
-  const handleSaveAsStrategy = useCallback(async () => {
-    if (!strategyName.trim()) return;
-    setSaving(true);
-    setSaveMsg('');
-    try {
-      await saveFactorAsStrategy({
-        conditions: [{ factorName, operator: 'top_pct', percent: Number(topN) }],
-        universe: universe || undefined,
-        weightMethod,
-        sortBy: factorName,
-        topN: Number(topN),
-        name: strategyName,
-      });
-      setSaveMsg('已成功保存为策略');
-    } catch {
-      setSaveMsg('保存失败');
-    } finally {
-      setSaving(false);
-    }
-  }, [factorName, universe, topN, weightMethod, strategyName]);
-
+    void load();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [receipt.runId, retry]);
   return (
-    <Box>
-      <Card sx={{ mb: 3 }}>
-        <CardContent>
-          <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-            因子回测参数
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-            <FormControl size="small" sx={{ minWidth: 120 }}>
-              <InputLabel>股票池</InputLabel>
-              <Select value={universe} label="股票池" onChange={(e) => setUniverse(e.target.value)}>
-                {UNIVERSE_OPTIONS.map((opt) => (
-                  <MenuItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <TextField
-              label="分组数"
-              type="number"
-              value={quantiles}
-              onChange={(e) => setQuantiles(e.target.value)}
-              size="small"
-              sx={{ width: 100 }}
-            />
-            <TextField
-              label="调仓天数"
-              type="number"
-              value={rebalanceDays}
-              onChange={(e) => setRebalanceDays(e.target.value)}
-              size="small"
-              sx={{ width: 110 }}
-            />
-            <TextField
-              label="选股数 Top N"
-              type="number"
-              value={topN}
-              onChange={(e) => setTopN(e.target.value)}
-              size="small"
-              sx={{ width: 120 }}
-            />
-            <FormControl size="small" sx={{ minWidth: 120 }}>
-              <InputLabel>权重方式</InputLabel>
-              <Select
-                value={weightMethod}
-                label="权重方式"
-                onChange={(e) =>
-                  setWeightMethod(e.target.value as 'equal_weight' | 'factor_weight')
-                }
-              >
-                <MenuItem value="equal_weight">等权</MenuItem>
-                <MenuItem value="factor_weight">因子加权</MenuItem>
-              </Select>
-            </FormControl>
-            <Button variant="contained" onClick={handleSubmit} disabled={loading}>
-              提交回测
+    <Stack spacing={2}>
+      <Stack direction="row" spacing={2} alignItems="center">
+        <Typography role="status">
+          回测{STATUS[status] ?? status} · {receipt.runId}
+        </Typography>
+        <Button component={Link} to={`/backtest/runs/${receipt.runId}`}>
+          查看回测
+        </Button>
+      </Stack>
+      {error && (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" onClick={() => setRetry((i) => i + 1)}>
+              重试
             </Button>
-          </Box>
-        </CardContent>
-      </Card>
-
-      {loading && <Skeleton variant="rectangular" height={200} sx={{ borderRadius: 2 }} />}
-      {!loading && error && <Alert severity="error">{error}</Alert>}
-
-      {backtestResult && (
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
-              <Typography variant="subtitle1" fontWeight={600}>
-                回测结果
-              </Typography>
-              <Label
-                color={backtestResult.status === 'COMPLETED' ? 'success' : 'warning'}
-                variant="soft"
-              >
-                {backtestResult.status}
-              </Label>
-            </Box>
-            <Typography variant="body2" color="text.secondary">
-              运行 ID：{backtestResult.runId} · 创建时间：
-              {dayjs(backtestResult.createdAt).format('YYYY-MM-DD HH:mm')}
-            </Typography>
-          </CardContent>
-        </Card>
-      )}
-
-      {attrLoading && (
-        <Skeleton variant="rectangular" height={120} sx={{ borderRadius: 2, mb: 3 }} />
-      )}
-      {!attrLoading && attrError && (
-        <Alert severity="error" sx={{ mb: 3 }}>
-          {attrError}
+          }
+        >
+          {error}
         </Alert>
       )}
-
-      {attribution && (
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-              归因分析（总超额收益：{fPct(attribution.totalExcess)}）
-            </Typography>
-            <TableContainer>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>因子</TableCell>
-                    <TableCell align="right">配置效应</TableCell>
-                    <TableCell align="right">选择效应</TableCell>
-                    <TableCell align="right">交互效应</TableCell>
-                    <TableCell align="right">合计</TableCell>
+      {result && (
+        <>
+          <Typography variant="subtitle2">
+            因子归因 · 总收益 {pct(result.totalReturn)} · 残差收益 {pct(result.residualReturn)}
+          </Typography>
+          {result.factorContributions.length === 0 ? (
+            <Alert severity="info">暂无可用的持仓归因数据</Alert>
+          ) : (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>因子</TableCell>
+                  <TableCell align="right">平均暴露</TableCell>
+                  <TableCell align="right">收益贡献</TableCell>
+                  <TableCell align="right">贡献占比</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {result.factorContributions.map((item) => (
+                  <TableRow key={item.factorName}>
+                    <TableCell>{item.label}</TableCell>
+                    <TableCell align="right">{item.avgExposure}</TableCell>
+                    <TableCell align="right">{pct(item.returnContribution)}</TableCell>
+                    <TableCell align="right">
+                      {result.totalReturn === 0 ? '—' : `${item.contributionPct}%`}
+                    </TableCell>
                   </TableRow>
-                </TableHead>
-                <TableBody>
-                  {attribution.items.map((item) => (
-                    <TableRow key={item.factorName} hover>
-                      <TableCell>{item.factorLabel}</TableCell>
-                      <TableCell align="right">{fPct(item.allocation)}</TableCell>
-                      <TableCell align="right">{fPct(item.selection)}</TableCell>
-                      <TableCell align="right">{fPct(item.interaction)}</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 600 }}>
-                        {fPct(item.total)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </CardContent>
-        </Card>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </>
       )}
+    </Stack>
+  );
+}
 
-      {backtestResult && (
-        <Card>
-          <CardContent>
-            <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-              保存为策略
-            </Typography>
-            <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-              <TextField
-                label="策略名称"
-                value={strategyName}
-                onChange={(e) => setStrategyName(e.target.value)}
-                size="small"
-                placeholder="输入策略名称"
-              />
-              <Button
-                variant="outlined"
-                onClick={handleSaveAsStrategy}
-                disabled={saving || !strategyName.trim()}
-              >
-          {saving ? '保存中…' : '保存为策略'}
-              </Button>
-            </Box>
-            {saveMsg && (
-              <Alert severity={saveMsg.includes('成功') ? 'success' : 'error'} sx={{ mt: 2 }}>
-                {saveMsg}
-              </Alert>
-            )}
-          </CardContent>
-        </Card>
+export function FactorBacktestPanel(props: Props) {
+  return <TaskForm key={JSON.stringify(props)} {...props} />;
+}
+
+function TaskForm({ factorName, params, screening }: Props) {
+  const [universe, setUniverse] = useState(params.universe ?? '');
+  const [start, setStart] = useState(params.startDate);
+  const [end, setEnd] = useState(params.endDate);
+  const [rebalanceDays, setDays] = useState(20);
+  const [topN, setTopN] = useState('50');
+  const [weight, setWeight] = useState<'equal_weight' | 'factor_weight'>('equal_weight');
+  const [name, setName] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  const [run, setRun] = useState<{ receipt: FactorBacktestSubmitResponse; config: Config } | null>(
+    null
+  );
+  const saveOnly = screening?.mode === 'save';
+  const validN = Number.isInteger(Number(topN)) && Number(topN) >= 5 && Number(topN) <= 100;
+  const config: Config = {
+    conditions: screening?.conditions ?? [{ factorName, operator: 'top_pct', percent: 100 }],
+    universe: universe || undefined,
+    sortBy: screening?.sortBy || factorName,
+    sortOrder: screening?.sortOrder ?? 'desc',
+    weightMethod: weight,
+    topN: Number(topN),
+    rebalanceDays,
+  };
+  async function submit(save: boolean) {
+    if (pending) return;
+    setPending(true);
+    setError('');
+    setSaved('');
+    try {
+      if (save) {
+        await saveFactorAsStrategy({ ...(run?.config ?? config), name: name.trim() });
+        setSaved('已成功保存为策略');
+      } else {
+        const receipt = await submitFactorBacktest({ ...config, startDate: start, endDate: end });
+        setRun({ receipt, config });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : save ? '保存失败' : '回测提交失败');
+    } finally {
+      setPending(false);
+    }
+  }
+  const validPool = Object.prototype.hasOwnProperty.call(BACKTEST_POOLS, universe);
+  const validPeriod = !!start && !!end && start <= end;
+  return (
+    <Stack spacing={2} sx={{ p: 2 }}>
+      {screening && (
+        <Alert severity="info">
+          按当前 {screening.conditions.length} 条因子条件动态选股，按 {config.sortBy}{' '}
+          {config.sortOrder === 'asc' ? '升序' : '降序'}取前 N 只。不会固定当前页或勾选的股票名单。
+        </Alert>
       )}
-    </Box>
+      {!saveOnly &&
+        (screening ? (
+          <Stack direction="row" spacing={2}>
+            <DatePicker
+              label="回测开始"
+              value={start ? dayjs(start) : null}
+              onChange={(v) => setStart(v?.format('YYYYMMDD') ?? '')}
+              maxDate={dayjs()}
+            />
+            <DatePicker
+              label="回测结束"
+              value={end ? dayjs(end) : null}
+              onChange={(v) => setEnd(v?.format('YYYYMMDD') ?? '')}
+              maxDate={dayjs()}
+            />
+          </Stack>
+        ) : (
+          <Typography variant="subtitle2">
+            因子回测 · {fmtTradeDate(start)} 至 {fmtTradeDate(end)} · {factorName} 降序
+          </Typography>
+        ))}
+      {!saveOnly && !validPeriod && <Alert severity="warning">请检查回测日期范围</Alert>}
+      {!validPool && <Alert severity="warning">当前股票池暂不支持回测与保存策略</Alert>}
+      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={2}>
+        <TextField
+          select
+          size="small"
+          label="股票池"
+          disabled={!!screening}
+          value={universe}
+          onChange={(e) => setUniverse(e.target.value)}
+          sx={{ minWidth: 150 }}
+          slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+        >
+          {Object.entries(BACKTEST_POOLS).map(([code, label]) => (
+            <MenuItem key={code} value={code}>
+              {label}
+            </MenuItem>
+          ))}
+          {!validPool && (
+            <MenuItem disabled value={universe}>
+              {universe}
+            </MenuItem>
+          )}
+        </TextField>
+        <TextField
+          select
+          size="small"
+          label="调仓频率"
+          value={rebalanceDays}
+          onChange={(e) => setDays(Number(e.target.value))}
+          sx={{ minWidth: 120 }}
+        >
+          {Object.entries(FREQUENCY).map(([days, label]) => (
+            <MenuItem key={days} value={Number(days)}>
+              {label}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          label="选股数 Top N"
+          type="number"
+          value={topN}
+          size="small"
+          onChange={(e) => setTopN(e.target.value)}
+          error={!validN}
+          helperText={!validN ? '请输入 5 至 100 的整数' : ''}
+          sx={{ width: 150 }}
+        />
+        <TextField
+          select
+          size="small"
+          label="权重方式"
+          value={weight}
+          sx={{ minWidth: 125 }}
+          onChange={(e) =>
+            setWeight(e.target.value === 'factor_weight' ? 'factor_weight' : 'equal_weight')
+          }
+        >
+          <MenuItem value="equal_weight">等权</MenuItem>
+          <MenuItem value="factor_weight">因子加权</MenuItem>
+        </TextField>
+        {!saveOnly && (
+          <Button
+            variant="contained"
+            disabled={pending || !validPool || !validN || !validPeriod}
+            onClick={() => submit(false)}
+          >
+            提交回测
+          </Button>
+        )}
+      </Stack>
+      {run && (
+        <>
+          <Typography variant="body2">
+            上次提交 · {BACKTEST_POOLS[run.config.universe ?? '']} · 前 {run.config.topN} 只 ·{' '}
+            {FREQUENCY[run.config.rebalanceDays ?? 20]}调仓 ·{' '}
+            {run.config.weightMethod === 'equal_weight' ? '等权' : '因子加权'}
+          </Typography>
+          <TaskResult key={run.receipt.runId} receipt={run.receipt} />
+        </>
+      )}
+      {(saveOnly || run) && (
+        <Stack direction="row" spacing={2} alignItems="center">
+          <TextField
+            size="small"
+            label="策略名称"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <Button
+            variant="outlined"
+            disabled={pending || !name.trim() || (!run && (!validN || !validPool))}
+            onClick={() => submit(true)}
+          >
+            保存为策略
+          </Button>
+          {run && <Typography variant="caption">保存上次提交的配置</Typography>}
+        </Stack>
+      )}
+      {error && <Alert severity="error">{error}</Alert>}
+      {saved && <Alert severity="success">{saved}</Alert>}
+    </Stack>
   );
 }

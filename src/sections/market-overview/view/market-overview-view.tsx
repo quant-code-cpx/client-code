@@ -73,6 +73,7 @@ export function MarketOverviewView() {
   useEffect(() => {
     let cancelled = false;
     setHsgtLoading(true);
+    setHsgtHistory([]);
     setHsgtError('');
     fetchHsgtFlow({ trade_date: apiFetchDate, days: 10 })
       .then((res) => {
@@ -95,7 +96,7 @@ export function MarketOverviewView() {
   // Called once by Hero after it resolves the latest tradeDate from market-breadth.
   // Only updates the DatePicker display — does NOT change apiFetchDate, so no refetch.
   const handleTradeDateResolved = useCallback((date: string) => {
-    setDisplayDate((prev) => prev ?? dayjs(date, 'YYYYMMDD'));
+    setDisplayDate(dayjs(date));
   }, []);
 
   return (
@@ -109,7 +110,9 @@ export function MarketOverviewView() {
         sx={{ mb: 2.5 }}
       >
         <Box>
-          <Typography variant="h4">市场总览</Typography>
+          <Typography component="h1" variant="h4">
+            市场总览
+          </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
             A股当日全景 · 叙事驱动
           </Typography>
@@ -128,11 +131,7 @@ export function MarketOverviewView() {
             }}
           />
           <Tooltip title="刷新数据">
-            <IconButton
-              size="medium"
-              onClick={handleRefresh}
-              aria-label="刷新数据"
-            >
+            <IconButton size="medium" onClick={handleRefresh} aria-label="刷新数据">
               <Iconify icon="solar:refresh-bold" width={20} />
             </IconButton>
           </Tooltip>

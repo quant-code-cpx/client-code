@@ -80,115 +80,128 @@ export function AlertLimitFilterBar({
         onChange={(v: Dayjs | null) => onChange({ tradeDate: v })}
       />
 
-      <ToggleButtonGroup
-        value={state.limitType}
-        exclusive
-        size="small"
-        onChange={(_e, v: LimitTypeFilter | null) => onChange({ limitType: v ?? 'ALL' })}
-      >
-        <ToggleButton value="ALL">全部</ToggleButton>
-        <ToggleButton value="UP">涨停</ToggleButton>
-        <ToggleButton value="DOWN">跌停</ToggleButton>
-        <ToggleButton value="BROKEN">炸板</ToggleButton>
-      </ToggleButtonGroup>
-
-      <FormControl size="small" sx={{ minWidth: 140 }}>
-        <InputLabel>行业</InputLabel>
-        <Select
-          value={state.industry}
-          label="行业"
-          onChange={(e) => onChange({ industry: String(e.target.value) })}
+      {state.tab !== 'history' && (
+        <ToggleButtonGroup
+          value={state.limitType}
+          exclusive
+          size="small"
+          onChange={(_e, v: LimitTypeFilter | null) => onChange({ limitType: v ?? 'ALL' })}
         >
-          <MenuItem value="">全部</MenuItem>
-          {industries.map((ind) => (
-            <MenuItem key={ind} value={ind}>
-              {ind}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+          <ToggleButton value="ALL">全部</ToggleButton>
+          <ToggleButton value="UP">涨停</ToggleButton>
+          <ToggleButton value="DOWN">跌停</ToggleButton>
+          <ToggleButton value="BROKEN">炸板</ToggleButton>
+        </ToggleButtonGroup>
+      )}
 
-      <FormControl size="small" sx={{ minWidth: 140 }}>
-        <InputLabel>概念</InputLabel>
-        <Select
-          value={state.concept}
-          label="概念"
-          onChange={(e) => onChange({ concept: String(e.target.value) })}
-        >
-          <MenuItem value="">全部</MenuItem>
-          {concepts.map((c) => (
-            <MenuItem key={c} value={c}>
-              {c}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+      {state.tab === 'today' && (
+        <>
+          <FormControl size="small" sx={{ minWidth: 140 }}>
+            <InputLabel>行业</InputLabel>
+            <Select
+              value={state.industry}
+              label="行业"
+              onChange={(e) => onChange({ industry: String(e.target.value) })}
+            >
+              <MenuItem value="">全部</MenuItem>
+              {(state.industry && !industries.includes(state.industry)
+                ? [state.industry, ...industries]
+                : industries
+              ).map((ind) => (
+                <MenuItem key={ind} value={ind}>
+                  {ind}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
 
-      <FormControl size="small" sx={{ minWidth: 140 }}>
-        <InputLabel>市值</InputLabel>
-        <Select
-          value={state.mvBucket}
-          label="市值"
-          onChange={(e) => onChange({ mvBucket: (e.target.value || '') as MvBucket | '' })}
-        >
-          <MenuItem value="">全部</MenuItem>
-          {MV_BUCKETS.map((b) => (
-            <MenuItem key={b.value} value={b.value}>
-              {b.label}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+          <FormControl size="small" sx={{ minWidth: 140 }}>
+            <InputLabel>概念</InputLabel>
+            <Select
+              value={state.concept}
+              label="概念"
+              onChange={(e) => onChange({ concept: String(e.target.value) })}
+            >
+              <MenuItem value="">全部</MenuItem>
+              {(state.concept && !concepts.includes(state.concept)
+                ? [state.concept, ...concepts]
+                : concepts
+              ).map((c) => (
+                <MenuItem key={c} value={c}>
+                  {c}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
 
-      <FormControl size="small" sx={{ minWidth: 120 }}>
-        <InputLabel>板高度</InputLabel>
-        <Select
-          value={state.pctChgLimit === '' ? '' : String(state.pctChgLimit)}
-          label="板高度"
+          <FormControl size="small" sx={{ minWidth: 140 }}>
+            <InputLabel>市值</InputLabel>
+            <Select
+              value={state.mvBucket}
+              label="市值"
+              onChange={(e) => onChange({ mvBucket: (e.target.value || '') as MvBucket | '' })}
+            >
+              <MenuItem value="">全部</MenuItem>
+              {MV_BUCKETS.map((b) => (
+                <MenuItem key={b.value} value={b.value}>
+                  {b.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 120 }}>
+            <InputLabel>板高度</InputLabel>
+            <Select
+              value={state.pctChgLimit === '' ? '' : String(state.pctChgLimit)}
+              label="板高度"
+              onChange={(e) => {
+                const v = e.target.value;
+                onChange({ pctChgLimit: v === '' ? '' : (Number(v) as PctChgLimit) });
+              }}
+            >
+              <MenuItem value="">全部</MenuItem>
+              {PCT_LIMITS.map((p) => (
+                <MenuItem key={p} value={String(p)}>
+                  {p}cm
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 120 }}>
+            <InputLabel>封板形态</InputLabel>
+            <Select
+              value={state.sealPattern}
+              label="封板形态"
+              onChange={(e) =>
+                onChange({ sealPattern: (e.target.value || '') as LimitSealPattern | '' })
+              }
+            >
+              <MenuItem value="">全部</MenuItem>
+              {SEAL_PATTERNS.map((sp) => (
+                <MenuItem key={sp.value} value={sp.value}>
+                  {sp.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </>
+      )}
+      {state.tab !== 'history' && (
+        <TextField
+          label="最低连板"
+          value={state.minStreak === '' ? '' : String(state.minStreak)}
           onChange={(e) => {
-            const v = e.target.value;
-            onChange({ pctChgLimit: v === '' ? '' : (Number(v) as PctChgLimit) });
+            const n = Number(e.target.value);
+            onChange({ minStreak: Number.isFinite(n) && n > 0 ? Math.floor(n) : '' });
           }}
-        >
-          <MenuItem value="">全部</MenuItem>
-          {PCT_LIMITS.map((p) => (
-            <MenuItem key={p} value={String(p)}>
-              {p}cm
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
-
-      <FormControl size="small" sx={{ minWidth: 120 }}>
-        <InputLabel>封板形态</InputLabel>
-        <Select
-          value={state.sealPattern}
-          label="封板形态"
-          onChange={(e) =>
-            onChange({ sealPattern: (e.target.value || '') as LimitSealPattern | '' })
-          }
-        >
-          <MenuItem value="">全部</MenuItem>
-          {SEAL_PATTERNS.map((sp) => (
-            <MenuItem key={sp.value} value={sp.value}>
-              {sp.label}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
-
-      <TextField
-        label="最低连板"
-        value={state.minStreak === '' ? '' : String(state.minStreak)}
-        onChange={(e) => {
-          const n = Number(e.target.value);
-          onChange({ minStreak: Number.isFinite(n) && n > 0 ? Math.floor(n) : '' });
-        }}
-        type="number"
-        size="small"
-        sx={{ width: 120 }}
-        slotProps={{ htmlInput: { min: 0 } }}
-      />
+          type="number"
+          size="small"
+          sx={{ width: 120 }}
+          slotProps={{ htmlInput: { min: 0 } }}
+        />
+      )}
 
       <Button
         variant="outlined"

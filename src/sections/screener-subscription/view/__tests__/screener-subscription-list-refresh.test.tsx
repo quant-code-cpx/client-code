@@ -2,6 +2,7 @@ import type { ScreenerSubscription } from 'src/api/screener-subscription';
 
 import { act, screen, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 import { listSubscriptions } from 'src/api/screener-subscription';
 
@@ -49,14 +50,6 @@ function emit(event: string, payload: { subscriptionId: number }) {
     | EventHandler
     | undefined;
   handler?.(payload);
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
 }
 
 function createSubscription(id: number, name: string): ScreenerSubscription {

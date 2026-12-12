@@ -64,35 +64,29 @@ const response: FamaMacBethResponse = {
   startDate: '20260105',
   endDate: '20260812',
   forwardDays: 20,
-  rSquaredMean: 0.12345,
-  factors: [
+  avgR2: 0.12345,
+  results: [
     {
       factorName: 'roe',
-      factorLabel: '净资产收益率',
-      avgCoeff: 0.02,
+      label: '净资产收益率',
+      avgPremium: 0.02,
       tStat: 1.2,
       pValue: 0.23,
       significant: false,
-      tStatNW: null,
-      pValueNW: null,
     },
     {
       factorName: 'mom',
-      factorLabel: '动量',
-      avgCoeff: 0.05,
+      label: '动量',
+      avgPremium: 0.05,
       tStat: -3.2,
       pValue: 0.01,
       significant: true,
-      tStatNW: -2.8,
-      pValueNW: 0.02,
     },
   ],
-  seriesPerDate: [{ date: '20260812', rSquared: 0.12, coeffs: { roe: 0.02 } }],
+  r2Series: [{ tradeDate: '20260812', r2: 0.12 }],
 };
 
-function renderPanel(
-  overrides: Partial<React.ComponentProps<typeof FamaMacBethPanel>> = {}
-) {
+function renderPanel(overrides: Partial<React.ComponentProps<typeof FamaMacBethPanel>> = {}) {
   const props: React.ComponentProps<typeof FamaMacBethPanel> = {
     allFactors: [],
     universe: '000300.SH',
@@ -123,24 +117,25 @@ describe('FamaMacBethPanel', () => {
     expect(famaMacBeth).not.toHaveBeenCalled();
   });
 
-  it('预填请求、提交 Body、日期展示、NW 与历史记录均准确', async () => {
+  it('预填请求、提交 Body、日期展示、平均溢价 与历史记录均准确', async () => {
     const { user, props } = renderPanel();
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '开始日期' })).toHaveTextContent('2026-01-05'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '开始日期' })).toHaveTextContent('2026-01-05')
+    );
     await user.click(screen.getByRole('button', { name: '运行检验' }));
 
-    expect(famaMacBeth).toHaveBeenCalledWith({
+    expect(vi.mocked(famaMacBeth).mock.calls[0][0]).toStrictEqual({
       factorNames: ['roe', 'mom'],
       startDate: '20260105',
       endDate: '20260812',
       universe: '000300.SH',
       forwardDays: 20,
-      neweyWestLag: undefined,
     });
     expect(await screen.findByText(/时间窗 2026-01-05 → 2026-08-12/)).toBeInTheDocument();
     expect(screen.queryByText(/时间窗 20260105/)).not.toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 't (NW)' })).toBeInTheDocument();
-    expect(screen.getByText('共 1 个截面；时间序列图待后续接入 ApexCharts。')).toBeInTheDocument();
+    expect(screen.getByText('0.0500')).toBeInTheDocument();
+    expect(screen.getByText('共 1 个截面，复制结果可查看逐期明细。')).toBeInTheDocument();
     expect(props.onHistorySave).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'success', summary: expect.stringContaining('显著 1') })
     );
@@ -166,10 +161,12 @@ describe('FamaMacBethPanel', () => {
     await user.click(screen.getByRole('option', { name: '5' }));
     await user.click(screen.getByRole('button', { name: '运行检验' }));
 
-    expect(famaMacBeth).toHaveBeenCalledWith(expect.objectContaining({
-      startDate: '20260701',
-      forwardDays: 5,
-    }));
+    expect(famaMacBeth).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startDate: '20260701',
+        forwardDays: 5,
+      })
+    );
     expect(await screen.findByText('截面数据不足')).toBeInTheDocument();
     expect(props.onHistorySave).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }));
   });

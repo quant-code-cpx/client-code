@@ -9,15 +9,59 @@ import TableHead from '@mui/material/TableHead';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 
+import { fmtTradeDate } from 'src/utils/format-time';
+
+import { describeStockFilter } from 'src/sections/stock-screener/screener-evidence';
+
+import {
+  signalEventLabels,
+  factorOperatorLabels,
+} from './rule-builder/subscription-rule-metric-helpers';
+
 // ----------------------------------------------------------------------
 
 type Props = { evidence: SubscriptionHitEvidence[] };
 
-function formatValue(
-  value: SubscriptionHitEvidence['currentValue'] | SubscriptionHitEvidence['compareValue']
-) {
-  if (Array.isArray(value)) return value.join(' ~ ');
-  return value ?? '—';
+type EvidenceRow = {
+  label: string;
+  operator?: string;
+  previousValue?: string;
+  currentValue?: string | number | null;
+  compareValue?: string | number | null;
+};
+
+function readings(values?: Record<string, number | string | boolean | null>) {
+  return values
+    ? Object.entries(values)
+        .map(([field, value]) => `${field} ${value ?? '—'}`)
+        .join('，') || undefined
+    : undefined;
+}
+
+function evidenceRows({ details }: SubscriptionHitEvidence): EvidenceRow[] {
+  if (details?.conditions?.length)
+    return details.conditions.map((item) => ({
+      label: item.label || item.factorId,
+      operator: factorOperatorLabels[item.operator] ?? item.operator,
+      currentValue: item.currentValue,
+      compareValue: Array.isArray(item.compareValue)
+        ? item.compareValue.join(' ~ ')
+        : item.compareValue,
+    }));
+  if (details?.events?.length)
+    return details.events.map((event) => ({
+      label: event.evidence?.displayName ?? event.metricId,
+      operator: signalEventLabels[event.eventType] ?? event.eventType,
+      previousValue: readings(event.evidence?.previous),
+      currentValue: readings(event.evidence?.current),
+      compareValue: readings(event.evidence?.parameters),
+    }));
+  if (details?.filters && Object.keys(details.filters).length)
+    return Object.entries(details.filters).map(([key, value]) => {
+      const { label, target } = describeStockFilter(key, value);
+      return { label, compareValue: target };
+    });
+  return [{ label: '—' }];
 }
 
 export function SubscriptionHitEvidenceTable({ evidence }: Props) {
@@ -36,25 +80,36 @@ export function SubscriptionHitEvidenceTable({ evidence }: Props) {
           <TableRow>
             <TableCell>股票</TableCell>
             <TableCell>指标</TableCell>
+            <TableCell>比较 / 事件</TableCell>
             <TableCell>前值</TableCell>
             <TableCell>现值</TableCell>
-            <TableCell>阈值</TableCell>
+            <TableCell>条件 / 参数</TableCell>
             <TableCell>命中原因</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
-          {evidence.map((item, index) => (
-            <TableRow key={`${item.tsCode}-${item.metricId}-${index}`}>
-              <TableCell>{item.tsCode}</TableCell>
-              <TableCell>{item.metricLabel}</TableCell>
-              <TableCell>{formatValue(item.previousValue)}</TableCell>
-              <TableCell>{formatValue(item.currentValue)}</TableCell>
-              <TableCell>{formatValue(item.compareValue)}</TableCell>
-              <TableCell>
-                <Box sx={{ minWidth: 180 }}>{item.reason}</Box>
-              </TableCell>
-            </TableRow>
-          ))}
+          {evidence.flatMap((item, index) =>
+            evidenceRows(item).map((row, rowIndex) => (
+              <TableRow key={`${item.tsCode}-${index}-${rowIndex}`}>
+                <TableCell>
+                  {item.tsCode}
+                  {item.details?.eventTradeDate ? (
+                    <Typography variant="caption" display="block">
+                      {fmtTradeDate(item.details.eventTradeDate)}
+                    </Typography>
+                  ) : null}
+                </TableCell>
+                <TableCell>{row.label}</TableCell>
+                <TableCell>{row.operator ?? '—'}</TableCell>
+                <TableCell>{row.previousValue ?? '—'}</TableCell>
+                <TableCell>{row.currentValue ?? '—'}</TableCell>
+                <TableCell>{row.compareValue ?? '—'}</TableCell>
+                <TableCell>
+                  <Box sx={{ minWidth: 180 }}>{item.reason || '—'}</Box>
+                </TableCell>
+              </TableRow>
+            ))
+          )}
         </TableBody>
       </Table>
     </TableContainer>

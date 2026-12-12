@@ -11,11 +11,7 @@ import { vi } from 'vitest';
 import { act, screen, waitFor } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
-import {
-  listComparisons,
-  getComparisonDetail,
-  getComparisonEquity,
-} from 'src/api/backtest';
+import { listComparisons, getComparisonDetail, getComparisonEquity } from 'src/api/backtest';
 
 import { ComparisonListView } from '../view/comparison-list-view';
 import { ComparisonDetailView } from '../view/comparison-detail-view';
@@ -183,7 +179,7 @@ describe('ComparisonListView', () => {
         expect.objectContaining({ page: 1, status: 'COMPLETED', keyword: '价值' })
       )
     );
-    await user.click(screen.getByRole('button', { name: /next page/i }));
+    await user.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() =>
       expect(listComparisons).toHaveBeenLastCalledWith(
         expect.objectContaining({ page: 2, pageSize: 12 })
@@ -206,7 +202,12 @@ describe('ComparisonListView', () => {
     first.unmount();
 
     vi.mocked(listComparisons).mockRejectedValueOnce(new Error('对比服务超时'));
-    vi.mocked(listComparisons).mockResolvedValueOnce({ page: 1, pageSize: 12, total: 0, items: [] });
+    vi.mocked(listComparisons).mockResolvedValueOnce({
+      page: 1,
+      pageSize: 12,
+      total: 0,
+      items: [],
+    });
     const second = renderWithProviders(<ComparisonListView />);
     expect(await screen.findByText('对比服务超时')).toBeInTheDocument();
     await second.user.click(screen.getByRole('button', { name: '重试' }));
@@ -296,6 +297,14 @@ describe('ComparisonDetailView', () => {
     expect(await screen.findByText(/部分策略执行失败.*失败数量：1/)).toBeInTheDocument();
     expect(await screen.findByText('暂无净值数据')).toBeInTheDocument();
     expect(screen.getByText('指标对比 (最优值高亮)')).toBeInTheDocument();
+  });
+
+  it('空响应提供中文错误和原页重试', async () => {
+    vi.mocked(getComparisonDetail).mockResolvedValueOnce(null as never);
+    const { user } = renderWithProviders(<ComparisonDetailView />);
+    expect(await screen.findByText('对比任务不存在')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('成长与价值对比')).toBeInTheDocument();
   });
 
   it('详情 Error、非 Error 与不存在均有明确错误状态', async () => {

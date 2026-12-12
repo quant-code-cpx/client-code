@@ -107,6 +107,8 @@ export function ScreeningResultTable({
             <TableRow>
               <TableCell padding="checkbox">
                 <Checkbox
+                  disabled={loading || isStale}
+                  slotProps={{ input: { 'aria-label': '全选当前页股票' } }}
                   size="small"
                   checked={allSelected}
                   indeterminate={someSelected}
@@ -145,6 +147,8 @@ export function ScreeningResultTable({
                 >
                   <TableCell padding="checkbox">
                     <Checkbox
+                      disabled={loading || isStale}
+                      slotProps={{ input: { 'aria-label': `选择股票 ${row.tsCode}` } }}
                       size="small"
                       checked={checked}
                       onChange={() => onToggleRow(row.tsCode)}
@@ -208,6 +212,7 @@ export function ScreeningResultTable({
       </TableContainer>
 
       <TablePagination
+        disabled={loading || isStale}
         component="div"
         count={result.total}
         page={page}

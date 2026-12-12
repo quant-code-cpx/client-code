@@ -7,17 +7,16 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Skeleton from '@mui/material/Skeleton';
 import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
-import { fmtTradeDate } from 'src/utils/format-time';
+import { fmtTradeDate, parseTradeDate } from 'src/utils/format-time';
 
 import { fetchHsgtFlow } from 'src/api/market';
-
-import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
 
@@ -101,7 +100,10 @@ type Props = {
 export function HsgtSummaryCard({ tradeDate }: Props) {
   const theme = useTheme();
   const [data, setData] = useState<HsgtFlowHistoryItem | null>(null);
-  const [resolvedDate, setResolvedDate] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const requestedDate = parseTradeDate(tradeDate)?.format('YYYYMMDD');
+  const resolvedDate = parseTradeDate(data?.tradeDate)?.format('YYYYMMDD');
+  const fallback = requestedDate && resolvedDate && requestedDate !== resolvedDate;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -109,12 +111,12 @@ export function HsgtSummaryCard({ tradeDate }: Props) {
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData(null);
 
     fetchHsgtFlow({ trade_date: tradeDate, days: 1 })
       .then((res) => {
         if (!cancelled) {
           setData(res?.history?.[0] ?? null);
-          setResolvedDate(res?.tradeDate ?? null);
         }
       })
       .catch((err: unknown) => {
@@ -127,7 +129,7 @@ export function HsgtSummaryCard({ tradeDate }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [tradeDate]);
+  }, [tradeDate, attempt]);
 
   return (
     <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -140,12 +142,17 @@ export function HsgtSummaryCard({ tradeDate }: Props) {
           {resolvedDate && (
             <Typography variant="caption" sx={{ color: 'text.disabled' }}>
               {fmtTradeDate(resolvedDate)}
+              {fallback && '（最近可用日）'}
             </Typography>
           )}
         </Stack>
 
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            action={<Button onClick={() => setAttempt((x) => x + 1)}>重试</Button>}
+          >
             {error}
           </Alert>
         )}
@@ -162,98 +169,59 @@ export function HsgtSummaryCard({ tradeDate }: Props) {
             <Skeleton variant="rectangular" height={5} sx={{ borderRadius: 1 }} />
             <Skeleton variant="text" width="80%" />
           </Stack>
-        ) : !data ? (
+        ) : error ? null : !data ? (
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             暂无数据
           </Typography>
         ) : (
           <Box sx={{ flex: 1 }}>
-            {/* ── 北向资金 ── */}
-            <Box
-              sx={{
-                p: 1.5,
-                borderRadius: 1.5,
-                bgcolor: varAlpha(theme.vars.palette.error.mainChannel, 0.06),
-                mb: 1.5,
-              }}
-            >
-              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 0.75 }}>
-                <Iconify
-                  icon="solar:alt-arrow-up-bold"
-                  width={14}
-                  sx={{ color: 'error.main', flexShrink: 0 }}
-                />
-                <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: 12 }}>
-                  北向资金（合计）
-                </Typography>
-              </Stack>
-
-              <Typography
-                variant="h5"
-                fontWeight="fontWeightBold"
-                sx={{ color: flowColor(data.northMoney), lineHeight: 1.3 }}
-              >
-                {formatYi(data.northMoney)}
+            {resolvedDate && resolvedDate >= '20240819' ? (
+              <Typography variant="body2" color="text.secondary">
+                自 2024-08-19 起，北向日净买入及沪深股通分项不再披露。
               </Typography>
+            ) : (
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 1.5,
+                  bgcolor: varAlpha(theme.vars.palette.grey['500Channel'], 0.06),
+                  mb: 1.5,
+                }}
+              >
+                <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 0.75 }}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: 12 }}>
+                    北向净买入
+                  </Typography>
+                </Stack>
 
-              <Box sx={{ mt: 1 }}>
-                <SubItem label="沪股通" value={data.hgt} />
-                <SubItem label="深股通" value={data.sgt} />
+                <Typography
+                  variant="h5"
+                  fontWeight="fontWeightBold"
+                  sx={{ color: flowColor(data.northMoney), lineHeight: 1.3 }}
+                >
+                  {formatYi(data.northMoney)}
+                </Typography>
+
+                <Box sx={{ mt: 1 }}>
+                  <SubItem label="沪股通" value={data.hgt} />
+                  <SubItem label="深股通" value={data.sgt} />
+                </Box>
+
+                <ChannelSplitBar
+                  aVal={data.hgt}
+                  bVal={data.sgt}
+                  aLabel="沪股通"
+                  bLabel="深股通"
+                  aColor={theme.palette.error.main}
+                  bColor={theme.palette.error.light}
+                />
               </Box>
-
-              <ChannelSplitBar
-                aVal={data.hgt}
-                bVal={data.sgt}
-                aLabel="沪股通"
-                bLabel="深股通"
-                aColor={theme.palette.error.main}
-                bColor={theme.palette.error.light}
-              />
-            </Box>
-
+            )}
             <Divider sx={{ my: 1.5 }} />
 
-            {/* ── 南向资金 ── */}
-            <Box
-              sx={{
-                p: 1.5,
-                borderRadius: 1.5,
-                bgcolor: varAlpha(theme.vars.palette.info.mainChannel, 0.06),
-              }}
-            >
-              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 0.75 }}>
-                <Iconify
-                  icon="solar:alt-arrow-down-bold"
-                  width={14}
-                  sx={{ color: 'info.main', flexShrink: 0 }}
-                />
-                <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: 12 }}>
-                  南向资金（合计）
-                </Typography>
-              </Stack>
-
-              <Typography
-                variant="h5"
-                fontWeight="fontWeightBold"
-                sx={{ color: flowColor(data.southMoney), lineHeight: 1.3 }}
-              >
-                {formatYi(data.southMoney)}
-              </Typography>
-
-              <Box sx={{ mt: 1 }}>
-                <SubItem label="港股通（沪）" value={data.ggtSs} />
-                <SubItem label="港股通（深）" value={data.ggtSz} />
-              </Box>
-
-              <ChannelSplitBar
-                aVal={data.ggtSs}
-                bVal={data.ggtSz}
-                aLabel="港股通(沪)"
-                bLabel="港股通(深)"
-                aColor={theme.palette.info.main}
-                bColor={theme.palette.info.light}
-              />
-            </Box>
+            <Typography variant="body2" color="text.secondary">
+              南向资金的统计口径与单位待核实，暂不展示。
+            </Typography>
           </Box>
         )}
       </CardContent>

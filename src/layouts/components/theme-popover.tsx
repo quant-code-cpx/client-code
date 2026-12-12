@@ -2,6 +2,7 @@ import type { ThemePresetKey } from 'src/theme';
 import type { IconButtonProps } from '@mui/material/IconButton';
 
 import { useCallback } from 'react';
+import { varAlpha } from 'minimal-shared/utils';
 import { usePopover } from 'minimal-shared/hooks';
 
 import Box from '@mui/material/Box';
@@ -48,7 +49,8 @@ export function ThemePopover({ sx, ...other }: IconButtonProps) {
             height: isCompact ? 8 : 10,
             borderRadius: '50%',
             bgcolor: color,
-            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.24)',
+            boxShadow: (theme) =>
+              `inset 0 0 0 1px ${varAlpha(theme.vars.palette.common.whiteChannel, 0.24)}`,
           }}
         />
       ))}

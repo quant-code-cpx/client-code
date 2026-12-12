@@ -11,11 +11,6 @@ export type PortfolioKind = 'PAPER';
 
 export type PortfolioExecutionMode = 'RESEARCH_ONLY';
 
-export type PortfolioSparklinePoint = {
-  date: string;
-  nav: number | null;
-};
-
 // ---- 组合类型 ----
 
 export type PortfolioCreated = {
@@ -42,14 +37,8 @@ export type PortfolioListItem = {
   kind: PortfolioKind;
   executionMode: PortfolioExecutionMode;
   liveTradingSupported: false;
-  todayPnl?: number | null;
-  todayPnlPct?: number | null;
   isArchived?: boolean;
   lastUpdated?: string | null;
-  isTradingDay?: boolean;
-  totalMarketValue?: number | null;
-  cumulativeReturn?: number | null;
-  sparkline?: PortfolioSparklinePoint[];
 };
 
 export type PortfolioUpdated = {
@@ -81,9 +70,9 @@ export type PortfolioSummary = {
   totalUnrealizedPnl: number;
   totalPnlPct: number;
   cashBalance: number;
-  totalAssets: number;
+  totalAssets: number | null;
   netContributions: number;
-  totalPnl: number;
+  totalPnl: number | null;
   realizedPnl: number | null;
   accountingQuality: 'EXACT' | 'ESTIMATED';
   qualityFlags: string[];
@@ -415,8 +404,12 @@ export function createPortfolio(data: CreatePortfolioRequest) {
   return apiClient.post<PortfolioCreated>('/api/portfolio/create', data);
 }
 
-export function listPortfolios() {
-  return apiClient.post<PortfolioListItem[]>('/api/portfolio/list', {});
+export function listPortfolios(signal?: AbortSignal) {
+  return apiClient.post<PortfolioListItem[]>(
+    '/api/portfolio/list',
+    {},
+    ...(signal ? [signal] : [])
+  );
 }
 
 export function getPortfolioDetail(query: { portfolioId: string }) {
@@ -428,7 +421,7 @@ export function updatePortfolio(data: UpdatePortfolioRequest) {
 }
 
 export function deletePortfolio(query: { portfolioId: string }) {
-  return apiClient.post<{ message: string }>('/api/portfolio/delete', query);
+  return apiClient.post<{ success: boolean }>('/api/portfolio/delete', query);
 }
 
 /** BE returns HoldingItemDto (subset of HoldingDetailItem); return value is not used by views */
@@ -450,7 +443,7 @@ export function updateHolding(data: UpdateHoldingRequest) {
 }
 
 export function removeHolding(query: RemoveHoldingRequest) {
-  return apiClient.post<{ message: string }>('/api/portfolio/holding/remove', query);
+  return apiClient.post<{ success: boolean }>('/api/portfolio/holding/remove', query);
 }
 
 export function recordPortfolioTrade(data: RecordPortfolioTradeInput) {
@@ -509,7 +502,7 @@ export function updateRiskRule(data: UpdateRiskRuleRequest) {
 }
 
 export function deleteRiskRule(query: { ruleId: string }) {
-  return apiClient.post<{ message: string }>('/api/portfolio/rule/delete', query);
+  return apiClient.post<{ success: boolean }>('/api/portfolio/rule/delete', query);
 }
 
 export function checkRisk(query: { portfolioId: string }) {
@@ -580,13 +573,21 @@ export type RebalancePlanRequest = {
   minCommission?: number;
 };
 
+export type PlanAction = Pick<
+  RebalanceAction,
+  'tsCode' | 'stockName' | 'previousQuantity' | 'targetQuantity' | 'deltaQuantity'
+> & {
+  action: RebalanceAction['action'] | 'SKIP';
+  skipReason: string | null;
+};
+
 export type RebalancePlanResponse = {
   portfolioId: string;
   totalValue: number;
   priceDate: string;
-  actions: RebalanceAction[];
+  actions: PlanAction[];
   estimatedCost: number;
-  summary: ApplyBacktestSummary;
+  summary: ApplyBacktestSummary & { skipped: number; cashAfter: number; isFeasible: boolean };
 };
 
 // ─── 绩效跟踪类型 ─────────────────────────────────
@@ -796,26 +797,27 @@ export async function rebalancePlan(dto: RebalancePlanRequest): Promise<Rebalanc
     portfolioId: res.portfolioId,
     totalValue: res.totalValue,
     priceDate: res.refDate,
-    estimatedCost: res.summary?.totalTradingCost ?? 0,
+    estimatedCost: res.summary.totalTradingCost,
     actions: (res.items ?? []).map((it) => ({
       tsCode: it.tsCode,
       stockName: it.stockName,
-      action: it.action === 'SKIP' ? 'HOLD' : it.action,
+      action: it.action,
+      skipReason: it.skipReason,
       previousQuantity: it.currentShares,
-      previousAvgCost: 0,
       targetQuantity: it.targetShares,
-      targetAvgCost: 0,
       deltaQuantity: it.deltaShares,
     })),
     summary: {
-      added: res.summary?.buyCount ?? 0,
-      updated: res.summary?.adjustCount ?? 0,
-      removed: res.summary?.sellCount ?? 0,
-      unchanged: res.summary?.holdCount ?? 0,
-      totalHoldings:
-        (res.summary?.buyCount ?? 0) +
-        (res.summary?.adjustCount ?? 0) +
-        (res.summary?.holdCount ?? 0),
+      isFeasible: res.summary.isFeasible,
+      cashAfter: res.summary.cashAfter,
+      skipped: res.summary.skipCount,
+      added: res.summary.buyCount,
+      updated: res.summary.adjustCount,
+      removed: res.summary.sellCount,
+      unchanged: res.summary.holdCount,
+      totalHoldings: res.items.filter(
+        (it) => (it.action === 'SKIP' ? it.currentShares : it.targetShares) > 0
+      ).length,
     },
   };
 }
@@ -901,8 +903,15 @@ export async function detectDrift(dto: DriftDetectionRequest): Promise<DriftDete
   };
 }
 
-export async function queryTradeLog(dto: TradeLogQueryRequest): Promise<TradeLogQueryResponse> {
-  const raw = await apiClient.post<TradeLogRawQueryResponse>('/api/portfolio/trade-log', dto);
+export async function queryTradeLog(
+  dto: TradeLogQueryRequest,
+  signal?: AbortSignal
+): Promise<TradeLogQueryResponse> {
+  const raw = await apiClient.post<TradeLogRawQueryResponse>(
+    '/api/portfolio/trade-log',
+    dto,
+    signal
+  );
 
   return {
     page: raw.page,
@@ -924,11 +933,13 @@ export async function queryTradeLog(dto: TradeLogQueryRequest): Promise<TradeLog
 }
 
 export async function tradeLogSummary(
-  dto: TradeLogSummaryRequest
+  dto: TradeLogSummaryRequest,
+  signal?: AbortSignal
 ): Promise<TradeLogSummaryResponse> {
   const raw = await apiClient.post<TradeLogRawSummaryItem[] | null>(
     '/api/portfolio/trade-log/summary',
-    dto
+    dto,
+    signal
   );
   const byAction = new Map<string, { action: string; count: number; totalAmount: null }>();
   const byStock = new Map<string, { tsCode: string; stockName: string | null; count: number }>();

@@ -177,7 +177,13 @@ export function DeploymentEditorDrawer({
           : '';
 
   const update = <K extends keyof DeploymentDraft>(key: K, value: DeploymentDraft[K]) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => ({
+      ...current,
+      [key]: value,
+      ...(key === 'reasoningMode' && value !== 'TOKEN_BUDGET'
+        ? { reasoningBudgetTokens: null }
+        : {}),
+    }));
     setFieldErrors((current) => ({ ...current, [key]: '' }));
   };
 
@@ -255,9 +261,11 @@ export function DeploymentEditorDrawer({
       ...(draft.defaultReasoningEffort
         ? { defaultReasoningEffort: draft.defaultReasoningEffort }
         : {}),
-      ...(draft.reasoningBudgetTokens
+      ...(draft.reasoningMode === 'TOKEN_BUDGET'
         ? { reasoningBudgetTokens: draft.reasoningBudgetTokens }
-        : {}),
+        : saved?.reasoningBudgetTokens != null
+          ? { reasoningBudgetTokens: null }
+          : {}),
       dataClasses: draft.dataClasses,
       timeoutMs: draft.timeoutMs,
       maxRetries: draft.maxRetries,
@@ -365,9 +373,7 @@ export function DeploymentEditorDrawer({
       <Divider />
       <Box sx={{ p: 3, flex: 1, overflowY: 'auto' }}>
         <Stack spacing={2.25}>
-          {message ? (
-            <Alert severity={messageSeverity}>{message}</Alert>
-          ) : null}
+          {message ? <Alert severity={messageSeverity}>{message}</Alert> : null}
           <DeploymentConnectionFields
             draft={draft}
             connection={connection}

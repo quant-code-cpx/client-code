@@ -1,9 +1,5 @@
 import type { ReactNode } from 'react';
-import type {
-  LimitListItem,
-  LimitSummaryDay,
-  LimitNextDayResponse,
-} from 'src/api/alert';
+import type { LimitListItem, LimitSummaryDay, LimitNextDayResponse } from 'src/api/alert';
 
 import dayjs from 'dayjs';
 import { screen, waitFor } from '@testing-library/react';
@@ -232,7 +228,11 @@ function item(overrides: Partial<LimitListItem> = {}): LimitListItem {
     stockName: '平安银行',
     limitType: 'UP',
     close: 12,
-    pctChg: 10,
+    pctChg: 20,
+    pctChgLimit: 20,
+    sealPattern: 'REOPENED',
+    streakDays: 2,
+    floatMv: 50 * 100_000_000,
     firstSealTime: '093000',
     lastSealTime: '145000',
     industry: '银行',
@@ -285,9 +285,17 @@ describe('AlertLimitListView', () => {
     });
   });
 
-  it('按完整筛选请求列表与摘要，展示回退交易日和聚合候选项', async () => {
+  it('按交易日请求完整数据，再应用筛选条件，展示回退交易日和聚合候选项', async () => {
     vi.mocked(fetchLimitList).mockResolvedValue({
-      items: [item(), item({ tsCode: '000002.SZ', industry: '地产', concepts: ['中特估'] })],
+      items: [
+        item(),
+        item({ tsCode: '000002.SZ', industry: '地产', concepts: ['中特估'] }),
+        item({ tsCode: '000003.SZ', floatMv: 200 * 100_000_000 }),
+        item({ tsCode: '000004.SZ', floatMv: null }),
+        item({ tsCode: '000005.SZ', pctChgLimit: 10 }),
+        item({ tsCode: '000006.SZ', sealPattern: 'LATE_SEAL' }),
+        item({ tsCode: '000007.SZ', concepts: [] }),
+      ],
       meta: { actualDate: '20260811', requestedDate: '20260812', isHoliday: true },
     });
     const { user } = renderWithProviders(<AlertLimitListView />);
@@ -296,18 +304,11 @@ describe('AlertLimitListView', () => {
     expect(screen.getByText('显示日期：2026-08-11')).toBeInTheDocument();
     expect(screen.getByText('行业候选:地产|银行')).toBeInTheDocument();
     expect(screen.getByText('概念候选:中特估|金融科技')).toBeInTheDocument();
-    expect(screen.getByText('摘要:2/1')).toBeInTheDocument();
-    expect(screen.getByText('列表:2')).toBeInTheDocument();
+    expect(screen.getByText('摘要:1/0')).toBeInTheDocument();
+    expect(screen.getByText('列表:1')).toBeInTheDocument();
 
     expect(fetchLimitList).toHaveBeenCalledWith({
       trade_date: '20260812',
-      limit_type: 'UP',
-      min_consecutive: 2,
-      industry: '银行',
-      concept: '中特估',
-      mv_bucket: '50_200',
-      pct_chg_limit: 20,
-      seal_pattern: 'REOPENED',
     });
     expect(fetchLimitSummary).toHaveBeenCalledWith({ trade_date: '20260812', range: 5 });
     expect(fetchLimitNextDayPerf).not.toHaveBeenCalled();
@@ -318,6 +319,13 @@ describe('AlertLimitListView', () => {
     await user.click(screen.getByRole('button', { name: '重置筛选' }));
     expect(filters.update).toHaveBeenCalledWith({ minStreak: 4 });
     expect(filters.reset).toHaveBeenCalledOnce();
+  });
+
+  it('空结果只展示带日期的提示，没有空图表或虚假汇总', async () => {
+    vi.mocked(fetchLimitList).mockResolvedValue({ items: [] });
+    renderWithProviders(<AlertLimitListView />);
+    expect(await screen.findByText(/2026-08-12 暂无匹配筛选条件的涨跌停记录/)).toBeInTheDocument();
+    expect(screen.queryByText(/摘要:|封板时段|连板梯队/)).not.toBeInTheDocument();
   });
 
   it('详情抽屉和单股预警弹窗共享所选股票，并都可关闭', async () => {
@@ -365,9 +373,7 @@ describe('AlertLimitListView', () => {
 
     expect(await screen.findByText('加载涨跌停数据失败')).toBeInTheDocument();
     expect(await screen.findByText('历史:汇总服务不可用')).toBeInTheDocument();
-    expect(fetchLimitList).toHaveBeenCalledWith(
-      expect.objectContaining({ trade_date: undefined })
-    );
+    expect(fetchLimitList).toHaveBeenCalledWith(expect.objectContaining({ trade_date: undefined }));
 
     await user.click(screen.getByRole('tab', { name: '次日表现' }));
     expect(filters.update).toHaveBeenCalledWith({ tab: 'next-day' });

@@ -1,7 +1,7 @@
 import type { ChangeEvent } from 'react';
-import type { WalkForwardRunSummary, WalkForwardRunListResponse } from 'src/api/backtest';
+import type { WalkForwardRunSummary } from 'src/api/backtest';
 
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
@@ -13,14 +13,23 @@ import TablePagination from '@mui/material/TablePagination';
 
 import { useRouter } from 'src/routes/hooks';
 
+import { parseListPage, parseListOption, parseListPageSize } from 'src/utils/list-params';
+
 import { DashboardContent } from 'src/layouts/dashboard';
 import { listWalkForwardRuns, deleteWalkForwardRun } from 'src/api/backtest';
 
 import { Iconify } from 'src/components/iconify';
 
+import { useRunPage } from '../hooks/use-run-page';
 import { WalkForwardListTable } from '../walk-forward-list-table';
 import { WalkForwardListSummary } from '../walk-forward-list-summary';
-import { WalkForwardListToolbar } from '../walk-forward-list-toolbar';
+import { SORT_OPTIONS, WalkForwardListToolbar } from '../walk-forward-list-toolbar';
+import {
+  RUN_STATUS_OPTIONS,
+  RUN_LIST_PAGE_SIZES,
+  RUN_STRATEGY_OPTIONS,
+  BACKTEST_PAGINATION_LABELS,
+} from '../constants';
 
 import type { WalkForwardListFilter } from '../walk-forward-list-toolbar';
 
@@ -34,48 +43,48 @@ const DEFAULT_FILTER: WalkForwardListFilter = {
   sortDir: 'desc',
 };
 
-function parseCsv(value: string | null) {
-  return value?.split(',').filter(Boolean) ?? [];
-}
-
-function parsePage(value: string | null) {
-  const page = Number(value);
-  return Number.isFinite(page) && page > 0 ? page - 1 : 0;
-}
-
-function parsePageSize(value: string | null) {
-  const pageSize = Number(value);
-  return [10, 20, 50].includes(pageSize) ? pageSize : 20;
+function parseCsv(value: string | null, options: { value: string }[]) {
+  const allowed = new Set(options.map((option) => option.value));
+  return [
+    ...new Set(
+      value
+        ?.split(',')
+        .map((v) => v.trim())
+        .filter((v) => v && allowed.has(v))
+    ),
+  ];
 }
 
 function hasActiveRun(rows: WalkForwardRunSummary[]) {
-  return rows.some((row) => row.status === 'RUNNING' || row.status === 'QUEUED');
+  return rows.some(
+    (row) =>
+      row.status === 'RUNNING' || row.status === 'QUEUED' || row.status === 'CANCEL_REQUESTED'
+  );
 }
 
 export function WalkForwardListView() {
   const router = useRouter();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [rows, setRows] = useState<WalkForwardRunSummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [aggregates, setAggregates] = useState<WalkForwardRunListResponse['aggregates']>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
 
   const filter = useMemo<WalkForwardListFilter>(
     () => ({
-      q: searchParams.get('q') ?? DEFAULT_FILTER.q,
-      statuses: parseCsv(searchParams.get('statuses')),
-      strategyTypes: parseCsv(searchParams.get('strategyTypes')),
-      sortBy:
-        (searchParams.get('sortBy') as WalkForwardListFilter['sortBy']) ?? DEFAULT_FILTER.sortBy,
-      sortDir:
-        (searchParams.get('sortDir') as WalkForwardListFilter['sortDir']) ?? DEFAULT_FILTER.sortDir,
+      q: searchParams.get('q')?.trim() ?? DEFAULT_FILTER.q,
+      statuses: parseCsv(searchParams.get('statuses'), RUN_STATUS_OPTIONS),
+      strategyTypes: parseCsv(searchParams.get('strategyTypes'), RUN_STRATEGY_OPTIONS),
+      sortBy: parseListOption(
+        searchParams.get('sortBy'),
+        SORT_OPTIONS.map((item) => item.value),
+        DEFAULT_FILTER.sortBy
+      ),
+      sortDir: parseListOption(searchParams.get('sortDir'), ['asc', 'desc'], 'desc'),
     }),
     [searchParams]
   );
-  const page = parsePage(searchParams.get('page'));
-  const pageSize = parsePageSize(searchParams.get('pageSize'));
+  const page =
+    parseListPage(searchParams.get('page'), 1, Math.floor(Number.MAX_SAFE_INTEGER / 100)) - 1;
+  const pageSize = parseListPageSize(searchParams.get('pageSize'), RUN_LIST_PAGE_SIZES, 20);
 
   const updateSearch = useCallback(
     (patch: Partial<WalkForwardListFilter> & { page?: number; pageSize?: number }) => {
@@ -95,46 +104,38 @@ export function WalkForwardListView() {
     [filter, pageSize, setSearchParams]
   );
 
-  const fetchRuns = useCallback(
-    async (silent = false) => {
-      if (!silent) setLoading(true);
-      setError('');
-      try {
-        const res: WalkForwardRunListResponse = await listWalkForwardRuns({
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      listWalkForwardRuns(
+        {
+          ...filter,
+          q: filter.q || undefined,
           page: page + 1,
           pageSize,
-          q: filter.q.trim() || undefined,
-          statuses: filter.statuses,
-          strategyTypes: filter.strategyTypes,
-          sortBy: filter.sortBy,
-          sortDir: filter.sortDir,
-        });
-        setRows(res.items ?? []);
-        setTotal(res.total ?? 0);
-        setAggregates(res.aggregates);
-      } catch (err) {
-        setRows([]);
-        setAggregates(undefined);
-        setError(err instanceof Error ? err.message : '加载 Walk-Forward 列表失败');
-      } finally {
-        if (!silent) setLoading(false);
-      }
-    },
+        },
+        signal
+      ),
     [filter, page, pageSize]
   );
-
+  const setPage = useCallback((next: number) => updateSearch({ page: next }), [updateSearch]);
+  const setFilter = useCallback(
+    (patch: Partial<WalkForwardListFilter>) => updateSearch({ ...patch, page: 0 }),
+    [updateSearch]
+  );
+  const { result, displayPage, loading, error, refresh } = useRunPage(load, {
+    page,
+    pageSize,
+    onPageChange: setPage,
+    errorMessage: '加载 Walk-Forward 列表失败',
+  });
+  const rows = result?.items ?? [];
+  const total = result?.total ?? 0;
+  const active = hasActiveRun(rows);
   useEffect(() => {
-    void fetchRuns();
-  }, [fetchRuns]);
-
-  useEffect(() => {
-    if (!hasActiveRun(rows)) return undefined;
-    const timer = window.setInterval(() => {
-      void fetchRuns(true);
-    }, 10000);
-
+    if (!active || loading) return undefined;
+    const timer = window.setInterval(refresh, 10000);
     return () => window.clearInterval(timer);
-  }, [fetchRuns, rows]);
+  }, [active, loading, refresh]);
 
   const handlePageChange = (_: unknown, newPage: number) => {
     updateSearch({ page: newPage, pageSize });
@@ -152,12 +153,12 @@ export function WalkForwardListView() {
 
   const handleDelete = async (row: WalkForwardRunSummary) => {
     if (!window.confirm(`确认删除任务 ${row.name ?? row.wfRunId.slice(0, 8)}？`)) return;
-    setError('');
+    setDeleteError('');
     try {
       await deleteWalkForwardRun(row.wfRunId);
-      await fetchRuns();
+      refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '删除接口待后端支持，前端已保留操作入口');
+      setDeleteError(err instanceof Error ? err.message : '删除任务失败，请重试');
     }
   };
 
@@ -165,7 +166,9 @@ export function WalkForwardListView() {
     <DashboardContent>
       <Box sx={{ mb: 4, display: 'flex', alignItems: 'flex-start', gap: 2 }}>
         <Box sx={{ flex: 1 }}>
-          <Typography variant="h4">Walk-Forward 验证</Typography>
+          <Typography component="h1" variant="h4">
+            Walk-Forward 验证
+          </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
             通过滚动训练-测试窗口检验策略的样本外可重复性
           </Typography>
@@ -180,29 +183,39 @@ export function WalkForwardListView() {
       </Box>
 
       {error && (
-        <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setError('')}>
+        <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={refresh}>重试</Button>}>
           {error}
         </Alert>
       )}
 
-      <WalkForwardListSummary rows={rows} total={total} aggregates={aggregates} loading={loading} />
+      {deleteError && (
+        <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setDeleteError('')}>
+          {deleteError}
+        </Alert>
+      )}
+
+      <WalkForwardListSummary
+        rows={rows}
+        total={total}
+        aggregates={result?.aggregates}
+        loading={loading && !result}
+      />
 
       <Card>
         <WalkForwardListToolbar
           filter={filter}
-          onChange={(patch) => updateSearch({ ...patch, page: 0 })}
+          onChange={setFilter}
           onReset={handleReset}
-          onRefresh={() => {
-            void fetchRuns();
-          }}
+          onRefresh={refresh}
         />
-        <WalkForwardListTable rows={rows} loading={loading} onDelete={handleDelete} />
+        <WalkForwardListTable rows={rows} loading={loading && !result} onDelete={handleDelete} />
         <TablePagination
+          {...BACKTEST_PAGINATION_LABELS}
           component="div"
           count={total}
-          page={page}
+          page={displayPage}
           rowsPerPage={pageSize}
-          rowsPerPageOptions={[10, 20, 50]}
+          rowsPerPageOptions={RUN_LIST_PAGE_SIZES}
           onPageChange={handlePageChange}
           onRowsPerPageChange={handleRowsPerPageChange}
         />

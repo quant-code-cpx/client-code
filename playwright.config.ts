@@ -1,5 +1,11 @@
 import { devices, defineConfig } from '@playwright/test';
 
+const offlineTests = [
+  '**/portfolio-risk.e2e.ts',
+  '**/screener-flow.e2e.ts',
+  '**/stock-688525-detail.e2e.ts',
+];
+
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',
@@ -23,17 +29,21 @@ export default defineConfig({
     {
       name: 'setup',
       testMatch: /global-setup\.e2e\.ts/,
-      teardown: 'teardown',
     },
     {
-      name: 'teardown',
-      testMatch: /global-teardown\.e2e\.ts/,
+      name: 'offline-chromium',
+      testMatch: offlineTests,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        serviceWorkers: 'block',
+      },
     },
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
       dependencies: ['setup'],
-      testIgnore: ['**/agent-*.e2e.ts', '**/global-*.e2e.ts'],
+      testIgnore: ['**/agent-*.e2e.ts', '**/global-*.e2e.ts', ...offlineTests],
     },
     {
       name: 'agent-chromium',

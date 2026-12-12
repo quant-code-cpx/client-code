@@ -1,90 +1,32 @@
 #!/usr/bin/env node
-/**
- * scripts/capture-mock-data.mjs
- *
- * Logs into the backend, calls every API endpoint with realistic parameters,
- * and saves the raw responses to src/mocks/data/<controller>.json
- *
- * Prerequisites:
- *   - Backend running at localhost:3000
- *   - Captcha + password validation temporarily bypassed
- *
- * Usage:
- *   node scripts/capture-mock-data.mjs
- */
+/** 从本地开发后端采集候选响应到忽略目录。核对并脱敏后再逐个导入演示数据。 */
+import { fileURLToPath } from 'node:url';
+import { resolve, dirname } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
-import { fileURLToPath } from 'url';
-import { resolve, dirname } from 'path';
-import { mkdirSync, writeFileSync } from 'fs';
+import { validateMockResponse } from './mock-response.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(__dirname, '..');
-const DATA_DIR = resolve(ROOT, 'src/mocks/data');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DATA_DIR = resolve(ROOT, 'out/mock-capture');
+const TOKEN = process.env.MOCK_ACCESS_TOKEN?.trim();
 
-const BASE = 'http://localhost:3000';
-let TOKEN = '';
-let COOKIES = '';
-
-// ---------------------------------------------------------------------------
-// HTTP helpers
-// ---------------------------------------------------------------------------
-
-async function post(url, body = {}, options = {}) {
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
-    ...(COOKIES ? { Cookie: COOKIES } : {}),
-  };
-
+async function post(url, body = {}) {
+  const resp = await fetch(`http://localhost:3000${url}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify(body),
+    redirect: 'error',
+  }).catch(() => null);
+  if (!resp) return { __error: true };
+  if (resp.status === 401) throw new Error('MOCK_ACCESS_TOKEN 已失效');
+  if (!resp.ok) return { __error: true, status: resp.status };
   try {
-    const resp = await fetch(`${BASE}${url}`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      ...options,
-    });
-
-    // Save cookies (for refresh token)
-    const setCookies = resp.headers.getSetCookie?.() || [];
-    if (setCookies.length > 0) {
-      COOKIES = setCookies.map((c) => c.split(';')[0]).join('; ');
-    }
-
-    if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
-      return { __error: true, status: resp.status, url, body: text };
-    }
-
-    const json = await resp.json();
-    return json;
-  } catch (err) {
-    return { __error: true, url, message: err.message };
+    const response = await resp.json();
+    validateMockResponse(response, TOKEN);
+    return response;
+  } catch {
+    return { __error: true };
   }
-}
-
-// ---------------------------------------------------------------------------
-// Auth
-// ---------------------------------------------------------------------------
-
-async function login() {
-  console.log('🔐 Logging in as superadmin...');
-  const resp = await post('/api/auth/captcha');
-  const captchaId = resp?.data?.captchaId || 'any';
-
-  const loginResp = await post('/api/auth/login', {
-    account: 'superadmin',
-    password: 'any',
-    captchaId,
-    captchaCode: 'any',
-  });
-
-  if (loginResp?.data?.accessToken) {
-    TOKEN = loginResp.data.accessToken;
-    console.log('✅ Login successful, token acquired');
-    return true;
-  }
-  console.error('❌ Login failed:', JSON.stringify(loginResp));
-  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -92,27 +34,15 @@ async function login() {
 // Each entry: { name, url, body?, description }
 // ---------------------------------------------------------------------------
 
-function getEndpoints() {
-  // Common params
-  const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const yearAgo = (() => {
-    const d = new Date();
-    d.setFullYear(d.getFullYear() - 1);
-    return d.toISOString().slice(0, 10).replace(/-/g, '');
-  })();
-  const monthAgo = (() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - 1);
-    return d.toISOString().slice(0, 10).replace(/-/g, '');
-  })();
+function getCaptureDates() {
+  const formatter = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' });
+  const now = Date.now();
+  const daysAgo = (days) => formatter.format(now - days * 86400000).replaceAll('-', '');
+  return { today: daysAgo(0), monthAgo: daysAgo(30), yearAgo: daysAgo(365) };
+}
 
+function getEndpoints({ today, monthAgo, yearAgo }) {
   return {
-    // ── Auth ──
-    auth: [
-      { name: 'captcha', url: '/api/auth/captcha', body: {} },
-      // login and refresh are handled specially by the auth mock
-    ],
-
     // ── Calendar ──
     calendar: [
       { name: 'upcoming', url: '/api/calendar/upcoming', body: {} },
@@ -371,7 +301,6 @@ function getEndpoints() {
         url: '/api/backtests/walk-forward/runs/list',
         body: { page: 1, pageSize: 20 },
       },
-      // Detail endpoints need a run ID — captured dynamically below
     ],
 
     // ── Portfolio ──
@@ -384,7 +313,6 @@ function getEndpoints() {
     strategy: [
       { name: 'list', url: '/api/strategies/list', body: { page: 1, pageSize: 20 } },
       { name: 'schemas', url: '/api/strategies/schemas', body: {} },
-      // Detail endpoints need a strategy ID
     ],
 
     // ── Strategy Draft ──
@@ -400,7 +328,6 @@ function getEndpoints() {
       { name: 'list', url: '/api/watchlist/list', body: {} },
       { name: 'summary', url: '/api/watchlist/summary', body: {} },
       { name: 'overview', url: '/api/watchlist/overview', body: {} },
-      // Stocks need a watchlist ID
     ],
 
     // ── Alert ──
@@ -469,9 +396,6 @@ function getEndpoints() {
       },
       { name: 'repairQueueStatus', url: '/api/tushare/admin/quality/repair-status', body: {} },
     ],
-
-    // ── Fund ── (endpoints not yet implemented)
-    fund: [],
   };
 }
 
@@ -479,166 +403,40 @@ function getEndpoints() {
 // Dynamic detail capture — use IDs from list responses
 // ---------------------------------------------------------------------------
 
-async function captureDetailEndpoints(controllerData) {
+async function captureDetailEndpoints(controllerData, { today, monthAgo }) {
+  // 只读已存在 JSON 样本的详情，禁止采集过程中创建回测或其他后台任务。
   const extras = {};
-
-  // Backtest run details
-  const backtestRuns = controllerData.backtest?.runsList?.data;
-  if (backtestRuns?.items?.length > 0) {
-    const runId = backtestRuns.items[0].id || backtestRuns.items[0].runId;
-    if (runId) {
-      extras['backtest'] = extras['backtest'] || {};
-      extras['backtest'].runDetail = await post('/api/backtests/runs/detail', { runId });
-      extras['backtest'].runEquity = await post('/api/backtests/runs/equity', { runId });
-      extras['backtest'].runTrades = await post('/api/backtests/runs/trades', {
-        runId,
-        page: 1,
-        pageSize: 20,
-      });
-      extras['backtest'].runPositions = await post('/api/backtests/runs/positions', { runId });
-      extras['backtest'].runAttribution = await post('/api/backtests/runs/attribution', { runId });
-      extras['backtest'].runMonteCarlo = await post('/api/backtests/runs/monte-carlo', { runId });
-      extras['backtest'].runCostSensitivity = await post('/api/backtests/runs/cost-sensitivity', {
-        runId,
-      });
-      extras['backtest'].runParamSensitivity = await post('/api/backtests/runs/param-sensitivity', {
-        runId,
-      });
-      extras['backtest'].runParamSensitivityResult = await post(
-        '/api/backtests/runs/param-sensitivity/result',
-        { runId }
-      );
-      console.log(`  📊 Captured backtest run details for runId=${runId}`);
-    }
+  const portfolioId = controllerData.portfolio?.list?.data?.[0]?.id;
+  if (portfolioId) {
+    const query = { portfolioId };
+    extras.portfolio = {
+      detail: await post('/api/portfolio/detail', query),
+      pnlToday: await post('/api/portfolio/pnl/today', query),
+      pnlHistory: await post('/api/portfolio/pnl/history', {
+        portfolioId,
+        startDate: monthAgo,
+        endDate: today,
+      }),
+      riskIndustry: await post('/api/portfolio/risk/industry', query),
+      riskPosition: await post('/api/portfolio/risk/position', query),
+      riskMarketCap: await post('/api/portfolio/risk/market-cap', query),
+      riskBeta: await post('/api/portfolio/risk/beta', query),
+      riskRules: await post('/api/portfolio/rule/list', query),
+      driftDetection: await post('/api/portfolio/drift-detection', query),
+    };
   }
 
-  // Walk-forward details
-  const wfRuns = controllerData.backtest?.walkForwardList?.data;
-  if (wfRuns?.items?.length > 0) {
-    const wfId = wfRuns.items[0].id || wfRuns.items[0].runId;
-    if (wfId) {
-      extras['backtest'] = extras['backtest'] || {};
-      extras['backtest'].walkForwardDetail = await post('/api/backtests/walk-forward/runs/detail', {
-        runId: wfId,
-      });
-      extras['backtest'].walkForwardEquity = await post('/api/backtests/walk-forward/runs/equity', {
-        runId: wfId,
-      });
-      console.log(`  📊 Captured walk-forward details for id=${wfId}`);
-    }
+  const noteId = controllerData['research-note']?.list?.data?.notes?.[0]?.id;
+  if (noteId) {
+    extras['research-note'] = {
+      detail: await post('/api/research-note/detail', { id: noteId }),
+      stockNotes: await post('/api/research-note/stock', { tsCode: '000001.SZ' }),
+    };
   }
 
-  // Comparisons — no list endpoint, skip
-
-  // Portfolio details
-  const portfolioList = controllerData.portfolio?.list?.data;
-  if (Array.isArray(portfolioList) && portfolioList.length > 0) {
-    const pid = portfolioList[0].id;
-    if (pid) {
-      extras['portfolio'] = extras['portfolio'] || {};
-      extras['portfolio'].detail = await post('/api/portfolio/detail', { id: pid });
-      extras['portfolio'].pnlToday = await post('/api/portfolio/pnl/today', { portfolioId: pid });
-      extras['portfolio'].pnlHistory = await post('/api/portfolio/pnl/history', {
-        portfolioId: pid,
-      });
-      extras['portfolio'].riskIndustry = await post('/api/portfolio/risk/industry', {
-        portfolioId: pid,
-      });
-      extras['portfolio'].riskPosition = await post('/api/portfolio/risk/position', {
-        portfolioId: pid,
-      });
-      extras['portfolio'].riskMarketCap = await post('/api/portfolio/risk/market-cap', {
-        portfolioId: pid,
-      });
-      extras['portfolio'].riskBeta = await post('/api/portfolio/risk/beta', { portfolioId: pid });
-      extras['portfolio'].riskRules = await post('/api/portfolio/rule/list', { portfolioId: pid });
-      extras['portfolio'].driftDetection = await post('/api/portfolio/drift-detection', {
-        portfolioId: pid,
-      });
-      console.log(`  📊 Captured portfolio details for id=${pid}`);
-    }
-  }
-
-  // Strategy details
-  const strategyList = controllerData.strategy?.list?.data;
-  const strategies = strategyList?.strategies || strategyList?.items;
-  if (Array.isArray(strategies) && strategies.length > 0) {
-    const sid = strategies[0].id;
-    if (sid) {
-      extras['strategy'] = extras['strategy'] || {};
-      extras['strategy'].detail = await post('/api/strategies/detail', { id: sid });
-      extras['strategy'].versions = await post('/api/strategies/versions', { id: sid });
-      console.log(`  📊 Captured strategy details for id=${sid}`);
-    }
-  }
-
-  // Watchlist stocks
-  const watchlists = controllerData.watchlist?.list?.data;
-  if (Array.isArray(watchlists) && watchlists.length > 0) {
-    const wid = watchlists[0].id;
-    if (wid) {
-      extras['watchlist'] = extras['watchlist'] || {};
-      extras['watchlist'].stocks = await post('/api/watchlist/stocks/list', { watchlistId: wid });
-      console.log(`  📊 Captured watchlist stocks for id=${wid}`);
-    }
-  }
-
-  // Research note detail
-  const noteList = controllerData['research-note']?.list?.data;
-  const notes = noteList?.notes || (Array.isArray(noteList) ? noteList : null);
-  if (Array.isArray(notes) && notes.length > 0) {
-    const nid = notes[0].id;
-    if (nid) {
-      extras['research-note'] = extras['research-note'] || {};
-      extras['research-note'].detail = await post('/api/research-note/detail', { id: nid });
-      extras['research-note'].stockNotes = await post('/api/research-note/stock', {
-        tsCode: '000001.SZ',
-      });
-      console.log(`  📊 Captured research note details for id=${nid}`);
-    }
-  }
-
-  // Screener subscription detail
-  const subList = controllerData['screener-subscription']?.list?.data;
-  const subs = subList?.subscriptions || (Array.isArray(subList) ? subList : null);
-  if (Array.isArray(subs) && subs.length > 0) {
-    const sid = subs[0].id;
-    if (sid) {
-      extras['screener-subscription'] = extras['screener-subscription'] || {};
-      extras['screener-subscription'].detail = await post('/api/screener-subscription/detail', {
-        id: sid,
-      });
-      extras['screener-subscription'].logs = await post('/api/screener-subscription/logs', {
-        id: sid,
-        page: 1,
-        pageSize: 20,
-      });
-      console.log(`  📊 Captured subscription details for id=${sid}`);
-    }
-  }
-
-  // User detail
-  const userList = controllerData['user-manage']?.list?.data;
-  const users = userList?.items || (Array.isArray(userList) ? userList : null);
-  if (Array.isArray(users) && users.length > 0) {
-    const uid = users[0].id;
-    if (uid) {
-      extras['user-manage'] = extras['user-manage'] || {};
-      extras['user-manage'].detail = await post('/api/user/detail', { id: uid });
-      console.log(`  📊 Captured user detail for id=${uid}`);
-    }
-  }
-
-  // Report detail
-  const reportList = controllerData.report?.list?.data;
-  const reports = reportList?.items || (Array.isArray(reportList) ? reportList : null);
-  if (Array.isArray(reports) && reports.length > 0) {
-    const rid = reports[0].id;
-    if (rid) {
-      extras['report'] = extras['report'] || {};
-      extras['report'].detail = await post('/api/report/detail', { id: rid });
-      console.log(`  📊 Captured report detail for id=${rid}`);
-    }
+  const userId = controllerData['user-manage']?.list?.data?.items?.[0]?.id;
+  if (userId) {
+    extras['user-manage'] = { detail: await post('/api/user/detail', { id: userId }) };
   }
 
   return extras;
@@ -649,13 +447,19 @@ async function captureDetailEndpoints(controllerData) {
 // ---------------------------------------------------------------------------
 
 async function main() {
-  if (!(await login())) {
-    process.exit(1);
+  if (process.env.npm_lifecycle_event === 'mock:generate:fetch') {
+    console.warn('mock:generate:fetch 兼容入口，请改用 yarn mock:capture。');
+  }
+  if (!TOKEN) {
+    throw new Error(
+      '请先设置本地演示账户的 MOCK_ACCESS_TOKEN。离线更新请使用 yarn mock:generate。'
+    );
   }
 
   mkdirSync(DATA_DIR, { recursive: true });
 
-  const endpoints = getEndpoints();
+  const dates = getCaptureDates();
+  const endpoints = getEndpoints(dates);
   const controllerData = {};
   let totalEndpoints = 0;
   let successCount = 0;
@@ -672,16 +476,8 @@ async function main() {
       const result = await post(ep.url, ep.body || {});
 
       if (result?.__error) {
-        console.log(
-          ` ❌ ${result.status || 'ERR'} ${result.message || result.body?.slice(0, 100) || ''}`
-        );
+        console.log(`已跳过无效响应 ${result.status ?? ''}`);
         errorCount++;
-        // Still save the error response — helps debug
-        controllerData[controller][ep.name] = {
-          code: -1,
-          data: null,
-          message: `Error: ${result.status || result.message}`,
-        };
       } else {
         const dataSize = JSON.stringify(result).length;
         console.log(` ✅ (${(dataSize / 1024).toFixed(1)} KB)`);
@@ -693,29 +489,33 @@ async function main() {
 
   // Phase 2: Capture detail endpoints using IDs from list responses
   console.log('\n📋 Capturing detail endpoints...');
-  const extras = await captureDetailEndpoints(controllerData);
+  const extras = await captureDetailEndpoints(controllerData, dates);
 
   // Merge extras into controllerData
   for (const [controller, data] of Object.entries(extras)) {
     controllerData[controller] = { ...controllerData[controller], ...data };
   }
 
-  // Phase 3: Save to files
-  console.log('\n💾 Saving to files...');
+  // 采集结果不直接覆盖已提交的演示数据。
   for (const [controller, data] of Object.entries(controllerData)) {
-    const filePath = resolve(DATA_DIR, `${controller}.json`);
-    writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
-    const size = JSON.stringify(data).length;
-    console.log(`  📄 ${controller}.json (${(size / 1024).toFixed(1)} KB)`);
+    for (const [key, response] of Object.entries(data)) {
+      if (response?.__error) {
+        errorCount++;
+        continue;
+      }
+      const dir = resolve(DATA_DIR, controller);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(resolve(dir, key + '.json'), JSON.stringify(response, null, 2), {
+        mode: 0o600,
+      });
+    }
   }
-
-  console.log(
-    `\n✅ Done! ${successCount}/${totalEndpoints} endpoints captured, ${errorCount} errors`
-  );
-  console.log(`📂 Data saved to ${DATA_DIR}/`);
+  console.log(`基础接口成功 ${successCount}/${totalEndpoints}，共跳过 ${errorCount} 个无效响应。`);
+  console.log(`候选样本位于 ${DATA_DIR}，请核对并脱敏后使用 yarn mock:generate 导入。`);
+  if (errorCount > 0) process.exitCode = 1;
 }
 
 main().catch((err) => {
-  console.error('❌ Fatal error:', err);
-  process.exit(1);
+  console.error(err.message);
+  process.exitCode = 1;
 });

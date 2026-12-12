@@ -1,7 +1,26 @@
-import { knowledgeMajors } from '../content/knowledge-catalog';
 import { parseKnowledgeArticle } from '../parse-knowledge-article';
+import { knowledgeMajors as entries } from '../content/knowledge-catalog';
+
+import type { KnowledgeMajor } from '../types';
 
 describe('知识库目录与专业校对门禁', () => {
+  let knowledgeMajors: KnowledgeMajor[];
+
+  beforeAll(async () => {
+    knowledgeMajors = await Promise.all(
+      entries.map(async (entry) => ({
+        ...entry,
+        topics: await entry.loadTopics(),
+      }))
+    );
+  });
+
+  it('总览发布数量与按需加载的大专题内容一致', () => {
+    expect(entries.map((entry) => entry.publishedTopicCount)).toEqual(
+      knowledgeMajors.map((major) => major.topics.length)
+    );
+  });
+
   it('大专题和小专题 slug、编号、顺序保持唯一', () => {
     const majorSlugs = knowledgeMajors.map((major) => major.slug);
     const majorCodes = knowledgeMajors.map((major) => major.code);

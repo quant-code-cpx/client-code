@@ -20,10 +20,7 @@ import { toChartViewModel, chartSeriesValueLabel } from '../../lib/chart-adapter
 export function ChartBlock({ block }: { block: ChartBlockValue }) {
   const viewModel = useMemo(() => toChartViewModel(block), [block]);
   const chartRows = useMemo(() => {
-    const rows = new Map<
-      string,
-      { x: string | number; values: Record<string, number | null> }
-    >();
+    const rows = new Map<string, { x: string | number; values: Record<string, number | null> }>();
     block.series.forEach((series) =>
       series.points.forEach((point) => {
         const key = `${typeof point.x}:${String(point.x)}`;
@@ -48,7 +45,9 @@ export function ChartBlock({ block }: { block: ChartBlockValue }) {
       },
     },
     legend: { show: true, position: 'top' },
-    stroke: { curve: viewModel.type === 'bar' || viewModel.type === 'heatmap' ? 'straight' : 'smooth' },
+    stroke: {
+      curve: viewModel.type === 'bar' || viewModel.type === 'heatmap' ? 'straight' : 'smooth',
+    },
   });
 
   return (
@@ -68,7 +67,11 @@ export function ChartBlock({ block }: { block: ChartBlockValue }) {
         {viewModel.summary}
       </Typography>
       <Box component="details" sx={{ mt: 1 }}>
-        <Typography component="summary" variant="caption" sx={{ cursor: 'pointer', fontWeight: 700 }}>
+        <Typography
+          component="summary"
+          variant="caption"
+          sx={{ cursor: 'pointer', fontWeight: 700 }}
+        >
           查看图表数据
         </Typography>
         <TableContainer sx={{ mt: 1, maxHeight: 320 }}>
@@ -78,7 +81,8 @@ export function ChartBlock({ block }: { block: ChartBlockValue }) {
                 <TableCell>x</TableCell>
                 {block.series.map((series) => (
                   <TableCell key={series.key} align="right">
-                    {series.name}{series.unit ? `（${series.unit}）` : ''}
+                    {series.name}
+                    {series.unit ? `（${series.unit}）` : ''}
                   </TableCell>
                 ))}
               </TableRow>

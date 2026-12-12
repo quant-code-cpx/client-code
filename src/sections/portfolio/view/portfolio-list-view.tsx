@@ -44,18 +44,17 @@ import { PortfolioDeleteDialog } from '../portfolio-delete-dialog';
 
 type PortfolioFilter = 'ACTIVE' | 'ARCHIVED';
 
-type PortfolioSort = 'updatedAt' | 'todayPnl' | 'totalMarketValue' | 'cumulativeReturn';
+type PortfolioSort = 'updatedAt' | 'initialCash' | 'holdingCount';
 
 const SORT_LABELS: Record<PortfolioSort, string> = {
   updatedAt: '最近更新',
-  todayPnl: '今日盈亏',
-  totalMarketValue: '总市值',
-  cumulativeReturn: '累计收益',
+  initialCash: '初始资金',
+  holdingCount: '持仓数量',
 };
 
 function metricValue(portfolio: PortfolioListItem, sort: PortfolioSort): number {
   if (sort === 'updatedAt') return new Date(portfolio.lastUpdated ?? portfolio.updatedAt).getTime();
-  return portfolio[sort] ?? Number.NEGATIVE_INFINITY;
+  return portfolio[sort];
 }
 
 function EmptyGuideCard({
@@ -242,8 +241,9 @@ export function PortfolioListView() {
                 }}
               />
               <FormControl size="small" sx={{ minWidth: 140 }}>
-                <InputLabel>排序</InputLabel>
+                <InputLabel id="portfolio-sort-label">排序</InputLabel>
                 <Select
+                  labelId="portfolio-sort-label"
                   label="排序"
                   value={sortBy}
                   onChange={(event) => setSortBy(event.target.value as PortfolioSort)}

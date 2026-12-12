@@ -144,9 +144,7 @@ export function FactorAdminJobsTable() {
                       <TableCell align="right">{job.factorCount.toLocaleString()}</TableCell>
                       <TableCell align="right">{job.totalStocks.toLocaleString()}</TableCell>
                       <TableCell align="right">{job.missingStocks.toLocaleString()}</TableCell>
-                      <TableCell align="right">
-                        {(job.coverageRate * 100).toFixed(1)}%
-                      </TableCell>
+                      <TableCell align="right">{(job.coverageRate * 100).toFixed(1)}%</TableCell>
                       <TableCell>
                         <Label color={statusMeta.color} variant="soft">
                           {statusMeta.label}

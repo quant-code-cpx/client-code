@@ -1,6 +1,4 @@
-import type { FactorDef, FactorStatus } from 'src/api/factor';
-
-import { useMemo } from 'react';
+import type { FactorDef } from 'src/api/factor';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -20,7 +18,8 @@ import { RouterLink } from 'src/routes/components';
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
-import { deriveStatus, getStatusMeta, SOURCE_LABELS, CATEGORY_LABELS } from '../constants';
+import { fmtNum, fmtDate, fmtPercent } from './factor-library-metrics';
+import { getStatusMeta, SOURCE_LABELS, CATEGORY_LABELS, resolveFactorStatus } from '../constants';
 
 // ----------------------------------------------------------------------
 
@@ -34,21 +33,6 @@ type Props = {
   onPrecompute?: (factor: FactorDef) => void;
   onToggleEnabled?: (factor: FactorDef, next: boolean) => void;
   precomputing?: boolean;
-};
-
-const fmtNum = (v: number | null | undefined, digits = 2): string =>
-  v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(digits);
-
-const fmtPercent = (v: number | null | undefined): string =>
-  v === null || v === undefined || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(0)}%`;
-
-const fmtDate = (v: string | null | undefined): string => {
-  if (!v) return '—';
-  // YYYYMMDD or ISO
-  if (/^\d{8}$/.test(v)) return `${v.slice(4, 6)}-${v.slice(6, 8)}`;
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return '—';
-  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
 export function FactorLibraryCardV2({
@@ -65,18 +49,7 @@ export function FactorLibraryCardV2({
   const theme = useTheme();
   const isCustom = !factor.isBuiltin;
 
-  const status: FactorStatus = useMemo(
-    () =>
-      factor.status ??
-      deriveStatus({
-        isEnabled: factor.isEnabled,
-        lastComputeDate: factor.summary?.lastComputeDate,
-        latencyDays: factor.summary?.latencyDays,
-      }),
-    [factor]
-  );
-
-  const statusMeta = getStatusMeta(status);
+  const statusMeta = getStatusMeta(resolveFactorStatus(factor));
   const statusColor =
     statusMeta.color === 'default'
       ? theme.palette.text.disabled
@@ -228,7 +201,7 @@ export function FactorLibraryCardV2({
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
+              gridTemplateColumns: '1fr 1fr 1fr max-content',
               gap: 0.5,
               py: 1,
               borderTop: '1px dashed',
@@ -261,11 +234,7 @@ export function FactorLibraryCardV2({
           )}
 
           {factor.usageCount !== undefined && factor.usageCount > 0 && (
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{ mt: 0.5, display: 'block' }}
-            >
+            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
               被引用 {factor.usageCount} 次
             </Typography>
           )}
@@ -308,7 +277,11 @@ export function FactorLibraryCardV2({
           )}
           {onToggleEnabled && factor.isEnabled !== undefined && (
             <Tooltip title={factor.isEnabled ? '禁用' : '启用'}>
-              <IconButton size="small" aria-label={factor.isEnabled ? '禁用' : '启用'} onClick={() => onToggleEnabled(factor, !factor.isEnabled)}>
+              <IconButton
+                size="small"
+                aria-label={factor.isEnabled ? '禁用' : '启用'}
+                onClick={() => onToggleEnabled(factor, !factor.isEnabled)}
+              >
                 <Iconify
                   icon={factor.isEnabled ? 'solar:eye-bold' : 'solar:eye-closed-bold'}
                   width={16}
@@ -325,7 +298,12 @@ export function FactorLibraryCardV2({
           )}
           {onDelete && (
             <Tooltip title="删除">
-              <IconButton size="small" aria-label="删除" color="error" onClick={() => onDelete(factor)}>
+              <IconButton
+                size="small"
+                aria-label="删除"
+                color="error"
+                onClick={() => onDelete(factor)}
+              >
                 <Iconify icon="solar:trash-bin-trash-bold" width={16} />
               </IconButton>
             </Tooltip>

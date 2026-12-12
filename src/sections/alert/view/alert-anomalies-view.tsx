@@ -7,8 +7,12 @@ import Alert from '@mui/material/Alert';
 import Snackbar from '@mui/material/Snackbar';
 
 import { useAuth } from 'src/auth';
+import { alertApi } from 'src/api/alert';
 import { DashboardContent } from 'src/layouts/dashboard';
 
+import { StockWatchlistBatchDialog } from 'src/components/stock-watchlist-batch-dialog';
+
+import { fmtTradeDate, tradeDateToYYYYMMDD } from '../anomalies/anomaly-type-config';
 import {
   AnomalyHeaderBar,
   AnomalyFiltersBar,
@@ -16,7 +20,6 @@ import {
   AnomalyDetailDrawer,
   AnomalyTableWorkbench,
   useAnomalyMonitorState,
-  AnomalyAddWatchlistDialog,
 } from '../anomalies';
 
 // ----------------------------------------------------------------------
@@ -48,6 +51,30 @@ export function AlertAnomaliesView() {
     message: string;
     severity: 'success' | 'error';
   }>({ open: false, message: '', severity: 'success' });
+
+  const [scanning, setScanning] = useState(false);
+  const handleScan = async () => {
+    if (scanning || !isAdmin) return;
+    setScanning(true);
+    try {
+      const tradeDate = tradeDateToYYYYMMDD(filter.tradeDate);
+      const result = await alertApi.scanAnomalies(tradeDate ? { tradeDate } : {});
+      setActionFeedback({
+        open: true,
+        severity: 'success',
+        message: `扫描完成，新增 ${result.totalNew} 条异动（${fmtTradeDate(result.tradeDate) || '最新交易日'}）`,
+      });
+      refetch();
+    } catch (err) {
+      setActionFeedback({
+        open: true,
+        severity: 'error',
+        message: err instanceof Error ? err.message : '扫描失败，请稍后重试',
+      });
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const items = useMemo(() => data?.items ?? [], [data]);
   const total = data?.total ?? 0;
@@ -87,11 +114,11 @@ export function AlertAnomaliesView() {
     <DashboardContent maxWidth="xl">
       <AnomalyHeaderBar
         latestTradeDate={latestTradeDate}
-        filterTradeDate={filter.tradeDate}
         scannedAt={scannedAt}
         loading={loading}
         onRefresh={refetch}
-        onScanned={refetch}
+        scanning={scanning}
+        onScan={isAdmin ? handleScan : undefined}
       />
 
       <AnomalyFiltersBar filter={filter} onChange={setFilter} onReset={resetFilter} />
@@ -121,7 +148,8 @@ export function AlertAnomaliesView() {
           onPageSizeChange={(pageSize) => setFilter({ pageSize })}
           onClearFilter={resetFilter}
           onSwitchLatest={() => setFilter({ tradeDate: '' })}
-          onScan={refetch}
+          scanning={scanning}
+          onScan={handleScan}
           onRetry={refetch}
           onOpenDetail={handleOpenDetail}
         />
@@ -134,7 +162,8 @@ export function AlertAnomaliesView() {
         onAddToWatchlist={handleAddSingleToWatchlist}
       />
 
-      <AnomalyAddWatchlistDialog
+      <StockWatchlistBatchDialog
+        closeOnSuccess
         open={watchlistDialog.open}
         tsCodes={watchlistDialog.tsCode ? [watchlistDialog.tsCode] : []}
         onClose={() => setWatchlistDialog({ open: false, tsCode: '' })}

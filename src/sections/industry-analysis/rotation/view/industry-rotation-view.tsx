@@ -83,7 +83,11 @@ export function IndustryRotationView({
       spacing={2}
       sx={{ mb: 3 }}
     >
-      {!embedded && <Typography variant="h4">行业轮动分析</Typography>}
+      {!embedded && (
+        <Typography component="h1" variant="h4">
+          行业轮动分析
+        </Typography>
+      )}
 
       <Stack direction="row" spacing={1.5} alignItems="center">
         <ToggleButtonGroup size="small" exclusive value={period} onChange={handlePeriodChange}>
@@ -169,6 +173,7 @@ export function IndustryRotationView({
       open={Boolean(selectedSector)}
       onClose={handleDrawerClose}
       sectorName={selectedSector}
+      tradeDate={tradeDate}
       tsCode={selectedTsCode}
       period={period}
     />

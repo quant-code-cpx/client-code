@@ -2,6 +2,7 @@ import type { HeatmapItem } from 'src/api/heatmap';
 import type { SectorFlowItem } from 'src/api/market';
 
 import {
+  getScatterColor,
   aggregateSectors,
   computeDistribution,
   pickScatterLabelKeys,
@@ -14,6 +15,21 @@ import {
 } from '../utils';
 
 // ----------------------------------------------------------------------
+
+it('散点的小额净流入和净流出分别使用弱红与弱绿，仅真实零值中性', () => {
+  const palette = {
+    strongNegative: 'strongNegative',
+    negative: 'negative',
+    weakNegative: 'weakNegative',
+    neutral: 'neutral',
+    weakPositive: 'weakPositive',
+    positive: 'positive',
+    strongPositive: 'strongPositive',
+  };
+  expect(getScatterColor(-300_000, palette)).toBe('weakNegative');
+  expect(getScatterColor(300_000, palette)).toBe('weakPositive');
+  expect(getScatterColor(0, palette)).toBe('neutral');
+});
 
 function sector(
   tsCode: string,
@@ -176,6 +192,8 @@ describe('heatmap distribution', () => {
     );
 
     expect(distribution.ranges).toHaveLength(21);
+    expect(distribution.ranges[0]).toEqual({ range: '<-9', count: 2 });
+    expect(distribution.ranges.at(-1)).toEqual({ range: '≥10', count: 1 });
     expect(distribution.missingCount).toBe(1);
     expect(bucketTotal).toBe(items.length - 1);
     expect(segmentTotal).toBe(items.length - 1);

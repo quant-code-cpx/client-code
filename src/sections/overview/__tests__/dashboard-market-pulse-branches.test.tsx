@@ -14,7 +14,9 @@ vi.mock('src/api/market', () => ({
 
 vi.mock('src/components/iconify', () => ({ Iconify: () => null }));
 vi.mock('src/components/chart-sparkline', () => ({
-  ChartSparkline: ({ color }: { color: string }) => <span data-testid="sparkline" data-color={color} />,
+  ChartSparkline: ({ color }: { color: string }) => (
+    <span data-testid="sparkline" data-color={color} />
+  ),
 }));
 
 const storageKey = 'dashboard.pulse-selection';
@@ -119,14 +121,7 @@ describe('DashboardMarketPulse branches', () => {
   it('自定义对话框允许删选并持久化，达到六项上限时禁用未选项', async () => {
     localStorage.setItem(
       storageKey,
-      JSON.stringify([
-        '000001.SH',
-        '000010.SH',
-        '000688.SH',
-        '000698.SH',
-        '399001.SZ',
-        '399006.SZ',
-      ])
+      JSON.stringify(['000001.SH', '000010.SH', '000688.SH', '000698.SH', '399001.SZ', '399006.SZ'])
     );
     vi.mocked(fetchIndexQuoteWithSparkline).mockResolvedValue(response([]));
     const { user } = renderWithProviders(<DashboardMarketPulse />);

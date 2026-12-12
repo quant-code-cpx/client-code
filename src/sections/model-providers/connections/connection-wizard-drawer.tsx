@@ -169,7 +169,9 @@ export function ConnectionWizardDrawer({
     try {
       const result = await testModelConnection(saved.id);
       setProbe(result);
-      setMessage(result.status === 'PASSED' ? '连接测试通过，可以启用。' : '连接测试失败，请按步骤修正配置。');
+      setMessage(
+        result.status === 'PASSED' ? '连接测试通过，可以启用。' : '连接测试失败，请按步骤修正配置。'
+      );
       await onChanged();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '连接测试失败');
@@ -182,7 +184,11 @@ export function ConnectionWizardDrawer({
     if (!saved || probe?.status !== 'PASSED') return;
     setBusy(true);
     try {
-      const result = await updateModelConnection({ id: saved.id, version: saved.version, enabled: true });
+      const result = await updateModelConnection({
+        id: saved.id,
+        version: saved.version,
+        enabled: true,
+      });
       setSaved(result);
       setMessage('连接已启用，可继续创建模型部署。');
       await onChanged();
@@ -246,7 +252,10 @@ export function ConnectionWizardDrawer({
                 >
                   <Box>
                     <Stack direction="row" spacing={1} alignItems="center">
-                      <Typography variant="subtitle2" color={selected ? 'primary.contrastText' : 'text.primary'}>
+                      <Typography
+                        variant="subtitle2"
+                        color={selected ? 'primary.contrastText' : 'text.primary'}
+                      >
                         {adapter.label}
                       </Typography>
                       <Typography
@@ -340,7 +349,9 @@ export function ConnectionWizardDrawer({
               error={Boolean(fieldErrors.apiKey)}
               helperText={
                 fieldErrors.apiKey ??
-                (saved ? `留空保持原凭证${saved.apiKeyLastFour ? `（••••${saved.apiKeyLastFour}）` : ''}` : '密钥只加密保存在服务端')
+                (saved
+                  ? `留空保持原凭证${saved.apiKeyLastFour ? `（••••${saved.apiKeyLastFour}）` : ''}`
+                  : '密钥只加密保存在服务端')
               }
               required={!saved}
               autoComplete="new-password"
@@ -369,7 +380,11 @@ export function ConnectionWizardDrawer({
             {probe?.steps.map((item) => (
               <Stack key={item.key} direction="row" spacing={1.5} alignItems="flex-start">
                 <Iconify
-                  icon={item.status === 'PASSED' ? 'solar:check-circle-bold' : 'solar:danger-triangle-bold'}
+                  icon={
+                    item.status === 'PASSED'
+                      ? 'solar:check-circle-bold'
+                      : 'solar:danger-triangle-bold'
+                  }
                   color={item.status === 'PASSED' ? 'success.main' : 'error.main'}
                   width={22}
                 />
@@ -388,7 +403,10 @@ export function ConnectionWizardDrawer({
       </Box>
       <Divider />
       <Stack direction="row" spacing={1} justifyContent="space-between" sx={{ p: 2 }}>
-        <Button disabled={busy || step === 0} onClick={() => setStep((current) => Math.max(0, current - 1))}>
+        <Button
+          disabled={busy || step === 0}
+          onClick={() => setStep((current) => Math.max(0, current - 1))}
+        >
           上一步
         </Button>
         <Stack direction="row" spacing={1}>

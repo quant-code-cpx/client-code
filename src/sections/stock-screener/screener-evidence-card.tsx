@@ -78,10 +78,7 @@ export function ScreenerEvidenceCard({
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap">
             <Typography variant="subtitle1">{item.name ?? '—'}</Typography>
-            <Typography
-              variant="caption"
-              sx={{ color: 'text.secondary', fontFamily: 'monospace' }}
-            >
+            <Typography variant="caption" sx={{ color: 'text.secondary', fontFamily: 'monospace' }}>
               {item.tsCode}
             </Typography>
             {item.industry ? <Chip label={item.industry} size="small" variant="outlined" /> : null}
@@ -124,7 +121,7 @@ export function ScreenerEvidenceCard({
       >
         <Metric label="总市值" value={fWanYuan(item.totalMv)} />
         <Metric label="PE TTM" value={fPe(item.peTtm)} />
-        <Metric label="PB" value={fPe(item.pb)} />
+        <Metric label="PB" value={item.pb == null ? '—' : fNumber(item.pb)} />
         <Metric label="股息率" value={fRatePercent(item.dvTtm)} />
         <Metric label="换手率" value={fRatePercent(item.turnoverRate)} />
       </Box>
@@ -163,12 +160,19 @@ export function ScreenerEvidenceCard({
                 </Stack>
                 <Typography
                   variant="body2"
-                  sx={{ mt: 0.25, fontWeight: 'fontWeightMedium', fontVariantNumeric: 'tabular-nums' }}
+                  sx={{
+                    mt: 0.25,
+                    fontWeight: 'fontWeightMedium',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
                 >
                   {entry.verified ? '服务端已校验' : entry.actual}
                 </Typography>
                 {entry.financial === true && item.latestFinDate ? (
-                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.25 }}>
+                  <Typography
+                    variant="caption"
+                    sx={{ color: 'text.secondary', display: 'block', mt: 0.25 }}
+                  >
                     财报期 {fDate(item.latestFinDate, 'YYYY-MM-DD')}
                   </Typography>
                 ) : null}

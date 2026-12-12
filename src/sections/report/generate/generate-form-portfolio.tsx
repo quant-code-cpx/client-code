@@ -24,8 +24,8 @@ export function GenerateFormPortfolio({ value, onChange, onValidChange, compact 
   const [items, setItems] = useState<PortfolioListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState<PortfolioListItem | null>(null);
-  const [manualMode, setManualMode] = useState(false);
+  const [manualMode, setManualMode] = useState(!compact && !!value.portfolioId);
+  const selected = items.find((item) => item.id === value.portfolioId.trim()) ?? null;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,18 +45,10 @@ export function GenerateFormPortfolio({ value, onChange, onValidChange, compact 
     load();
   }, [load]);
 
+  const valid = manualMode ? Boolean(value.portfolioId.trim()) : selected != null;
   useEffect(() => {
-    if (!value.portfolioId) {
-      setSelected(null);
-      return;
-    }
-    const match = items.find((it) => it.id === value.portfolioId);
-    if (match) setSelected(match);
-  }, [value.portfolioId, items]);
-
-  useEffect(() => {
-    onValidChange?.(value.portfolioId.trim().length > 0);
-  }, [value.portfolioId, onValidChange]);
+    onValidChange?.(valid);
+  }, [valid, onValidChange]);
 
   return (
     <Stack spacing={1.5}>
@@ -80,7 +72,6 @@ export function GenerateFormPortfolio({ value, onChange, onValidChange, compact 
           value={selected}
           getOptionLabel={(o) => `${o.name} · ${o.holdingCount} 持仓`}
           onChange={(_, opt) => {
-            setSelected(opt);
             onChange({ portfolioId: opt?.id ?? '' });
           }}
           renderOption={(props, option) => (
@@ -102,6 +93,7 @@ export function GenerateFormPortfolio({ value, onChange, onValidChange, compact 
         <TextField
           size="small"
           label="组合 ID（手动）"
+          helperText="切回下拉时会清除列表外的 ID。"
           value={value.portfolioId}
           onChange={(e) => onChange({ portfolioId: e.target.value })}
           fullWidth
@@ -126,7 +118,10 @@ export function GenerateFormPortfolio({ value, onChange, onValidChange, compact 
               outlineOffset: 2,
             },
           }}
-          onClick={() => setManualMode((v) => !v)}
+          onClick={() => {
+            if (manualMode) onChange({ portfolioId: selected?.id ?? '' });
+            setManualMode((v) => !v);
+          }}
         >
           {manualMode ? '← 改用下拉选择' : '高级：手动输入组合 ID →'}
         </Typography>

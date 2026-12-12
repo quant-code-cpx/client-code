@@ -3,8 +3,9 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
+import Alert from '@mui/material/Alert';
 import Switch from '@mui/material/Switch';
-import MenuItem from '@mui/material/MenuItem';
+import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
@@ -12,7 +13,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
-import { normalizeTsCodes } from './subscription-rule-reducer';
+import { DEFAULT_UNIVERSE } from './subscription-rule-reducer';
 
 import type { SubscriptionBuilderState } from './subscription-rule-reducer';
 
@@ -116,29 +117,9 @@ export function SubscriptionRuleUniverseCard({ state, onChange }: UniverseProps)
           <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
             股票范围与交易约束
           </Typography>
-          <TextField
-            select
-            label="范围"
-            value={state.universe.type}
-            onChange={(event) => {
-              const type = event.target.value;
-              if (type === 'FIXED') onChange({ universe: { type: 'FIXED', tsCodes: [] } });
-              else {
-                onChange({
-                  universe: {
-                    type: 'ALL_A',
-                    excludeSt: true,
-                    excludeSuspended: true,
-                    excludeBse: false,
-                  },
-                });
-              }
-            }}
-            sx={{ maxWidth: 300 }}
-          >
-            <MenuItem value="ALL_A">全 A 股</MenuItem>
-            <MenuItem value="FIXED">固定股票</MenuItem>
-          </TextField>
+          <Typography variant="body2">
+            范围 · {allA ? '全 A 股' : state.universe.type === 'FIXED' ? '固定股票' : '自选组'}
+          </Typography>
           {allA ? (
             <Stack direction="row" flexWrap="wrap" useFlexGap spacing={2}>
               <FormControlLabel
@@ -176,18 +157,31 @@ export function SubscriptionRuleUniverseCard({ state, onChange }: UniverseProps)
               />
             </Stack>
           ) : (
-            <TextField
-              label="股票代码"
-              multiline
-              minRows={3}
-              value={fixedCodes}
-              onChange={(event) =>
-                onChange({
-                  universe: { type: 'FIXED', tsCodes: normalizeTsCodes(event.target.value) },
-                })
-              }
-              helperText="每行或逗号分隔；最多 100 只，例如 600519.SH"
-            />
+            <Stack spacing={1}>
+              <Alert severity="warning">
+                目前仅支持全 A 股。已保留原范围，变更范围前无法预览或保存。
+              </Alert>
+              {state.universe.type === 'FIXED' ? (
+                <TextField
+                  label="股票代码"
+                  multiline
+                  minRows={2}
+                  value={fixedCodes}
+                  slotProps={{ input: { readOnly: true } }}
+                />
+              ) : state.universe.type === 'WATCHLIST_GROUP' ? (
+                <Typography>自选组 #{state.universe.groupId}</Typography>
+              ) : null}
+              <Button
+                sx={{ alignSelf: 'flex-start' }}
+                onClick={() => {
+                  if (window.confirm('将放弃原来的股票范围，在全 A 股中执行筛选。是否继续？'))
+                    onChange({ universe: DEFAULT_UNIVERSE });
+                }}
+              >
+                改为全 A 股
+              </Button>
+            </Stack>
           )}
         </Stack>
       </CardContent>

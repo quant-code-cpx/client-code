@@ -22,24 +22,23 @@ import TableContainer from '@mui/material/TableContainer';
 
 import { useRouter } from 'src/routes/hooks';
 
+import { yuanToYi, fSignedFlowYi } from 'src/utils/format-number';
 import { periodToDays, fmtTradeDate as fmtDate } from 'src/utils/format-time';
 
-import { fetchRotationDetail, type RotationDetailResult } from 'src/api/market';
+import {
+  fetchRotationDetail,
+  fetchReturnComparison,
+  type RotationDetailResult,
+} from 'src/api/market';
 
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { Chart, useChart } from 'src/components/chart';
 
-import {
-  RotationFlowTrendChart,
-  RotationReturnTrendChart,
-} from './rotation-detail-trend-charts';
+import { rotationWindow } from './rotation-window';
+import { RotationFlowTrendChart, RotationReturnTrendChart } from './rotation-detail-trend-charts';
 
 // ----------------------------------------------------------------------
-
-function yuanToYi(value: number | null | undefined): number | null {
-  return value == null ? null : +(value / 1e8).toFixed(2);
-}
 
 function wanToYi(value: number | null | undefined): number | null {
   return value == null ? null : +(value / 10000).toFixed(2);
@@ -72,6 +71,7 @@ type Props = {
   sectorName: string | null;
   tsCode?: string;
   period?: string;
+  tradeDate?: string;
 };
 
 // Sub-component: sector price trend from the existing detail endpoint.
@@ -144,13 +144,22 @@ const SectorKlineChart = memo(function SectorKlineChartComponent({
 
 // ----------------------------------------------------------------------
 
-export function RotationDetailDrawer({ open, onClose, sectorName, tsCode, period }: Props) {
+export function RotationDetailDrawer({
+  open,
+  onClose,
+  sectorName,
+  tsCode,
+  period,
+  tradeDate,
+}: Props) {
   const theme = useTheme();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<DrawerTab>('return');
   const [detail, setDetail] = useState<RotationDetailResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [periodReturn, setPeriodReturn] = useState<number | null>(null);
+  const [fullPeriod, setFullPeriod] = useState(false);
 
   useEffect(() => {
     if (!open || !sectorName) return undefined;
@@ -159,14 +168,37 @@ export function RotationDetailDrawer({ open, onClose, sectorName, tsCode, period
     setLoading(true);
     setError('');
     setDetail(null);
+    setPeriodReturn(null);
+    setFullPeriod(false);
+    const days = periodToDays(period ?? '1m');
 
     fetchRotationDetail({
       tsCode: tsCode ?? undefined,
       industry: sectorName ?? undefined,
-      days: period ? periodToDays(period) : undefined,
+      days: tradeDate ? 250 : Math.min(days + 1, 250),
     })
-      .then((res) => {
-        if (!cancelled) setDetail(res ?? null);
+      .then(async (res) => {
+        if (cancelled || !res) return;
+        const windowData = rotationWindow(res, days, tradeDate);
+        const { detail: next, fullPeriod: complete } = windowData;
+        setDetail(next);
+        setFullPeriod(complete);
+        if (complete) {
+          setPeriodReturn(next.returnTrend.at(-1)?.cumReturn ?? null);
+          return;
+        }
+        // 详情最多返回 250 条，无法覆盖 1Y 的基期点，直接取榜单同一周期的收益。
+        const comparison = await fetchReturnComparison({
+          trade_date: tradeDate,
+          periods: [days],
+          sort_period: days,
+          order: 'desc',
+        });
+        if (cancelled) return;
+        const sector = comparison.sectors.find((item) =>
+          tsCode ? item.tsCode === tsCode : item.name === sectorName
+        );
+        setPeriodReturn(sector?.data.find((point) => point.periodDays === days)?.cumReturn ?? null);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : '加载行业详情失败');
@@ -178,7 +210,7 @@ export function RotationDetailDrawer({ open, onClose, sectorName, tsCode, period
     return () => {
       cancelled = true;
     };
-  }, [open, sectorName, tsCode, period]);
+  }, [open, sectorName, tsCode, period, tradeDate]);
 
   const handleTabChange = useCallback((_: React.SyntheticEvent, val: DrawerTab) => {
     setActiveTab(val);
@@ -199,15 +231,14 @@ export function RotationDetailDrawer({ open, onClose, sectorName, tsCode, period
     pctChange == null
       ? theme.palette.text.secondary
       : pctChange > 0
-      ? theme.palette.error.main
-      : pctChange < 0
-        ? theme.palette.success.main
-        : theme.palette.text.secondary;
+        ? theme.palette.error.main
+        : pctChange < 0
+          ? theme.palette.success.main
+          : theme.palette.text.secondary;
 
   const peInfo = detail ? percentileLabel(detail.pePercentile) : null;
   const pbInfo = detail ? percentileLabel(detail.pbPercentile) : null;
   const latestReturnPoint = detail?.returnTrend.at(-1) ?? null;
-  const periodReturn = latestReturnPoint?.cumReturn ?? null;
 
   const metrics = detail
     ? [
@@ -216,14 +247,14 @@ export function RotationDetailDrawer({ open, onClose, sectorName, tsCode, period
           value: pctChange == null ? '—' : `${pctSign}${pctChange.toFixed(2)}%`,
           color: pctColor,
         },
-        { label: '最新点位', value: formatNumber(latestReturnPoint?.close ?? null) },
+        { label: '收盘点位', value: formatNumber(latestReturnPoint?.close ?? null) },
         {
           label: '净流入',
-          value: formatYi(yuanToYi(detail.netAmount)),
+          value: fSignedFlowYi(yuanToYi(detail.netAmount)),
           color:
-            detail.netAmount == null
+            detail.netAmount == null || detail.netAmount === 0
               ? theme.palette.text.secondary
-              : detail.netAmount >= 0
+              : detail.netAmount > 0
                 ? theme.palette.error.main
                 : theme.palette.success.main,
         },
@@ -297,6 +328,25 @@ export function RotationDetailDrawer({ open, onClose, sectorName, tsCode, period
             </Alert>
           )}
 
+          {!loading && detail && (
+            <>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                {detail.tradeDate
+                  ? '行情截至 ' + fmtDate(detail.tradeDate)
+                  : '所选日期暂无行业行情'}
+              </Typography>
+              {tradeDate && (
+                <Alert severity="info" sx={{ mb: 1 }}>
+                  历史复盘仅展示截止日及之前的行情与资金。历史估值及成分股暂不可用。
+                </Alert>
+              )}
+              {!fullPeriod && (
+                <Alert severity="info" sx={{ mb: 1 }}>
+                  明细不足一个完整周期。区间收益取自同期行业榜，走势图按可用首日计算。
+                </Alert>
+              )}
+            </>
+          )}
           {/* Metrics grid */}
           {loading ? (
             <Skeleton variant="rectangular" height={120} sx={{ mb: 2 }} />
@@ -338,7 +388,12 @@ export function RotationDetailDrawer({ open, onClose, sectorName, tsCode, period
           <Tabs value={activeTab} onChange={handleTabChange} sx={{ mb: 2, minHeight: 40 }}>
             <Tab label="收益走势" value="return" sx={{ minHeight: 40, py: 0 }} />
             <Tab label="资金流向" value="flow" sx={{ minHeight: 40, py: 0 }} />
-            <Tab label="成分股" value="stocks" sx={{ minHeight: 40, py: 0 }} />
+            <Tab
+              label="成分股"
+              disabled={Boolean(tradeDate)}
+              value="stocks"
+              sx={{ minHeight: 40, py: 0 }}
+            />
             <Tab label="板块行情" value="kline" sx={{ minHeight: 40, py: 0 }} />
           </Tabs>
 
@@ -349,9 +404,7 @@ export function RotationDetailDrawer({ open, onClose, sectorName, tsCode, period
               {activeTab === 'return' && detail && (
                 <RotationReturnTrendChart data={detail.returnTrend} />
               )}
-              {activeTab === 'flow' && detail && (
-                <RotationFlowTrendChart data={detail.flowTrend} />
-              )}
+              {activeTab === 'flow' && detail && <RotationFlowTrendChart data={detail.flowTrend} />}
               {activeTab === 'kline' && detail && (
                 <SectorKlineChart
                   sectorName={detail.sectorName || sectorName || '行业'}

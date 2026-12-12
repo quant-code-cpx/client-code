@@ -15,6 +15,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { fmtTradeDate as fmtDate } from 'src/utils/format-time';
+import { yuanToYi, fFlowAxisYi, fSignedFlowYi } from 'src/utils/format-number';
 
 import { fetchMoneyFlowTrend } from 'src/api/market';
 
@@ -39,12 +40,7 @@ const MODE_OPTIONS: Array<{ value: ChartMode; label: string }> = [
 ];
 
 const HINT_TEXT =
-  '逐笔资金净流入 ≠ 主力资金。\n计算口径：超大/大/中/小单各档净流入按代数相加。\n主力占比 = (超大单净+大单净) ÷ 四档绝对值之和，\n正值表示主力主动买入占优，负值表示主力主动卖出占优。\n取值范围 -100% ~ +100%，数值越大表示主力买入意愿越强。';
-
-/** 元 → 亿元；缺失值保留为图表断点。 */
-function toYi(yuan: number | null): number | null {
-  return yuan == null ? null : +(yuan / 1e8).toFixed(2);
-}
+  '逐笔净流入按成交方向汇总。主力净流入为超大单与大单净额之和。主力占比为主力净流入除以四档净额绝对值之和，正值表示主力净流入，负值表示主力净流出。';
 
 function formatChartValue(value: number | null, unit: string, decimals: number): string {
   return value == null ? '—' : `${value.toFixed(decimals)}${unit}`;
@@ -68,6 +64,7 @@ export function CapitalFlowTrendChart({ tradeDate }: Props) {
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData([]);
 
     fetchMoneyFlowTrend({ trade_date: tradeDate, days })
       .then((res) => {
@@ -89,8 +86,8 @@ export function CapitalFlowTrendChart({ tradeDate }: Props) {
 
   // ── 总览：每日净流入柱 + 累计净流入线 ──
   const overviewSeries = [
-    { name: '每日净流入', type: 'column' as const, data: data.map((d) => toYi(d.netAmount)) },
-    { name: '累计净流入', type: 'line' as const, data: data.map((d) => toYi(d.cumulativeNet)) },
+    { name: '每日净流入', type: 'column' as const, data: data.map((d) => yuanToYi(d.netAmount)) },
+    { name: '累计净流入', type: 'line' as const, data: data.map((d) => yuanToYi(d.cumulativeNet)) },
   ];
 
   const overviewOptions = useChart({
@@ -112,31 +109,28 @@ export function CapitalFlowTrendChart({ tradeDate }: Props) {
     yaxis: [
       {
         title: { text: '每日净流入(亿)' },
-        labels: { formatter: (v: number) => `${v.toFixed(0)}亿` },
+        labels: { formatter: fFlowAxisYi },
       },
       {
         opposite: true,
         title: { text: '累计(亿)' },
-        labels: { formatter: (v: number) => `${v.toFixed(0)}亿` },
+        labels: { formatter: fFlowAxisYi },
       },
     ],
     tooltip: {
       shared: true,
       intersect: false,
-      y: [
-        { formatter: (v: number | null) => formatChartValue(v, '亿', 2) },
-        { formatter: (v: number | null) => formatChartValue(v, '亿', 2) },
-      ],
+      y: [{ formatter: fSignedFlowYi }, { formatter: fSignedFlowYi }],
     },
     legend: { show: true },
   });
 
   // ── 资金分层：四档净流入折线 ──
   const tierSeries = [
-    { name: '超大单', type: 'line' as const, data: data.map((d) => toYi(d.buyElgAmount)) },
-    { name: '大单', type: 'line' as const, data: data.map((d) => toYi(d.buyLgAmount)) },
-    { name: '中单', type: 'line' as const, data: data.map((d) => toYi(d.buyMdAmount)) },
-    { name: '小单', type: 'line' as const, data: data.map((d) => toYi(d.buySmAmount)) },
+    { name: '超大单', type: 'line' as const, data: data.map((d) => yuanToYi(d.buyElgAmount)) },
+    { name: '大单', type: 'line' as const, data: data.map((d) => yuanToYi(d.buyLgAmount)) },
+    { name: '中单', type: 'line' as const, data: data.map((d) => yuanToYi(d.buyMdAmount)) },
+    { name: '小单', type: 'line' as const, data: data.map((d) => yuanToYi(d.buySmAmount)) },
   ];
 
   const tierOptions = useChart({
@@ -149,11 +143,11 @@ export function CapitalFlowTrendChart({ tradeDate }: Props) {
       theme.palette.info.main,
     ],
     xaxis: { categories, labels: { rotate: -30 } },
-    yaxis: { labels: { formatter: (v: number) => `${v.toFixed(0)}亿` } },
+    yaxis: { labels: { formatter: fFlowAxisYi } },
     tooltip: {
       shared: true,
       intersect: false,
-      y: { formatter: (v: number | null) => formatChartValue(v, '亿', 2) },
+      y: { formatter: fSignedFlowYi },
     },
     legend: { show: true },
   });
@@ -170,8 +164,7 @@ export function CapitalFlowTrendChart({ tradeDate }: Props) {
         if (tiers.some((value) => value == null)) return null;
 
         const [elg, lg, md, sm] = tiers as [number, number, number, number];
-        const absSum =
-          Math.abs(elg) + Math.abs(lg) + Math.abs(md) + Math.abs(sm);
+        const absSum = Math.abs(elg) + Math.abs(lg) + Math.abs(md) + Math.abs(sm);
         if (absSum === 0) return 0;
         const mainNet = elg + lg;
         return +((mainNet / absSum) * 100).toFixed(2);

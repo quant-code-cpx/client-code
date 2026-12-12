@@ -2,7 +2,7 @@ import type { WalkForwardWindow, WalkForwardRunDetail } from 'src/api/backtest';
 
 // ----------------------------------------------------------------------
 
-export type RobustnessLevel = 'GREEN' | 'YELLOW' | 'RED';
+export type RobustnessLevel = 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
 
 export type RobustnessStats = {
   wfe: number | null;
@@ -65,16 +65,12 @@ export function generateWalkForwardWindowPreview(query: {
   inSampleDays: number;
   outOfSampleDays: number;
   stepDays: number;
-  purgeDays?: number;
-  embargoDays?: number;
 }): WindowPreviewItem[] {
   const start = parseAnyDate(query.fullStartDate);
   const end = parseAnyDate(query.fullEndDate);
   const inSampleDays = Math.max(1, Math.floor(query.inSampleDays));
   const outOfSampleDays = Math.max(1, Math.floor(query.outOfSampleDays));
   const stepDays = Math.max(1, Math.floor(query.stepDays));
-  const purgeDays = Math.max(0, Math.floor(query.purgeDays ?? 0));
-  const embargoDays = Math.max(0, Math.floor(query.embargoDays ?? 0));
 
   if (!start || !end || end <= start) return [];
 
@@ -82,10 +78,10 @@ export function generateWalkForwardWindowPreview(query: {
   let cursor = start;
   let index = 0;
 
-  while (index < 200) {
+  while (cursor <= end) {
     const isStart = cursor;
     const isEnd = addDays(isStart, inSampleDays - 1);
-    const oosStart = addDays(isEnd, 1 + purgeDays + embargoDays);
+    const oosStart = addDays(isEnd, 1);
     const oosEnd = addDays(oosStart, outOfSampleDays - 1);
 
     if (oosEnd > end) break;
@@ -120,10 +116,27 @@ export function getEnabledParamKeys(windows: WalkForwardWindow[]): string[] {
   return Array.from(keys).sort((a, b) => a.localeCompare(b));
 }
 
-function averageNonNull(values: Array<number | null | undefined>): number | null {
-  const nums = values.filter(isFiniteNumber);
-  if (nums.length === 0) return null;
-  return nums.reduce((sum, value) => sum + value, 0) / nums.length;
+// 服务端单窗是区间收益。只比较同一窗口内的有效配对，统一为 30 个自然日的等效收益。
+function comparableReturns(detail: WalkForwardRunDetail) {
+  const { inSampleDays, outOfSampleDays } = detail;
+  if (!(inSampleDays > 0 && outOfSampleDays > 0)) return null;
+  let count = 0;
+  let inSample = 0;
+  let outOfSample = 0;
+  for (const { isReturn, oosReturn, status } of detail.windows) {
+    if (
+      status === 'FAILED' ||
+      !isFiniteNumber(isReturn) ||
+      !isFiniteNumber(oosReturn) ||
+      isReturn < -1 ||
+      oosReturn < -1
+    )
+      continue;
+    count += 1;
+    inSample += (1 + isReturn) ** (30 / inSampleDays) - 1;
+    outOfSample += (1 + oosReturn) ** (30 / outOfSampleDays) - 1;
+  }
+  return count ? { inSample: inSample / count, outOfSample: outOfSample / count } : null;
 }
 
 export function computeWalkForwardWfe(detail: WalkForwardRunDetail): {
@@ -132,38 +145,33 @@ export function computeWalkForwardWfe(detail: WalkForwardRunDetail): {
 } {
   if (isFiniteNumber(detail.wfe)) return { value: detail.wfe, estimated: false };
 
-  const avgIs = averageNonNull(detail.windows.map((item) => item.isReturn));
-  const oos = isFiniteNumber(detail.oosAnnualizedReturn)
-    ? detail.oosAnnualizedReturn
-    : averageNonNull(detail.windows.map((item) => item.oosReturn));
-
-  if (!isFiniteNumber(avgIs) || !isFiniteNumber(oos) || Math.abs(avgIs) < 0.000001) {
-    return { value: null, estimated: true };
-  }
-
-  return { value: oos / avgIs, estimated: true };
+  const pair = comparableReturns(detail);
+  return {
+    value: pair && pair.inSample > 0.000001 ? pair.outOfSample / pair.inSample : null,
+    estimated: true,
+  };
 }
 
 export function computeRobustnessStats(detail: WalkForwardRunDetail): RobustnessStats {
   const { value: wfe, estimated } = computeWalkForwardWfe(detail);
-  const completedWindows = detail.windows.filter((item) => item.oosReturn !== null);
-  const negativeWindowCount = completedWindows.filter((item) => (item.oosReturn ?? 0) <= 0).length;
+  const completedWindows = detail.windows.filter(
+    (item) => item.status !== 'FAILED' && isFiniteNumber(item.oosReturn)
+  );
+  const negativeWindowCount = completedWindows.filter(
+    (item) => item.oosReturn !== null && item.oosReturn < 0
+  ).length;
   const negativeWindowRate =
     completedWindows.length > 0 ? negativeWindowCount / completedWindows.length : null;
-  const avgIs = averageNonNull(detail.windows.map((item) => item.isReturn));
-  const avgOos = averageNonNull(detail.windows.map((item) => item.oosReturn));
-  const degradation =
-    avgIs !== null && avgOos !== null ? avgIs - avgOos : (detail.isOosReturnVsIs ?? null);
+  const pair = comparableReturns(detail);
+  const degradation = pair ? pair.inSample - pair.outOfSample : null;
   const sharpe = detail.oosSharpeRatio;
 
   let level: RobustnessLevel = 'RED';
-  if (
-    (wfe ?? 0) >= 0.7 &&
-    (negativeWindowRate ?? 1) <= 0.3 &&
-    (sharpe ?? Number.NEGATIVE_INFINITY) >= 1
-  ) {
+  if (wfe === null || negativeWindowRate === null || !isFiniteNumber(sharpe)) {
+    level = 'UNKNOWN';
+  } else if (wfe >= 0.7 && negativeWindowRate <= 0.3 && sharpe >= 1) {
     level = 'GREEN';
-  } else if ((wfe ?? 0) >= 0.5 && (negativeWindowRate ?? 1) <= 0.5 && (sharpe ?? -1) >= 0) {
+  } else if (wfe >= 0.5 && negativeWindowRate <= 0.5 && sharpe >= 0) {
     level = 'YELLOW';
   }
 
@@ -180,13 +188,13 @@ export function computeRobustnessStats(detail: WalkForwardRunDetail): Robustness
 export function robustnessLabel(level: RobustnessLevel): string {
   if (level === 'GREEN') return '健壮';
   if (level === 'YELLOW') return '需复核';
-  return '高风险';
+  return level === 'UNKNOWN' ? '样本不足，暂不评级' : '高风险';
 }
 
-export function robustnessColor(level: RobustnessLevel): 'success' | 'warning' | 'error' {
+export function robustnessColor(level: RobustnessLevel): 'success' | 'warning' | 'error' | 'info' {
   if (level === 'GREEN') return 'success';
   if (level === 'YELLOW') return 'warning';
-  return 'error';
+  return level === 'UNKNOWN' ? 'info' : 'error';
 }
 
 export function formatPercentValue(value: number | null | undefined, digits = 2): string {

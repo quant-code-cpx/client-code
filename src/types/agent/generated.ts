@@ -82,6 +82,8 @@ export const AGENT_TOOL_KEYS = [
   'get_portfolio_analytics',
   'get_market_news',
   'get_stock_realtime_quote',
+  'list_portfolios',
+  'list_backtests',
   'save_research_report',
 ] as const;
 export const AGENT_TOOL_DISPLAY_NAMES = {
@@ -114,6 +116,8 @@ export const AGENT_TOOL_DISPLAY_NAMES = {
   run_event_study: '事件研究结果',
   search_web: '公开网页检索结果',
   fetch_web_page: '公开网页正文',
+  list_portfolios: '我的组合列表',
+  list_backtests: '我的回测列表',
   get_user_watchlist: '自选股数据',
   get_portfolio_risk: '组合风险分析',
   get_backtest_result: '回测结果',
@@ -1149,7 +1153,7 @@ export const AGENT_CONTRACT_JSON_SCHEMA = {
                     },
                     selectedTools: {
                       type: 'array',
-                      maxItems: 37,
+                      maxItems: 39,
                       items: {
                         enum: [
                           'resolve_security',
@@ -1188,13 +1192,15 @@ export const AGENT_CONTRACT_JSON_SCHEMA = {
                           'get_portfolio_analytics',
                           'get_market_news',
                           'get_stock_realtime_quote',
+                          'list_portfolios',
+                          'list_backtests',
                           'save_research_report',
                         ],
                       },
                     },
                     plannedTools: {
                       type: 'array',
-                      maxItems: 37,
+                      maxItems: 39,
                       items: {
                         enum: [
                           'resolve_security',
@@ -1233,6 +1239,8 @@ export const AGENT_CONTRACT_JSON_SCHEMA = {
                           'get_portfolio_analytics',
                           'get_market_news',
                           'get_stock_realtime_quote',
+                          'list_portfolios',
+                          'list_backtests',
                           'save_research_report',
                         ],
                       },
@@ -1679,6 +1687,8 @@ export const AGENT_CONTRACT_JSON_SCHEMA = {
                     'get_portfolio_analytics',
                     'get_market_news',
                     'get_stock_realtime_quote',
+                    'list_portfolios',
+                    'list_backtests',
                     'save_research_report',
                   ],
                 },
@@ -4770,6 +4780,8 @@ export const AGENT_CONTRACT_JSON_SCHEMA = {
       'get_portfolio_analytics',
       'get_market_news',
       'get_stock_realtime_quote',
+      'list_portfolios',
+      'list_backtests',
       'save_research_report',
     ],
   },

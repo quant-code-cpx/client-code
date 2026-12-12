@@ -23,7 +23,13 @@ describe('StockDetailShareCapitalTab', () => {
     vi.clearAllMocks();
   });
 
-it('兼容 latest/history 并格式化股本变动公告日', async () => {
+  it('没有股本与历史时提供空状态', async () => {
+    mockShareCapital.mockResolvedValueOnce({ tsCode: '688525.SH', latest: null, history: [] });
+    renderWithProviders(<StockDetailShareCapitalTab tsCode="688525.SH" />);
+    expect(await screen.findByText('暂无股本结构数据')).toBeInTheDocument();
+  });
+
+  it('兼容 latest/history 并格式化股本变动公告日', async () => {
     mockShareCapital.mockResolvedValueOnce({
       tsCode: '688525.SH',
       latest: {
@@ -58,6 +64,8 @@ it('兼容 latest/history 并格式化股本变动公告日', async () => {
     expect(await screen.findByText('股本结构')).toBeInTheDocument();
     expect(screen.getByText('历史股本明细')).toBeInTheDocument();
     expect(screen.getAllByText('2026-05-20')).toHaveLength(2);
+    expect(screen.queryByText('总市值')).toBeNull();
+    expect(screen.getAllByText('定期披露')).toHaveLength(2);
     expect(screen.queryByText('20260520')).not.toBeInTheDocument();
     expect(screen.queryByText(/Unexpected Application Error/i)).not.toBeInTheDocument();
 

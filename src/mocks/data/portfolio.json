@@ -11,10 +11,10 @@
         "updatedAt": "2026-08-08T08:30:00.000Z",
         "holdingCount": 2,
         "kind": "PAPER",
-        "todayPnl": 53806.62,
-        "todayPnlPct": 0.051123,
-        "totalMarketValue": 1106206.62,
-        "cumulativeReturn": 0.106207
+        "executionMode": "RESEARCH_ONLY",
+        "liveTradingSupported": false,
+        "isArchived": false,
+        "lastUpdated": "2026-08-08T08:30:00.000Z"
       }
     ],
     "message": ""
@@ -64,6 +64,12 @@
         "totalUnrealizedPnl": 126208,
         "totalPnlPct": 0.12878,
         "cashBalance": 20000,
+        "totalAssets": 1126208,
+        "netContributions": 1000000,
+        "totalPnl": 126208,
+        "realizedPnl": 0,
+        "accountingQuality": "EXACT",
+        "qualityFlags": [],
         "todayPnl": 53806.62,
         "todayPnlPct": 0.051123,
         "lastUpdated": "2026-08-08T08:30:00.000Z",

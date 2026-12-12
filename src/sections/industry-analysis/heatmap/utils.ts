@@ -1,6 +1,8 @@
 import type { SectorFlowItem } from 'src/api/market';
 import type { HeatmapItem, HeatmapDistribution, HeatmapSectorSummary } from 'src/api/heatmap';
 
+import { yuanToYi } from 'src/utils/format-number';
+
 // ── Color mapping ──────────────────────────────────────────────
 
 export type HeatmapColorPalette = {
@@ -107,15 +109,16 @@ export function aggregateSectors(items: HeatmapItem[]): HeatmapSectorSummary[] {
  * 根据行业资金净流入额返回气泡颜色。
  * 净流入 → 红色系（深浅表示量级）
  * 净流出 → 绿色系（深浅表示量级）
- * 接近零 → 灰色
+ * 净额为零 → 灰色
  *
  * @param netAmount 净流入金额（元，来自 /api/market/sector-flow 的 SectorFlowItemDto）
  * @returns 十六进制颜色值
  */
 export function getScatterColor(netAmount: number, palette: HeatmapColorPalette): string {
-  const yi = Number.isFinite(netAmount) ? netAmount / 100_000_000 : 0;
+  if (!Number.isFinite(netAmount)) return palette.neutral;
+  const yi = yuanToYi(netAmount);
 
-  if (Math.abs(yi) < 0.5) return palette.neutral;
+  if (yi === 0) return palette.neutral;
   if (yi >= 20) return palette.strongPositive;
   if (yi >= 5) return palette.positive;
   if (yi > 0) return palette.weakPositive;
@@ -124,23 +127,6 @@ export function getScatterColor(netAmount: number, palette: HeatmapColorPalette)
   if (absYi >= 20) return palette.strongNegative;
   if (absYi >= 5) return palette.negative;
   return palette.weakNegative;
-}
-
-/**
- * 万元转亿元，保留指定小数位
- */
-export function toYi(wan: number | null | undefined, decimals = 2): number {
-  const safeValue = Number.isFinite(wan) ? (wan as number) : 0;
-  return +(safeValue / 10000).toFixed(decimals);
-}
-
-/**
- * 元转亿元，保留指定小数位
- * 适用于 /api/market/sector-flow 的 netAmount 等字段（单位：元）
- */
-export function yuanToYi(yuan: number | null | undefined, decimals = 2): number {
-  const safeValue = Number.isFinite(yuan) ? (yuan as number) : 0;
-  return +(safeValue / 100_000_000).toFixed(decimals);
 }
 
 export type LinearAxisBounds = { min: number; max: number };
@@ -178,9 +164,9 @@ export function getScatterSectorKey(sector: Pick<SectorFlowItem, 'tsCode' | 'nam
   return sector.tsCode || sector.name || '';
 }
 
-export function hasScatterCoordinates(
-  sector: SectorFlowItem
-): sector is SectorFlowItem & { pctChange: number; netAmount: number } {
+type ScatterSector = SectorFlowItem & { pctChange: number; netAmount: number };
+
+export function hasScatterCoordinates(sector: SectorFlowItem): sector is ScatterSector {
   return Number.isFinite(sector.pctChange) && Number.isFinite(sector.netAmount);
 }
 
@@ -192,19 +178,15 @@ function percentile(values: number[], ratio: number): number {
   return sorted[index];
 }
 
-function getCenterDistance(sector: SectorFlowItem, pctScale: number, flowScale: number): number {
-  const pctPart = Math.abs(sector.pctChange as number) / Math.max(pctScale, 0.01);
+function getCenterDistance(sector: ScatterSector, pctScale: number, flowScale: number): number {
+  const pctPart = Math.abs(sector.pctChange) / Math.max(pctScale, 0.01);
   const flowPart = Math.abs(yuanToYi(sector.netAmount)) / Math.max(flowScale, 0.01);
 
   return Math.hypot(pctPart, flowPart);
 }
 
-function getScatterSignalScore(
-  sector: SectorFlowItem,
-  pctScale: number,
-  flowScale: number
-): number {
-  const pctPart = Math.abs(sector.pctChange as number) / Math.max(pctScale, 0.01);
+function getScatterSignalScore(sector: ScatterSector, pctScale: number, flowScale: number): number {
+  const pctPart = Math.abs(sector.pctChange) / Math.max(pctScale, 0.01);
   const flowPart = Math.abs(yuanToYi(sector.netAmount)) / Math.max(flowScale, 0.01);
 
   return pctPart + flowPart * 1.2;
@@ -348,17 +330,18 @@ export function summarizeSectorStocks(stocks: HeatmapItem[]): SectorStockSummary
 /**
  * 从扁平 HeatmapItem[] 计算涨跌幅分布。
  * 以 1% 为步长生成 [-10, 10] 区间桶（共 21 个），
- * 并单独统计涨停/跌停/上涨/下跌/平盘家数。
+ * 并单独统计涨跌幅达到 9.9% 的样本。
  */
 export function computeDistribution(items: HeatmapItem[]): HeatmapDistribution {
   let limitUp = 0;
   let limitDown = 0;
+  let strongDownCount = 0;
   let upCount = 0;
   let downCount = 0;
   let flatCount = 0;
   let missingCount = 0;
 
-  // 21 buckets: index 0 = [-10, -9), index 10 = [0, 1), index 20 = [9, 10+]
+  // 21 buckets: index 0 = (-∞, -9), index 10 = [0, 1), index 20 = [10, ∞)
   const buckets = new Array<number>(21).fill(0);
 
   for (const item of items) {
@@ -368,11 +351,12 @@ export function computeDistribution(items: HeatmapItem[]): HeatmapDistribution {
     }
     const pct = item.pctChg as number;
 
+    if (pct <= -5) strongDownCount += 1;
     if (pct >= 9.9) limitUp += 1;
     else if (pct <= -9.9) limitDown += 1;
 
-    if (pct > 0.1) upCount += 1;
-    else if (pct < -0.1) downCount += 1;
+    if (pct > 0) upCount += 1;
+    else if (pct < 0) downCount += 1;
     else flatCount += 1;
 
     // Map pct to bucket index: floor(pct + 10), clamped to [0, 20]
@@ -384,11 +368,20 @@ export function computeDistribution(items: HeatmapItem[]): HeatmapDistribution {
   const ranges = buckets.map((count, i) => {
     const low = i - 10;
     const high = low + 1;
-    const range = `${low}~${high}`;
+    const range = i === 0 ? '<-9' : i === 20 ? '≥10' : `${low}~${high}`;
     return { range, count };
   });
 
-  return { limitUp, limitDown, upCount, downCount, flatCount, missingCount, ranges };
+  return {
+    limitUp,
+    limitDown,
+    strongDownCount,
+    upCount,
+    downCount,
+    flatCount,
+    missingCount,
+    ranges,
+  };
 }
 
 export type DistributionSegment = { label: string; count: number };
@@ -398,12 +391,17 @@ export function buildDistributionSegments(dist: HeatmapDistribution): Distributi
   const sumBucket = (minInclusive: number, maxExclusive: number) =>
     dist.ranges
       .filter((range) => {
-        const min = Number(range.range.split('~')[0]);
+        const min =
+          range.range === '<-9'
+            ? -10
+            : range.range === '≥10'
+              ? 10
+              : Number(range.range.split('~')[0]);
         return min >= minInclusive && min < maxExclusive;
       })
       .reduce((total, range) => total + range.count, 0);
   const strongUp = sumBucket(5, 100);
-  const strongDown = sumBucket(-100, -5);
+  const strongDown = dist.strongDownCount ?? sumBucket(-100, -5);
 
   return [
     { label: '涨≥5%', count: strongUp },

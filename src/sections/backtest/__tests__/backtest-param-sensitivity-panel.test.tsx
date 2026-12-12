@@ -43,7 +43,7 @@ vi.mock('../walk-forward-param-space-editor', () => ({
         onClick={() =>
           onChange({
             shortWindow: { type: 'range', min: 3, max: 5, step: 1 },
-            allowFlat: { type: 'enum', values: [true, false] },
+            longWindow: { type: 'enum', values: [10, 20] },
           })
         }
       >
@@ -59,8 +59,8 @@ describe('BacktestParamSensitivityPanel', () => {
   });
 
   it('年化收益使用 A 股涨红跌绿，零值与缺失值保持中性', () => {
-    expect(getParamSensitivityValueColor('annualizedReturn', 0.12)).toBe('error.main');
-    expect(getParamSensitivityValueColor('annualizedReturn', -0.08)).toBe('success.main');
+    expect(getParamSensitivityValueColor('annualizedReturn', 0.12)).toBe('text.rise');
+    expect(getParamSensitivityValueColor('annualizedReturn', -0.08)).toBe('text.fall');
     expect(getParamSensitivityValueColor('annualizedReturn', 0)).toBe('text.secondary');
     expect(getParamSensitivityValueColor('annualizedReturn', null)).toBe('text.secondary');
     expect(getParamSensitivityValueColor('sharpeRatio', 1.2)).toBe('success.main');
@@ -80,11 +80,13 @@ describe('BacktestParamSensitivityPanel', () => {
       totalCombinations: 6,
       completedCount: 6,
       metric: 'sharpeRatio',
-      paramX: { paramKey: 'shortWindow', values: [3, 4, 5] },
-      paramY: { paramKey: 'allowFlat', values: [true, false] },
+      paramX: { key: 'shortWindow', values: [3, 4, 5] },
+      paramY: { key: 'longWindow', values: [10, 20] },
+      best: { xValue: 4, yValue: 10, metricValue: 1.1 },
       heatmap: [
-        [0.8, 1.1, 0.9],
-        [null as unknown as number, -0.2, 0.5],
+        [0.8, null],
+        [1.1, -0.2],
+        [0.9, 0.5],
       ],
     });
 
@@ -96,7 +98,7 @@ describe('BacktestParamSensitivityPanel', () => {
       expect(createParamSensitivity).toHaveBeenCalledWith({
         runId: 'run-1',
         paramX: { paramKey: 'shortWindow', values: [3, 4, 5] },
-        paramY: { paramKey: 'allowFlat', values: [true, false] },
+        paramY: { paramKey: 'longWindow', values: [10, 20] },
         metric: 'sharpeRatio',
       })
     );
@@ -106,12 +108,17 @@ describe('BacktestParamSensitivityPanel', () => {
       timeout: 4000,
     });
     expect(await screen.findByText('全部结果（6 组）')).toBeInTheDocument();
-    expect(screen.getByText(/最优：shortWindow=4, allowFlat=true/)).toBeInTheDocument();
-    expect(screen.getByText('参数热力图序列：allowFlat=true,allowFlat=false')).toBeInTheDocument();
+    expect(screen.getByText(/最优：shortWindow=4, longWindow=10/)).toBeInTheDocument();
+    expect(screen.getByText('参数热力图序列：longWindow=10,longWindow=20')).toBeInTheDocument();
     expect(screen.getByText('--')).toBeInTheDocument();
   }, 8000);
 
-  it('一维扫描不渲染热力图，并在服务端 FAILED 时停止轮询', async () => {
+  it('单轴不能提交', () => {
+    renderWithProviders(<BacktestParamSensitivityPanel runId="run-1" />);
+    fireEvent.click(screen.getByRole('button', { name: '配置一维区间' }));
+    expect(screen.getByRole('button', { name: '提交扫描' })).toBeDisabled();
+  });
+  it('服务端 FAILED 时停止轮询', async () => {
     vi.mocked(createParamSensitivity).mockResolvedValue({
       sweepId: 'sweep-failed',
       totalCombinations: 3,
@@ -125,12 +132,14 @@ describe('BacktestParamSensitivityPanel', () => {
       totalCombinations: 3,
       completedCount: 1,
       metric: 'sharpeRatio',
-      paramX: { paramKey: 'shortWindow', values: [3, 4, 5] },
+      paramX: { key: 'shortWindow', values: [3, 4, 5] },
+      paramY: { key: 'longWindow', values: [10] },
+      best: null,
       heatmap: [],
     });
 
     renderWithProviders(<BacktestParamSensitivityPanel runId="run-1" />);
-    fireEvent.click(screen.getByRole('button', { name: '配置一维区间' }));
+    fireEvent.click(screen.getByRole('button', { name: '配置二维区间' }));
     fireEvent.click(screen.getByRole('button', { name: '提交扫描' }));
     await waitFor(() => expect(createParamSensitivity).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(getParamSensitivityResult).toHaveBeenCalledWith('sweep-failed'), {
@@ -145,7 +154,7 @@ describe('BacktestParamSensitivityPanel', () => {
   it('提交失败后恢复配置能力并展示原始错误', async () => {
     vi.mocked(createParamSensitivity).mockRejectedValue(new Error('扫描队列已满'));
     renderWithProviders(<BacktestParamSensitivityPanel runId="run-1" />);
-    fireEvent.click(screen.getByRole('button', { name: '配置一维区间' }));
+    fireEvent.click(screen.getByRole('button', { name: '配置二维区间' }));
     fireEvent.click(screen.getByRole('button', { name: '提交扫描' }));
 
     expect(await screen.findByText('扫描队列已满')).toBeInTheDocument();

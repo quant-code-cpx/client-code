@@ -14,42 +14,19 @@ import CardContent from '@mui/material/CardContent';
 import LinearProgress from '@mui/material/LinearProgress';
 
 import { fPercent } from 'src/utils/format-number';
+import { getRunDuration, formatRunDuration } from 'src/utils/backtest-duration';
 
 // ----------------------------------------------------------------------
 
 interface BacktestRunListKpiBarProps {
   items: BacktestRunListItem[];
+  sampledAt: number;
   total: number;
   loading: boolean;
   onFailedReasonClick?: (code: string) => void;
 }
 
 type KpiTone = 'primary' | 'success' | 'secondary' | 'error';
-
-function diffSeconds(start: string | null | undefined, end: string | null | undefined) {
-  if (!start || !end) return null;
-  const startTime = new Date(start).getTime();
-  const endTime = new Date(end).getTime();
-  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime) return null;
-  return Math.round((endTime - startTime) / 1000);
-}
-
-function formatDuration(seconds: number | null | undefined) {
-  if (seconds == null) return '—';
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)}min`;
-  return `${(seconds / 3600).toFixed(1)}h`;
-}
-
-function getDuration(item: BacktestRunListItem) {
-  return (
-    item.durationSeconds ??
-    diffSeconds(item.startedAt ?? item.createdAt, item.completedAt) ??
-    (item.status === 'RUNNING'
-      ? diffSeconds(item.startedAt ?? item.createdAt, new Date().toISOString())
-      : null)
-  );
-}
 
 function KpiCard({
   tone,
@@ -91,6 +68,7 @@ function KpiCard({
 
 export function BacktestRunListKpiBar({
   items,
+  sampledAt,
   total,
   loading,
   onFailedReasonClick,
@@ -100,7 +78,9 @@ export function BacktestRunListKpiBar({
     const running = items.filter((item) => item.status === 'RUNNING').length;
     const queued = items.filter((item) => item.status === 'QUEUED').length;
     const failed = items.filter((item) => item.status === 'FAILED').length;
-    const durations = items.map(getDuration).filter((value): value is number => value != null);
+    const durations = items
+      .map((item) => getRunDuration(item, sampledAt))
+      .filter((value): value is number => value != null);
     const avgDurationSeconds =
       durations.length > 0
         ? Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length)
@@ -129,7 +109,7 @@ export function BacktestRunListKpiBar({
         .sort((a, b) => b.count - a.count)
         .slice(0, 3),
     };
-  }, [items]);
+  }, [items, sampledAt]);
 
   if (loading && items.length === 0) {
     return (
@@ -172,7 +152,7 @@ export function BacktestRunListKpiBar({
       <KpiCard
         tone="secondary"
         title="平均耗时"
-        value={formatDuration(summary.avgDurationSeconds)}
+        value={formatRunDuration(summary.avgDurationSeconds)}
         helper={`运行中 ${summary.running} / 排队 ${summary.queued}`}
       />
 

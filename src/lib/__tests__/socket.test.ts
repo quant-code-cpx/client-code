@@ -46,7 +46,9 @@ describe('WebSocket authentication lifecycle', () => {
 
     getSocket();
 
-    const options = mockIo.mock.calls[0]?.[1] as { auth: (callback: (data: object) => void) => void };
+    const options = mockIo.mock.calls[0]?.[1] as {
+      auth: (callback: (data: object) => void) => void;
+    };
     const callback = vi.fn();
     options.auth(callback);
     expect(callback).toHaveBeenCalledWith({ token: 'access-token-a' });

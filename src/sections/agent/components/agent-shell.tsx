@@ -1,4 +1,4 @@
-import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
+import { lazy, useRef, useMemo, Suspense, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -9,7 +9,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { useRouter } from 'src/routes/hooks';
 
 import { agentApi } from 'src/api/agent';
-import { useSyncNotification } from 'src/contexts/sync-notification-context';
+import { useLastAgentRunUpdate } from 'src/contexts/sync-notification-context';
 
 import { Composer } from './composer';
 import { EvidenceRail } from './evidence-rail';
@@ -26,11 +26,14 @@ import { formatReasoningEffort } from './conversation-model-control';
 import { AgentMuiXProvider } from './mui-x-chat/agent-mui-x-provider';
 import { useAgentModelCatalog } from '../hooks/use-agent-model-catalog';
 import { selectIsHistoricalBranchView } from '../state/agent-selectors';
-import { AgentReportPreviewDialog } from './agent-report-preview-dialog';
 import { useAgentState, useAgentDispatch } from '../state/agent-provider';
 import { toChatMessages, toChatConversations } from './mui-x-chat/agent-chat-mappers';
 
 import type { AgentComposerModel } from '../state/agent-state.types';
+
+const AgentReportPreviewDialog = lazy(async () => ({
+  default: (await import('./agent-report-preview-dialog')).AgentReportPreviewDialog,
+}));
 
 const DEFAULT_NEW_CONVERSATION_MODEL: AgentComposerModel = {
   preferredModel: null,
@@ -43,7 +46,7 @@ export function AgentShell() {
   const router = useRouter();
   const state = useAgentState();
   const dispatch = useAgentDispatch();
-  const { lastAgentRunUpdate } = useSyncNotification();
+  const lastAgentRunUpdate = useLastAgentRunUpdate();
   const handledSocketUpdateRef = useRef('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [conversationQuery, setConversationQuery] = useState('');
@@ -135,13 +138,28 @@ export function AgentShell() {
     () => toChatMessages(pageError ? [] : conversationState.messages),
     [conversationState.messages, pageError]
   );
-  const evidenceMessage = useMemo(
-    () =>
-      [...conversationState.messages]
-        .reverse()
-        .find((message) => message.role === 'ASSISTANT' && message.citations.length > 0) ?? null,
-    [conversationState.messages]
-  );
+  const viewingHistoricalBranch = selectIsHistoricalBranchView(conversationState.branchProjection);
+  const historicalLeafId = viewingHistoricalBranch
+    ? conversationState.branchProjection?.displayLeafMessageId
+    : null;
+  const messages = conversationState.messages;
+  const evidenceMessage = useMemo(() => {
+    if (pageError) return null;
+    const answer = historicalLeafId
+      ? messages.find((message) => message.messageId === historicalLeafId)
+      : messages.at(-1);
+    return answer?.role === 'ASSISTANT' ? answer : null;
+  }, [messages, historicalLeafId, pageError]);
+  const evidenceQuestion = useMemo(() => {
+    const parentId = evidenceMessage?.parentMessageId;
+    if (!parentId) return null;
+    const previous = messages.at(-2);
+    const question =
+      previous?.messageId === parentId
+        ? previous
+        : messages.find((message) => message.messageId === parentId);
+    return question?.role === 'USER' ? question.contentText : null;
+  }, [messages, evidenceMessage?.parentMessageId]);
 
   useEffect(() => {
     setEvidenceDismissed(false);
@@ -297,7 +315,6 @@ export function AgentShell() {
           : selectedCatalogModel.status !== 'AVAILABLE'
             ? (selectedCatalogModel.reason ?? '当前会话模型暂不可用，请切换模型。')
             : null;
-  const viewingHistoricalBranch = selectIsHistoricalBranchView(conversationState.branchProjection);
   const branchBlockedReason = conversationState.branchChanging
     ? '正在切换回答版本，请稍候…'
     : viewingHistoricalBranch && conversationState.branchProjection
@@ -308,6 +325,16 @@ export function AgentShell() {
 
   const evidenceVisible = Boolean(evidenceMessage) && !evidenceDismissed;
   const evidencePanelOpen = wideEvidence ? evidenceVisible : evidenceDrawerOpen;
+  const evidenceRail = evidenceMessage && (
+    <EvidenceRail
+      key={evidenceMessage.messageId}
+      message={evidenceMessage}
+      question={evidenceQuestion}
+      historical={viewingHistoricalBranch}
+      drawer={!wideEvidence}
+      onClose={() => (wideEvidence ? setEvidenceDismissed(true) : setEvidenceDrawerOpen(false))}
+    />
+  );
   const handleReportSaved = useCallback(() => {
     setReportPreviewRunId(null);
     setReportNotice('研究报告已保存，正在异步生成归档文件。');
@@ -346,7 +373,7 @@ export function AgentShell() {
           onClose={() => setSidebarOpen(false)}
           onNew={handleNew}
           onQueryChange={setConversationQuery}
-          onRetry={conversationList.refresh}
+          onRetry={conversationList.retry}
           onLoadMore={conversationList.loadMore}
         />
 
@@ -412,41 +439,49 @@ export function AgentShell() {
               activeRun={run.activeRun}
               runsById={state.runs.byId}
               status="error"
-              error={conversationState.loadState?.error ?? '会话不存在或无权访问'}
+              error={conversationState.loadState?.detailError ?? '会话不存在或无权访问'}
               hasOlder={false}
               onLoadOlder={conversationState.loadOlder}
-              onRetryLoad={conversationState.refresh}
+              onRetryLoad={conversationState.refreshDetail}
               onRegenerate={run.regenerate}
               onRetryMessage={run.retryUnsent}
               onSaveReport={setReportPreviewRunId}
-              onContinue={run.continueReceiving}
               branchProjection={conversationState.branchProjection}
               branchChanging={conversationState.branchChanging}
               branchError={conversationState.branchError}
-              onViewBranch={(messageId) => void conversationState.viewBranch(messageId)}
-              onAdoptDisplayedBranch={() => void conversationState.adoptDisplayedBranch()}
-              onReturnToActiveBranch={() => void conversationState.returnToActiveBranch()}
+              onViewBranch={conversationState.viewBranch}
+              onAdoptDisplayedBranch={conversationState.adoptDisplayedBranch}
+              onReturnToActiveBranch={conversationState.returnToActiveBranch}
             />
           ) : (
             <MessageViewport
               messages={conversationState.messages}
+              currentModel={selectedPreferredModel}
+              pendingActionReason={
+                modelSaving
+                  ? '正在保存模型设置，请稍候'
+                  : run.isSending
+                    ? '正在提交请求，请稍候'
+                    : null
+              }
               activeRun={run.activeRun}
               runsById={state.runs.byId}
               status={conversationState.loadState?.messagesStatus ?? 'ready'}
-              error={conversationState.loadState?.error ?? null}
+              error={conversationState.loadState?.messagesError ?? null}
+              historyError={conversationState.loadState?.historyError}
+              historyLoading={conversationState.loadState?.historyStatus === 'loading'}
               hasOlder={conversationState.hasOlder}
               onLoadOlder={conversationState.loadOlder}
-              onRetryLoad={conversationState.refresh}
+              onRetryLoad={conversationState.refreshMessages}
               onRegenerate={run.regenerate}
               onRetryMessage={run.retryUnsent}
               onSaveReport={setReportPreviewRunId}
-              onContinue={run.continueReceiving}
               branchProjection={conversationState.branchProjection}
               branchChanging={conversationState.branchChanging}
               branchError={conversationState.branchError}
-              onViewBranch={(messageId) => void conversationState.viewBranch(messageId)}
-              onAdoptDisplayedBranch={() => void conversationState.adoptDisplayedBranch()}
-              onReturnToActiveBranch={() => void conversationState.returnToActiveBranch()}
+              onViewBranch={conversationState.viewBranch}
+              onAdoptDisplayedBranch={conversationState.adoptDisplayedBranch}
+              onReturnToActiveBranch={conversationState.returnToActiveBranch}
             />
           )}
 
@@ -465,9 +500,7 @@ export function AgentShell() {
           ) : null}
         </Box>
 
-        {wideEvidence && evidenceMessage && evidenceVisible ? (
-          <EvidenceRail message={evidenceMessage} onClose={() => setEvidenceDismissed(true)} />
-        ) : null}
+        {wideEvidence && evidenceVisible ? evidenceRail : null}
 
         {!wideEvidence && evidenceMessage ? (
           <Drawer
@@ -486,19 +519,19 @@ export function AgentShell() {
               },
             }}
           >
-            <EvidenceRail
-              message={evidenceMessage}
-              drawer
-              onClose={() => setEvidenceDrawerOpen(false)}
-            />
+            {evidenceRail}
           </Drawer>
         ) : null}
-        <AgentReportPreviewDialog
-          open={reportPreviewRunId !== null}
-          runId={reportPreviewRunId}
-          onClose={() => setReportPreviewRunId(null)}
-          onSaved={handleReportSaved}
-        />
+        {reportPreviewRunId !== null ? (
+          <Suspense fallback={<Box role="status">正在加载报告预览…</Box>}>
+            <AgentReportPreviewDialog
+              open
+              runId={reportPreviewRunId}
+              onClose={() => setReportPreviewRunId(null)}
+              onSaved={handleReportSaved}
+            />
+          </Suspense>
+        ) : null}
       </Box>
     </AgentMuiXProvider>
   );

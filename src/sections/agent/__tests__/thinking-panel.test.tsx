@@ -203,13 +203,7 @@ describe('ThinkingPanel', () => {
   it('运行中默认展开并按纯文本连续展示供应商推理', () => {
     mocks.events = [reasoning('<script>不是 HTML</script>')];
     renderWithProviders(
-      <ThinkingPanel
-        runId="run_1"
-        statusVersion={2}
-        messageStatus="STREAMING"
-        run={run()}
-        onContinue={vi.fn()}
-      />
+      <ThinkingPanel runId="run_1" statusVersion={2} messageStatus="STREAMING" run={run()} />
     );
 
     expect(screen.getByRole('button', { name: /正在思考/ })).toHaveAttribute(
@@ -230,7 +224,6 @@ describe('ThinkingPanel', () => {
         statusVersion={3}
         messageStatus="COMPLETED"
         run={{ ...run(), status: 'COMPLETED', canCancel: false }}
-        onContinue={vi.fn()}
       />
     );
 
@@ -249,7 +242,6 @@ describe('ThinkingPanel', () => {
         statusVersion={3}
         messageStatus="COMPLETED"
         run={{ ...run(), status: 'COMPLETED', canCancel: false }}
-        onContinue={vi.fn()}
       />
     );
 
@@ -264,13 +256,7 @@ describe('ThinkingPanel', () => {
   it('按 sequence 在同一时间线交错展示推理与工具事件', () => {
     mocks.events = [reasoning('第一段推理', 1), toolStarted(2), reasoning('第二段推理', 3)];
     renderWithProviders(
-      <ThinkingPanel
-        runId="run_1"
-        statusVersion={2}
-        messageStatus="STREAMING"
-        run={run()}
-        onContinue={vi.fn()}
-      />
+      <ThinkingPanel runId="run_1" statusVersion={2} messageStatus="STREAMING" run={run()} />
     );
 
     const timeline = screen.getByLabelText('模型思考与工具轨迹');
@@ -290,19 +276,16 @@ describe('ThinkingPanel', () => {
       reasoning('供应商可见推理', 7),
     ];
     renderWithProviders(
-      <ThinkingPanel
-        runId="run_1"
-        statusVersion={2}
-        messageStatus="STREAMING"
-        run={run()}
-        onContinue={vi.fn()}
-      />
+      <ThinkingPanel runId="run_1" statusVersion={2} messageStatus="STREAMING" run={run()} />
     );
 
     const timeline = screen.getByLabelText('模型思考与工具轨迹');
     expect(timeline).toHaveTextContent('整理历史上下文');
     expect(timeline).toHaveTextContent('历史上下文整理完成');
     expect(timeline).toHaveTextContent('模型请求已发送');
+    const diagnostics = screen.getByLabelText('模型调用技术明细');
+    expect(diagnostics).toHaveTextContent('本次最大输出');
+    expect(diagnostics).not.toHaveTextContent('供应商可见推理');
     expect(timeline).not.toHaveTextContent('已处理');
     expect(timeline).toHaveTextContent('供应商可见推理');
   });
@@ -346,7 +329,6 @@ describe('ThinkingPanel', () => {
             },
           ],
         }}
-        onContinue={vi.fn()}
       />
     );
 
@@ -376,7 +358,6 @@ describe('ThinkingPanel', () => {
         runId: 'run_1',
         statusVersion: 3,
         messageStatus,
-        onContinue: vi.fn(),
       };
       const activity =
         liveStatus === 'RUNNING'
@@ -436,7 +417,6 @@ describe('ThinkingPanel', () => {
             },
           ],
         }}
-        onContinue={vi.fn()}
       />
     );
 
@@ -453,7 +433,6 @@ describe('ThinkingPanel', () => {
         statusVersion={4}
         messageStatus="COMPLETED"
         run={{ ...run(), runId: 'run_retry_1', status: 'COMPLETED', canCancel: false }}
-        onContinue={vi.fn()}
       />
     );
 
@@ -465,13 +444,7 @@ describe('ThinkingPanel', () => {
   it('超过 10,000 条轨迹时使用窗口化且 DOM 行数有界', () => {
     mocks.events = longTimeline(10_001);
     renderWithProviders(
-      <ThinkingPanel
-        runId="run_1"
-        statusVersion={2}
-        messageStatus="STREAMING"
-        run={run()}
-        onContinue={vi.fn()}
-      />
+      <ThinkingPanel runId="run_1" statusVersion={2} messageStatus="STREAMING" run={run()} />
     );
 
     expect(virtuosoMocks.timelineDataLength).toBe(10_001);
@@ -485,13 +458,7 @@ describe('ThinkingPanel', () => {
   it('连续超长 reasoning 拆为 continuation 行但只计为一段推理', () => {
     mocks.events = [reasoning('思'.repeat(70_000))];
     renderWithProviders(
-      <ThinkingPanel
-        runId="run_1"
-        statusVersion={2}
-        messageStatus="STREAMING"
-        run={run()}
-        onContinue={vi.fn()}
-      />
+      <ThinkingPanel runId="run_1" statusVersion={2} messageStatus="STREAMING" run={run()} />
     );
 
     expect(screen.getAllByTestId('thinking-timeline-row')).toHaveLength(3);
@@ -503,13 +470,7 @@ describe('ThinkingPanel', () => {
     const first = 'a'.repeat(32 * 1024 - 1);
     mocks.events = [reasoning(first, 1), reasoning('😀b', 2)];
     renderWithProviders(
-      <ThinkingPanel
-        runId="run_1"
-        statusVersion={2}
-        messageStatus="STREAMING"
-        run={run()}
-        onContinue={vi.fn()}
-      />
+      <ThinkingPanel runId="run_1" statusVersion={2} messageStatus="STREAMING" run={run()} />
     );
 
     const chunks = screen
@@ -524,13 +485,7 @@ describe('ThinkingPanel', () => {
   it('reasoning 总文本超过阈值时即使行数较少也启用窗口化', () => {
     mocks.events = [reasoning('思'.repeat(200_000))];
     renderWithProviders(
-      <ThinkingPanel
-        runId="run_1"
-        statusVersion={2}
-        messageStatus="STREAMING"
-        run={run()}
-        onContinue={vi.fn()}
-      />
+      <ThinkingPanel runId="run_1" statusVersion={2} messageStatus="STREAMING" run={run()} />
     );
 
     expect(virtuosoMocks.timelineDataLength).toBe(7);
@@ -545,7 +500,6 @@ describe('ThinkingPanel', () => {
       statusVersion: 2,
       messageStatus: 'STREAMING' as const,
       run: run(),
-      onContinue: vi.fn(),
     };
     const { user } = renderWithProviders(<ThinkingPanel {...props} />);
     const initialScrollCalls = virtuosoMocks.autoscrollToBottom.mock.calls.length;
@@ -571,7 +525,6 @@ describe('ThinkingPanel', () => {
       statusVersion: 2,
       messageStatus: 'STREAMING' as const,
       run: run(),
-      onContinue: vi.fn(),
     };
     const { user } = renderWithProviders(<ThinkingPanel {...props} />);
 

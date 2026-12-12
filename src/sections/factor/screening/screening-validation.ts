@@ -3,6 +3,7 @@ import type { FactorCondition } from 'src/api/factor';
 // ----------------------------------------------------------------------
 
 export type ConditionRowError = {
+  warning?: boolean;
   /** 影响输入的字段（多个用 'value' / 'min' / 'max' / 'percent' / 'factor'） */
   field: 'factor' | 'value' | 'min' | 'max' | 'percent';
   message: string;
@@ -63,6 +64,7 @@ export function validateCondition(c: FactorCondition): ConditionRowError[] {
     }
 
     default:
+      errs.push({ field: 'factor', message: '请重新选择有效的条件运算符' });
       break;
   }
 
@@ -89,12 +91,13 @@ export function validateConditions(conditions: FactorCondition[]): ConditionVali
     if (c.factorName && (dupMap.get(c.factorName) ?? 0) > 1) {
       rows[idx].push({
         field: 'factor',
-        message: '同一因子出现多次（可保留，但建议合并为 between）',
+        message: '同一因子出现多次，将同时应用这些条件',
+        warning: true,
       });
     }
   });
 
-  const hasRowError = rows.some((rs) => rs.some((e) => e.message !== ''));
+  const hasRowError = rows.some((rs) => rs.some((e) => !e.warning));
 
   return {
     rows,
@@ -103,7 +106,14 @@ export function validateConditions(conditions: FactorCondition[]): ConditionVali
   };
 }
 
+type ValidCondition = Pick<FactorCondition, 'factorName'> &
+  (
+    | { operator: 'gt' | 'gte' | 'lt' | 'lte'; value: number }
+    | { operator: 'between'; min: number; max: number }
+    | { operator: 'top_pct'; percent: number }
+    | { operator: 'bottom_pct'; percent: number }
+  );
 /** 仅返回结构完整、可下发后端的条件 */
-export function pickValidConditions(conditions: FactorCondition[]): FactorCondition[] {
-  return conditions.filter((c) => c.factorName && validateCondition(c).length === 0);
+export function pickValidConditions(conditions: FactorCondition[]): ValidCondition[] {
+  return conditions.filter((c): c is ValidCondition => validateCondition(c).length === 0);
 }

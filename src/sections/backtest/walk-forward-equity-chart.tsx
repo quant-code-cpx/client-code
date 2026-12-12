@@ -74,12 +74,5 @@ export function WalkForwardEquityChart({ points }: Props) {
     );
   }
 
-  return (
-    <Chart
-      type="area"
-      series={chartSeries}
-      options={chartOptions}
-      sx={{ height: 280 }}
-    />
-  );
+  return <Chart type="area" series={chartSeries} options={chartOptions} sx={{ height: 280 }} />;
 }

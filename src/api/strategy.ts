@@ -4,7 +4,7 @@ import { apiClient } from './client';
 
 export type LastRunSummary = {
   runId: string;
-  runAt: string;
+  completedAt: string | null;
   totalReturn: number | null;
   sharpeRatio: number | null;
   maxDrawdown: number | null;
@@ -24,7 +24,7 @@ export type Strategy = {
   isPublic: boolean;
   createdAt: string;
   updatedAt: string;
-  lastRunSummary?: LastRunSummary;
+  lastRunSummary?: LastRunSummary | null;
   hasActiveSignal?: boolean;
 };
 
@@ -43,9 +43,6 @@ export type ListStrategiesRequest = {
   keyword?: string;
   page?: number;
   pageSize?: number;
-  minTotalReturn?: number;
-  minSharpeRatio?: number;
-  hasActiveSignal?: boolean;
 };
 
 export type ListStrategiesResponse = {
@@ -109,16 +106,29 @@ export function listStrategies(query: ListStrategiesRequest) {
   return apiClient.post<ListStrategiesResponse>('/api/strategies/list', query);
 }
 
-export function getStrategyDetail(query: { id: string }) {
-  return apiClient.post<Strategy>('/api/strategies/detail', query);
+export function getStrategyDetail(query: { id: string }, signal?: AbortSignal) {
+  return apiClient.post<Strategy | null>(
+    '/api/strategies/detail',
+    query,
+    ...(signal ? [signal] : [])
+  );
 }
 
 export function updateStrategy(data: UpdateStrategyRequest) {
   return apiClient.post<Strategy>('/api/strategies/update', data);
 }
 
-export function deleteStrategy(query: { id: string }) {
-  return apiClient.post<{ message: string }>('/api/strategies/delete', query);
+export async function deleteStrategy(query: { id: string }) {
+  const response = await apiClient.post<DeleteStrategyResponse>('/api/strategies/delete', query);
+  if (response.blocked) {
+    const refs = response.references;
+    throw new Error(
+      refs
+        ? `未删除策略。仍关联 ${refs.backtestRuns} 个回测、${refs.tradingSignals} 条信号、${refs.signalActivations} 条激活记录。`
+        : '策略仍有关联数据，未删除。'
+    );
+  }
+  return response;
 }
 
 export function cloneStrategy(data: CloneStrategyRequest) {
@@ -170,8 +180,12 @@ export function listStrategyVersions(strategyId: string) {
   return apiClient.post<StrategyVersionItem[]>('/api/strategies/versions', { strategyId });
 }
 
-export function compareStrategyVersions(dto: CompareVersionsRequest) {
-  return apiClient.post<CompareVersionsResponse>('/api/strategies/compare-versions', dto);
+export function compareStrategyVersions(dto: CompareVersionsRequest, signal?: AbortSignal) {
+  return apiClient.post<CompareVersionsResponse>(
+    '/api/strategies/compare-versions',
+    dto,
+    ...(signal ? [signal] : [])
+  );
 }
 
 // ─── 新增 API：摘要 / 业绩快照 / 删除依赖检测 ──────────────────
@@ -196,24 +210,26 @@ export type StrategyPerformance = {
   } | null;
 };
 
-export type StrategyReference = {
-  type: 'signal' | 'portfolio';
-  id: string;
-  name: string;
-};
-
 export type DeleteStrategyResponse = {
   message: string;
   blocked?: boolean;
-  references?: StrategyReference[];
+  references?: {
+    backtestRuns: number;
+    tradingSignals: number;
+    signalActivations: number;
+  };
 };
 
 export function getStrategySummary() {
   return apiClient.post<StrategySummary>('/api/strategies/summary', {});
 }
 
-export function getStrategyPerformance(strategyId: string) {
-  return apiClient.post<StrategyPerformance>('/api/strategies/performance', { strategyId });
+export function getStrategyPerformance(strategyId: string, signal?: AbortSignal) {
+  return apiClient.post<StrategyPerformance>(
+    '/api/strategies/performance',
+    { strategyId },
+    ...(signal ? [signal] : [])
+  );
 }
 
 export function deleteStrategyWithCheck(id: string, force = false) {

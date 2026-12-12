@@ -7,17 +7,12 @@
         "strategyId": "strat-momentum-v2",
         "strategyName": "动量精选 v2",
         "portfolioId": "pf-001",
-        "portfolioName": "沪深进取组合",
         "isActive": true,
         "universe": "HS300",
         "benchmarkTsCode": "000300.SH",
         "lookbackDays": 60,
         "alertThreshold": 0.6,
-        "lastSignalDate": "20260430",
-        "lastRunAt": "2026-04-30T15:32:14+08:00",
-        "lastSignalCount": 8,
-        "status": "ok",
-        "lastRunError": null,
+        "lastSignalDate": "2026-04-30",
         "createdAt": "2026-03-12T10:00:00+08:00",
         "updatedAt": "2026-04-30T15:32:14+08:00"
       },
@@ -26,17 +21,12 @@
         "strategyId": "strat-rotation",
         "strategyName": "行业轮动",
         "portfolioId": "pf-002",
-        "portfolioName": "行业轮动组合",
         "isActive": true,
         "universe": "ALL",
         "benchmarkTsCode": "000905.SH",
         "lookbackDays": 90,
         "alertThreshold": 0.55,
-        "lastSignalDate": "20260430",
-        "lastRunAt": "2026-04-30T15:32:14+08:00",
-        "lastSignalCount": 5,
-        "status": "ok",
-        "lastRunError": null,
+        "lastSignalDate": "2026-04-30",
         "createdAt": "2026-02-20T10:00:00+08:00",
         "updatedAt": "2026-04-30T15:32:14+08:00"
       },
@@ -45,17 +35,12 @@
         "strategyId": "strat-reversal",
         "strategyName": "短期反转",
         "portfolioId": null,
-        "portfolioName": null,
         "isActive": false,
         "universe": "ZZ500",
         "benchmarkTsCode": "000905.SH",
         "lookbackDays": 30,
         "alertThreshold": 0.5,
-        "lastSignalDate": "20260422",
-        "lastRunAt": "2026-04-22T15:30:00+08:00",
-        "lastSignalCount": 0,
-        "status": "stale",
-        "lastRunError": null,
+        "lastSignalDate": "2026-04-22",
         "createdAt": "2026-01-10T10:00:00+08:00",
         "updatedAt": "2026-04-22T15:30:00+08:00"
       }
@@ -70,14 +55,8 @@
         "strategyName": "动量精选 v2",
         "tradeDate": "20260430",
         "generatedAt": "2026-04-30T15:32:14+08:00",
-        "status": "ok",
+        "status": "OK",
         "lastRunAt": "2026-04-30T15:32:14+08:00",
-        "lastRunError": null,
-        "portfolioId": "pf-001",
-        "portfolioName": "沪深进取组合",
-        "portfolioMarketValue": 12000000,
-        "benchmarkTsCode": "000300.SH",
-        "benchmarkName": "沪深300",
         "diffFromPrev": {
           "prevTradeDate": "20260429",
           "added": [
@@ -89,8 +68,6 @@
               "confidence": 0.78,
               "consecutiveDays": 1,
               "isNew": true,
-              "currentWeight": 0,
-              "estimatedShares": 100,
               "confidenceMethod": "综合得分"
             },
             {
@@ -101,8 +78,6 @@
               "confidence": 0.65,
               "consecutiveDays": 1,
               "isNew": true,
-              "currentWeight": 0,
-              "estimatedShares": 60,
               "confidenceMethod": "综合得分"
             }
           ],
@@ -115,8 +90,6 @@
               "confidence": 0.7,
               "consecutiveDays": 1,
               "isNew": true,
-              "currentWeight": 0.06,
-              "estimatedShares": -200,
               "confidenceMethod": "综合得分"
             }
           ],
@@ -139,8 +112,6 @@
             "confidence": 0.78,
             "consecutiveDays": 1,
             "isNew": true,
-            "currentWeight": 0,
-            "estimatedShares": 100,
             "confidenceMethod": "综合得分"
           },
           {
@@ -151,8 +122,6 @@
             "confidence": 0.65,
             "consecutiveDays": 1,
             "isNew": true,
-            "currentWeight": 0,
-            "estimatedShares": 60,
             "confidenceMethod": "综合得分"
           },
           {
@@ -163,8 +132,6 @@
             "confidence": 0.91,
             "consecutiveDays": 2,
             "isNew": false,
-            "currentWeight": 0.04,
-            "estimatedShares": 200,
             "confidenceMethod": "综合得分"
           },
           {
@@ -175,8 +142,6 @@
             "confidence": 0.7,
             "consecutiveDays": 1,
             "isNew": true,
-            "currentWeight": 0.06,
-            "estimatedShares": -200,
             "confidenceMethod": "综合得分"
           },
           {
@@ -187,8 +152,6 @@
             "confidence": 0.6,
             "consecutiveDays": 5,
             "isNew": false,
-            "currentWeight": 0.05,
-            "estimatedShares": 0,
             "confidenceMethod": "综合得分"
           },
           {
@@ -199,8 +162,6 @@
             "confidence": 0.55,
             "consecutiveDays": 8,
             "isNew": false,
-            "currentWeight": 0.04,
-            "estimatedShares": 0,
             "confidenceMethod": "综合得分"
           }
         ]

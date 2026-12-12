@@ -135,9 +135,7 @@ function HoldingsTable({ holdings }: HoldingsTableProps) {
                       </Typography>
                     </TableCell>
                     <TableCell align="right">
-                      <Typography variant="caption">
-                        {formatYuanAmount(h.marketValue)}
-                      </Typography>
+                      <Typography variant="caption">{formatYuanAmount(h.marketValue)}</Typography>
                     </TableCell>
                     <TableCell align="right">
                       {h.pnlPct != null ? (
@@ -190,13 +188,6 @@ type PortfolioReportViewerProps = {
 
 export function PortfolioReportViewer({ data }: PortfolioReportViewerProps) {
   const { overview, holdings, industryDistribution } = data;
-  const pnlColor =
-    overview.unrealizedPnl == null
-      ? undefined
-      : overview.unrealizedPnl >= 0
-        ? 'error.main'
-        : 'success.main';
-
   return (
     <Stack spacing={3}>
       {/* Portfolio info */}
@@ -220,34 +211,32 @@ export function PortfolioReportViewer({ data }: PortfolioReportViewerProps) {
       {/* Metrics */}
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, sm: 4, md: 3 }}>
-          <MetricCard
-            label="初始资金"
-            value={formatYuanAmount(overview.initialCash)}
-          />
+          <MetricCard label="初始资金" value={formatYuanAmount(overview.initialCash)} />
         </Grid>
         <Grid size={{ xs: 6, sm: 4, md: 3 }}>
-          <MetricCard
-            label="总市值"
-            value={formatYuanAmount(overview.totalMarketValue)}
-          />
+          <MetricCard label="总市值" value={formatYuanAmount(overview.totalMarketValue)} />
         </Grid>
         <Grid size={{ xs: 6, sm: 4, md: 3 }}>
-          <MetricCard
-            label="总成本"
-            value={formatYuanAmount(overview.totalCost)}
-          />
+          <MetricCard label="总成本" value={formatYuanAmount(overview.totalCost)} />
         </Grid>
-        <Grid size={{ xs: 6, sm: 4, md: 3 }}>
-          <MetricCard
-            label="浮盈亏"
-            value={
-              overview.unrealizedPnl != null
-                ? `${overview.unrealizedPnl >= 0 ? '+' : ''}${formatYuanAmount(overview.unrealizedPnl)}`
-                : '-'
-            }
-            color={pnlColor}
-          />
-        </Grid>
+        {[
+          { label: '总盈亏', amount: overview.totalPnl },
+          { label: '浮盈亏', amount: overview.unrealizedPnl },
+        ].map(({ label, amount }) => (
+          <Grid key={label} size={{ xs: 6, sm: 4, md: 3 }}>
+            <MetricCard
+              label={label}
+              value={amount != null ? `${amount > 0 ? '+' : ''}${formatYuanAmount(amount)}` : '-'}
+              color={
+                amount == null || amount === 0
+                  ? undefined
+                  : amount > 0
+                    ? 'error.main'
+                    : 'success.main'
+              }
+            />
+          </Grid>
+        ))}
         <Grid size={{ xs: 6, sm: 4, md: 3 }}>
           <MetricCard label="持仓数量" value={`${overview.holdingCount} 只`} />
         </Grid>

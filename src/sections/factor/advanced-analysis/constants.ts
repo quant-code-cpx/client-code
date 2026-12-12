@@ -35,7 +35,7 @@ export const UNIVERSE_LABEL_MAP = Object.fromEntries(
 // FMB forwardDays 预设
 // ----------------------------------------------------------------------
 
-export const FORWARD_DAYS_PRESETS = [5, 10, 20, 60];
+export const FORWARD_DAYS_PRESETS = [5, 10, 20];
 
 // ----------------------------------------------------------------------
 // 时间窗预设（FMB / 共享上下文）
@@ -66,25 +66,9 @@ export const OPTIMIZATION_MODES: {
 ];
 
 // ----------------------------------------------------------------------
-// 协方差估计方式（BE-4 未上线时整组禁用）
-// ----------------------------------------------------------------------
-
-export const COV_METHOD_OPTIONS: { value: 'sample' | 'ledoit_wolf' | 'ewma'; label: string }[] = [
-  { value: 'sample', label: '样本协方差' },
-  { value: 'ledoit_wolf', label: 'Ledoit-Wolf 收缩' },
-  { value: 'ewma', label: 'EWMA（半衰 60）' },
-];
-
-// ----------------------------------------------------------------------
 // localStorage key
 // ----------------------------------------------------------------------
 
 export const HISTORY_STORAGE_KEY = 'factor-advanced-analysis.history.v1';
 export const CONTEXT_STORAGE_KEY = 'factor-advanced-analysis.context.v1';
 export const HISTORY_MAX = 10;
-
-// ----------------------------------------------------------------------
-// 后端能力升级中（disabled tooltip 文案）
-// ----------------------------------------------------------------------
-
-export const BE_PENDING_TOOLTIP = '⚠ 后端能力升级中，待对应字段上线后启用';

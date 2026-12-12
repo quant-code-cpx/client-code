@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 
+import { mockRunReadModels } from './helpers/agent-run-history';
 import { type AgentSseEvent, AGENT_EVENT_FIXTURES } from '../src/types/agent/generated';
 
 const USER_ID = 903;
@@ -174,15 +175,6 @@ async function mockModelCatalog(page: Page): Promise<void> {
   );
 }
 
-async function mockRunReadModels(page: Page): Promise<void> {
-  await page.route('**/api/agent/runs/events/list', (route) =>
-    fulfillJson(route, { items: [], nextAfterSequence: null })
-  );
-  await page.route('**/api/agent/runs/tool-calls/list', (route) =>
-    fulfillJson(route, { items: [], nextCursor: null, payloadIncluded: false })
-  );
-}
-
 test.beforeEach(async ({ page }) => {
   await Promise.all([
     mockAuth(page),
@@ -192,7 +184,7 @@ test.beforeEach(async ({ page }) => {
   ]);
 });
 
-test('AR-001：运行中刷新后从权威 sequence 恢复，正文不重不漏', async ({ page }) => {
+test('AR-001：运行中刷新后从本地已应用序号恢复，正文不重不漏', async ({ page }) => {
   const fixture: RunFixture = {
     conversationId: 'cm_research_resume',
     runId: 'run_research_resume',
@@ -208,7 +200,7 @@ test('AR-001：运行中刷新后从权威 sequence 恢复，正文不重不漏'
     fulfillJson(route, conversation(fixture, 2))
   );
   await page.route('**/api/agent/conversations/messages/list', (route) => {
-    const content = completed ? finalAnswer : streamCalls > 0 ? '前半段中段' : '前半段';
+    const content = completed ? finalAnswer : null;
     const status = completed ? 'COMPLETED' : 'STREAMING';
     return fulfillJson(route, {
       items: [
@@ -226,40 +218,39 @@ test('AR-001：运行中刷新后从权威 sequence 恢复，正文不重不漏'
   );
   await page.route('**/api/agent/runs/events', async (route) => {
     streamCalls += 1;
-    streamBodies.push(route.request().postDataJSON() as { runId: string; afterSequence: number });
-    if (streamCalls === 1) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'text/event-stream; charset=utf-8',
-        body: frame(
-          event(fixture, 'model.delta', 5, {
-            modelCallId: 'model_resume',
-            blockIndex: 0,
-            delta: '中段',
-          }),
-          10_000
-        ),
+    const request = route.request().postDataJSON() as { runId: string; afterSequence: number };
+    streamBodies.push(request);
+    completed = streamCalls > 1;
+    const delta = (sequence: number, text: string) =>
+      event(fixture, 'model.delta', sequence, {
+        modelCallId: 'model_resume',
+        blockIndex: 0,
+        delta: text,
       });
-      return;
+    const events = [
+      event(fixture, 'message.created', 1, {
+        messageId: fixture.assistantMessageId,
+        role: 'ASSISTANT',
+        status: 'PENDING',
+      }),
+      event(fixture, 'agent.started', 2),
+      event(fixture, 'model.started', 3, { modelCallId: 'model_resume' }),
+      delta(4, '前半段'),
+      delta(5, '中段'),
+    ];
+    if (completed) {
+      events.push(
+        delta(6, '后半段'),
+        event(fixture, 'agent.completed', 7, { finalMessageId: fixture.assistantMessageId })
+      );
     }
-    completed = true;
     await route.fulfill({
       status: 200,
       contentType: 'text/event-stream; charset=utf-8',
-      body: [
-        frame(
-          event(fixture, 'model.delta', 6, {
-            modelCallId: 'model_resume',
-            blockIndex: 0,
-            delta: '后半段',
-          })
-        ),
-        frame(
-          event(fixture, 'agent.completed', 7, {
-            finalMessageId: fixture.assistantMessageId,
-          })
-        ),
-      ].join(''),
+      body: events
+        .filter((item) => item.sequence > request.afterSequence)
+        .map((item) => frame(item, item.sequence === 5 ? 10_000 : undefined))
+        .join(''),
     });
   });
 
@@ -272,8 +263,8 @@ test('AR-001：运行中刷新后从权威 sequence 恢复，正文不重不漏'
   await expect(page.getByText(finalAnswer, { exact: true })).toBeVisible();
   await expect(page.getByRole('status')).toContainText('Response complete');
   expect(streamBodies).toEqual([
-    { runId: fixture.runId, afterSequence: 4 },
-    { runId: fixture.runId, afterSequence: 5 },
+    { runId: fixture.runId, afterSequence: 0, includeReasoning: true },
+    { runId: fixture.runId, afterSequence: 0, includeReasoning: true },
   ]);
   await expect(page.getByText(`${finalAnswer}后半段`, { exact: true })).toHaveCount(0);
 });
@@ -593,7 +584,7 @@ test('AR-003：sequence gap 使用 Last-Event-ID 恢复，duplicate 不重复应
   await expect(page.getByText(answer, { exact: true })).toBeVisible();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]).toEqual({
-    body: { runId: fixture.runId, afterSequence: 1 },
+    body: { runId: fixture.runId, afterSequence: 1, includeReasoning: true },
     lastEventId: `evt_${fixture.runId}_1`,
   });
   await expect(page.getByText(`${answer}${answer}`, { exact: true })).toHaveCount(0);

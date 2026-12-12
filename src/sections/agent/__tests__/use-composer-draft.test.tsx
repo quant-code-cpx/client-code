@@ -41,6 +41,38 @@ describe('useComposerDraft', () => {
     expect(otherUser.result.current.recovered).toBe(false);
   });
 
+  it.each(['下一条', '已发送'])('慢回执保留重新编辑的草稿及其持久化内容 %s', (next) => {
+    const draft = renderHook(() => useComposerDraft('cm_1'), { wrapper: authWrapper(1) });
+    act(() => draft.result.current.setValue('已发送'));
+    const acknowledge = draft.result.current.clear;
+    act(() => draft.result.current.setValue('编辑中'));
+    act(() => draft.result.current.setValue(next));
+    act(() => acknowledge());
+    expect(draft.result.current.value).toBe(next);
+    expect(
+      JSON.parse(window.sessionStorage.getItem('quant-agent:draft:v1:1:cm_1') ?? '{}').value
+    ).toBe(next);
+    act(() => draft.result.current.clear());
+    expect(draft.result.current.value).toBe('');
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it('切换会话后旧回执只删除原会话已提交版本', () => {
+    const draft = renderHook(({ scope }) => useComposerDraft(scope), {
+      initialProps: { scope: 'new' },
+      wrapper: authWrapper(1),
+    });
+    act(() => draft.result.current.setValue('首条问题'));
+    const acknowledge = draft.result.current.clear;
+    draft.rerender({ scope: 'cm_b' });
+    act(() => draft.result.current.setValue('新会话草稿'));
+    act(() => acknowledge());
+    expect(draft.result.current.value).toBe('新会话草稿');
+    expect(window.sessionStorage.getItem('quant-agent:draft:v1:1:new')).toBeNull();
+    act(() => draft.result.current.setValue((value) => value + '内容'));
+    expect(draft.result.current.value).toBe('新会话草稿内容');
+  });
+
   it('清理函数删除所有 Agent 草稿', () => {
     const draft = renderHook(() => useComposerDraft('new'), { wrapper: authWrapper(1) });
     act(() => draft.result.current.setValue('敏感研究草稿'));
@@ -68,7 +100,9 @@ describe('useComposerDraft', () => {
     draft.rerender({ scope: 'cm_b' });
 
     expect(draft.result.current.value).toBe('会话 B 草稿');
-    expect(JSON.parse(window.sessionStorage.getItem('quant-agent:draft:v1:1:cm_b') ?? '{}')).toMatchObject({
+    expect(
+      JSON.parse(window.sessionStorage.getItem('quant-agent:draft:v1:1:cm_b') ?? '{}')
+    ).toMatchObject({
       value: '会话 B 草稿',
     });
   });

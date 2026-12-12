@@ -1,47 +1,34 @@
-import { useState, useEffect } from 'react';
+import type { SavedScreenerStrategy } from 'src/api/screener';
 
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
+import { useState } from 'react';
+
+import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import TextField from '@mui/material/TextField';
-import DialogTitle from '@mui/material/DialogTitle';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
 
-// ----------------------------------------------------------------------
+import { WriteDialog, useDialogSubmission } from 'src/components/write-dialog';
 
 type ScreenerSaveDialogProps = {
-  open: boolean;
   onClose: () => void;
-  onSave: (name: string, description?: string) => Promise<void>;
-  loading?: boolean;
+  onSave: (name: string, description?: string) => Promise<SavedScreenerStrategy>;
+  onSaved: (saved: SavedScreenerStrategy) => void;
   defaultName?: string;
   defaultDescription?: string;
 };
 
-// ----------------------------------------------------------------------
-
 export function ScreenerSaveDialog({
-  open,
   onClose,
   onSave,
-  loading = false,
+  onSaved,
   defaultName = '',
   defaultDescription = '',
 }: ScreenerSaveDialogProps) {
   const [name, setName] = useState(defaultName);
   const [description, setDescription] = useState(defaultDescription);
   const [nameError, setNameError] = useState('');
+  const { submit, submitting, error } = useDialogSubmission();
 
-  // 每次打开时重置表单
-  useEffect(() => {
-    if (open) {
-      setName(defaultName);
-      setDescription(defaultDescription);
-      setNameError('');
-    }
-  }, [open, defaultName, defaultDescription]);
-
-  const handleSave = async () => {
+  const handleSave = () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
       setNameError('策略名称不能为空');
@@ -52,18 +39,27 @@ export function ScreenerSaveDialog({
       return;
     }
     setNameError('');
-    await onSave(trimmedName, description.trim() || undefined);
+    void submit(
+      () => onSave(trimmedName, description.trim() || undefined),
+      onSaved,
+      '保存策略失败'
+    );
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{defaultName ? '更新策略' : '保存选股策略'}</DialogTitle>
-
-      <DialogContent
-        sx={{ pt: '16px !important', display: 'flex', flexDirection: 'column', gap: 2 }}
-      >
+    <WriteDialog
+      title={defaultName ? '更新策略' : '保存选股策略'}
+      maxWidth="xs"
+      onClose={onClose}
+      onSubmit={handleSave}
+      submitLabel="保存"
+      submitting={submitting}
+    >
+      <Box sx={{ pt: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {error && <Alert severity="error">{error}</Alert>}
         <TextField
           label="策略名称"
+          disabled={submitting}
           size="small"
           fullWidth
           value={name}
@@ -79,6 +75,7 @@ export function ScreenerSaveDialog({
 
         <TextField
           label="描述（可选）"
+          disabled={submitting}
           size="small"
           fullWidth
           multiline
@@ -88,16 +85,7 @@ export function ScreenerSaveDialog({
           helperText={`${description.length}/200`}
           slotProps={{ htmlInput: { maxLength: 200 } }}
         />
-      </DialogContent>
-
-      <DialogActions>
-        <Button onClick={onClose} color="inherit" disabled={loading}>
-          取消
-        </Button>
-        <Button onClick={handleSave} variant="contained" loading={loading}>
-          保存
-        </Button>
-      </DialogActions>
-    </Dialog>
+      </Box>
+    </WriteDialog>
   );
 }

@@ -1,5 +1,6 @@
 import type { IndexTrendItem, IndexTrendQuery } from 'src/api/market';
 
+import dayjs from 'dayjs';
 import { useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
@@ -8,6 +9,7 @@ import Card from '@mui/material/Card';
 import Tabs from '@mui/material/Tabs';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
@@ -17,6 +19,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { fmtTradeDate as fmtDate } from 'src/utils/format-time';
 
 import { fetchIndexTrend } from 'src/api/market';
+import { fetchIndexDaily } from 'src/api/index-detail';
 
 import { Chart, useChart } from 'src/components/chart';
 
@@ -50,12 +53,13 @@ type Props = {
   refreshKey?: number;
 };
 
-export function MarketIndexTrendChart({ tradeDate: _tradeDate, refreshKey }: Props) {
+export function MarketIndexTrendChart({ tradeDate, refreshKey }: Props) {
   const [tabIndex, setTabIndex] = useState(0);
-  const [period, setPeriod] = useState<IndexTrendQuery['period']>('3m');
+  const [period, setPeriod] = useState<NonNullable<IndexTrendQuery['period']>>('3m');
   const [data, setData] = useState<IndexTrendItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   const selectedCode = INDEX_TABS[tabIndex]?.code ?? '000001.SH';
 
@@ -64,9 +68,22 @@ export function MarketIndexTrendChart({ tradeDate: _tradeDate, refreshKey }: Pro
     setLoading(true);
     setError('');
 
-    fetchIndexTrend({ ts_code: selectedCode, period })
-      .then((res) => {
-        if (!cancelled) setData(res?.data ?? []);
+    setData([]);
+    const start = dayjs(tradeDate)
+      .subtract(Number(period.slice(0, -1)), period.endsWith('y') ? 'year' : 'month')
+      .format('YYYYMMDD');
+    const request = tradeDate
+      ? fetchIndexDaily({ ts_code: selectedCode, start_date: start, end_date: tradeDate }).then(
+          (items) =>
+            items.filter((item) => {
+              const date = fmtDate(item.tradeDate, 'YYYYMMDD');
+              return date >= start && date <= tradeDate;
+            })
+        )
+      : fetchIndexTrend({ ts_code: selectedCode, period }).then((res) => res?.data ?? []);
+    request
+      .then((items) => {
+        if (!cancelled) setData(items);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : '加载指数走势失败');
@@ -78,7 +95,7 @@ export function MarketIndexTrendChart({ tradeDate: _tradeDate, refreshKey }: Pro
     return () => {
       cancelled = true;
     };
-  }, [selectedCode, period, refreshKey]);
+  }, [selectedCode, period, refreshKey, tradeDate, attempt]);
 
   const categories = data.map((d) => fmtDate(d.tradeDate));
   const closes = data.map((d) => d.close);
@@ -139,7 +156,11 @@ export function MarketIndexTrendChart({ tradeDate: _tradeDate, refreshKey }: Pro
         </Tabs>
 
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert
+            severity="error"
+            action={<Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>}
+            sx={{ mb: 2 }}
+          >
             {error}
           </Alert>
         )}

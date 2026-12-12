@@ -94,7 +94,9 @@ export function PatternView() {
           gap: 1,
         }}
       >
-        <Typography variant="h4">形态匹配</Typography>
+        <Typography component="h1" variant="h4">
+          形态匹配
+        </Typography>
         <ToggleButtonGroup
           value={mode}
           exclusive
@@ -236,7 +238,7 @@ function ModeTemplate({
                 disabled={!selectedTemplate || loading}
                 onClick={handleSearch}
               >
-                  {loading ? '搜索中…' : '搜索'}
+                {loading ? '搜索中…' : '搜索'}
               </Button>
               {!selectedTemplate && (
                 <Typography variant="caption" color="text.secondary">
@@ -346,7 +348,7 @@ function ModeRange({ searchParams, updateParam }: ModeProps) {
             <PatternAdvancedFilters value={filters} onChange={setFilters} showExcludeSelf />
             <Box>
               <Button variant="contained" disabled={!canSearch} onClick={handleSearch}>
-                  {loading ? '搜索中…' : '搜索'}
+                {loading ? '搜索中…' : '搜索'}
               </Button>
             </Box>
           </Stack>

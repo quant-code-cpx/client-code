@@ -1,5 +1,3 @@
-import type { StrategyTypeValue } from 'src/api/backtest';
-
 import { useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
@@ -23,34 +21,25 @@ import { createWalkForwardRun, createRollingBacktest } from 'src/api/backtest';
 
 import { Iconify } from 'src/components/iconify';
 
+import { strategyFields } from '../utils/strategy-config';
 import { WalkForwardRunSettings } from '../walk-forward-run-settings';
 import { WalkForwardCreateModeTabs } from '../walk-forward-create-mode-tabs';
 import { BacktestStrategyConfigPanel } from '../backtest-strategy-config-panel';
 import { WalkForwardParamSpaceEditor } from '../walk-forward-param-space-editor';
-import {
-  toApiDate,
-  DEFAULT_WF_FORM,
-  DEFAULT_MA_CONFIG,
-  STRATEGY_TYPE_OPTIONS,
-  DEFAULT_FACTOR_CONFIG,
-  DEFAULT_SCREENING_CONFIG,
-  DEFAULT_CUSTOM_POOL_CONFIG,
-} from '../constants';
+import { toApiDate, DEFAULT_WF_FORM, STRATEGY_TYPE_OPTIONS } from '../constants';
 
 import type { ParamDefinition } from '../walk-forward-param-space-editor';
-import type { BacktestRunForm, CreateWalkForwardFormState } from '../types';
 import type { WalkForwardCreateMode } from '../walk-forward-create-mode-tabs';
+import type {
+  BacktestRunForm,
+  WalkForwardTemplate,
+  WalkForwardStrategy,
+  CreateWalkForwardFormState,
+} from '../types';
 
 // ----------------------------------------------------------------------
 
-const DEFAULT_STRATEGY_CONFIGS: Record<string, Record<string, unknown>> = {
-  MA_CROSS_SINGLE: DEFAULT_MA_CONFIG as unknown as Record<string, unknown>,
-  SCREENING_ROTATION: DEFAULT_SCREENING_CONFIG as unknown as Record<string, unknown>,
-  FACTOR_RANKING: DEFAULT_FACTOR_CONFIG as unknown as Record<string, unknown>,
-  CUSTOM_POOL_REBALANCE: DEFAULT_CUSTOM_POOL_CONFIG as unknown as Record<string, unknown>,
-};
-
-const STRATEGY_PARAMS: Record<string, ParamDefinition[]> = {
+const STRATEGY_PARAMS: Record<WalkForwardTemplate, ParamDefinition[]> = {
   MA_CROSS_SINGLE: [
     { key: 'shortWindow', label: '短期均线周期', defaultMin: 3, defaultMax: 20, defaultStep: 1 },
     { key: 'longWindow', label: '长期均线周期', defaultMin: 10, defaultMax: 60, defaultStep: 5 },
@@ -61,26 +50,44 @@ const STRATEGY_PARAMS: Record<string, ParamDefinition[]> = {
   FACTOR_RANKING: [
     { key: 'topN', label: '持仓数量 (topN)', defaultMin: 5, defaultMax: 50, defaultStep: 5 },
   ],
-  CUSTOM_POOL_REBALANCE: [],
 };
 
 // ----------------------------------------------------------------------
+
+function isSupported(value: string): value is WalkForwardTemplate {
+  return Object.prototype.hasOwnProperty.call(STRATEGY_PARAMS, value);
+}
+
+function strategyFor(type: WalkForwardTemplate, config?: unknown): WalkForwardStrategy {
+  const fields = <K extends WalkForwardTemplate>(key: K) => ({
+    baseStrategyType: key,
+    baseStrategyConfig: strategyFields(key, config).strategyConfig,
+  });
+  switch (type) {
+    case 'MA_CROSS_SINGLE':
+      return fields(type);
+    case 'SCREENING_ROTATION':
+      return fields(type);
+    default:
+      return fields(type);
+  }
+}
 
 export function WalkForwardCreateView() {
   const router = useRouter();
 
   const [form, setForm] = useState<CreateWalkForwardFormState>({
     ...DEFAULT_WF_FORM,
-    baseStrategyConfig: DEFAULT_STRATEGY_CONFIGS[DEFAULT_WF_FORM.baseStrategyType] ?? {},
+    ...strategyFor(DEFAULT_WF_FORM.baseStrategyType),
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleStrategyTypeChange = useCallback((strategyType: string) => {
+    if (!isSupported(strategyType)) return;
     setForm((prev) => ({
       ...prev,
-      baseStrategyType: strategyType,
-      baseStrategyConfig: DEFAULT_STRATEGY_CONFIGS[strategyType] ?? {},
+      ...strategyFor(strategyType),
       paramSearchSpace: {},
     }));
   }, []);
@@ -89,38 +96,13 @@ export function WalkForwardCreateView() {
     setForm((prev) => ({
       ...prev,
       mode: mode === 'ROLLING' ? 'ROLLING' : 'WF',
-      windowMode: mode === 'WF_ANCHORED' ? 'ANCHORED' : 'ROLLING',
     }));
   }, []);
-
-  // Adapter for BacktestStrategyConfigPanel
-  const fakeForm: BacktestRunForm = {
-    name: '',
-    startDate: '',
-    endDate: '',
-    initialCapital: form.initialCapital,
-    benchmarkTsCode: form.benchmarkTsCode,
-    universe: form.universe,
-    customUniverseTsCodes: [],
-    rebalanceFrequency: form.rebalanceFrequency,
-    priceMode: 'NEXT_OPEN',
-    enableTradeConstraints: false,
-    enableT1Restriction: true,
-    partialFillEnabled: true,
-    commissionRate: 0.0003,
-    stampDutyRate: 0.0005,
-    minCommission: 5,
-    slippageBps: 5,
-    maxPositions: 20,
-    maxWeightPerStock: 0.1,
-    minDaysListed: 60,
-    strategyConfig: form.baseStrategyConfig,
-  };
 
   const handleStrategyConfigChange = useCallback((updates: Partial<BacktestRunForm>) => {
     const strategyConfig = updates.strategyConfig;
     if (strategyConfig !== undefined) {
-      setForm((prev) => ({ ...prev, baseStrategyConfig: strategyConfig }));
+      setForm((prev) => ({ ...prev, ...strategyFor(prev.baseStrategyType, strategyConfig) }));
     }
   }, []);
 
@@ -128,7 +110,7 @@ export function WalkForwardCreateView() {
     setSubmitting(true);
     setError('');
     try {
-      const strategyType = form.baseStrategyType as StrategyTypeValue;
+      const strategyType = form.baseStrategyType;
 
       if (form.mode === 'ROLLING') {
         const res = await createRollingBacktest({
@@ -152,8 +134,6 @@ export function WalkForwardCreateView() {
 
       const res = await createWalkForwardRun({
         name: form.name || undefined,
-        mode: 'WF',
-        windowMode: form.windowMode,
         baseStrategyType: strategyType,
         baseStrategyConfig: form.baseStrategyConfig,
         paramSearchSpace: form.paramSearchSpace,
@@ -167,9 +147,6 @@ export function WalkForwardCreateView() {
         universe: form.universe,
         initialCapital: form.initialCapital,
         rebalanceFrequency: form.rebalanceFrequency,
-        purgeDays: form.purgeDays,
-        embargoDays: form.embargoDays,
-        minOosTrades: form.minOosTrades,
       });
       router.push(`/backtest/walk-forward/${res.wfRunId}`);
     } catch (err) {
@@ -179,13 +156,8 @@ export function WalkForwardCreateView() {
     }
   }, [form, router]);
 
-  const availableParams = STRATEGY_PARAMS[form.baseStrategyType] ?? [];
-  const selectedMode: WalkForwardCreateMode =
-    form.mode === 'ROLLING'
-      ? 'ROLLING'
-      : form.windowMode === 'ANCHORED'
-        ? 'WF_ANCHORED'
-        : 'WF_ROLLING';
+  const availableParams = STRATEGY_PARAMS[form.baseStrategyType];
+  const selectedMode: WalkForwardCreateMode = form.mode === 'ROLLING' ? 'ROLLING' : 'WF_ROLLING';
   return (
     <DashboardContent>
       <Box sx={{ mb: 4, display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -198,7 +170,9 @@ export function WalkForwardCreateView() {
         >
           返回列表
         </Button>
-        <Typography variant="h4">新建稳健性验证任务</Typography>
+        <Typography component="h1" variant="h4">
+          新建稳健性验证任务
+        </Typography>
       </Box>
 
       {error && (
@@ -239,7 +213,7 @@ export function WalkForwardCreateView() {
                     value={form.baseStrategyType}
                     onChange={(e) => handleStrategyTypeChange(e.target.value)}
                   >
-                    {STRATEGY_TYPE_OPTIONS.filter((o) => o.value !== '').map((o) => (
+                    {STRATEGY_TYPE_OPTIONS.filter((o) => isSupported(o.value)).map((o) => (
                       <MenuItem key={o.value} value={o.value}>
                         {o.label}
                       </MenuItem>
@@ -249,7 +223,7 @@ export function WalkForwardCreateView() {
 
                 <BacktestStrategyConfigPanel
                   selectedTemplateId={form.baseStrategyType}
-                  form={fakeForm}
+                  form={{ strategyConfig: form.baseStrategyConfig, customUniverseTsCodes: [] }}
                   fieldIdPrefix="walk-forward-strategy"
                   onChange={handleStrategyConfigChange}
                 />

@@ -173,12 +173,7 @@ export function BacktestMonteCarloPanel({ runId }: BacktestMonteCarloPanelProps)
           sx={{ width: 140 }}
           disabled={loading}
         />
-        <Button
-          variant="contained"
-          onClick={handleRun}
-          loading={loading}
-          disabled={loading}
-        >
+        <Button variant="contained" onClick={handleRun} loading={loading} disabled={loading}>
           {loading ? '模拟中…' : '运行模拟'}
         </Button>
       </Box>

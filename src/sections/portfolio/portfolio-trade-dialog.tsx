@@ -22,6 +22,9 @@ import { recordPortfolioTrade, createPortfolioAccountingIdempotencyKey } from 's
 import { DatePicker } from 'src/components/date-picker';
 import { StockSearchAutocomplete } from 'src/components/stock-search-autocomplete';
 
+import { parsePortfolioAmount } from './portfolio-amount';
+import { usePortfolioMutation } from './use-portfolio-mutation';
+
 // ----------------------------------------------------------------------
 
 interface PortfolioTradeDialogProps {
@@ -48,6 +51,7 @@ export function PortfolioTradeDialog({
   const [tax, setTax] = useState('0');
   const [effectiveDate, setEffectiveDate] = useState(() => dayjs());
   const [error, setError] = useState('');
+  const submit = usePortfolioMutation();
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -66,9 +70,9 @@ export function PortfolioTradeDialog({
   const handleSubmit = async () => {
     const tsCode = side === 'BUY' ? stock?.tsCode : holdingCode;
     const parsedQuantity = Number(quantity);
-    const parsedPrice = Number(price);
-    const parsedCommission = Number(commission || 0);
-    const parsedTax = Number(tax || 0);
+    const parsedPrice = parsePortfolioAmount(price, 0.0001);
+    const parsedCommission = parsePortfolioAmount(commission || '0');
+    const parsedTax = parsePortfolioAmount(tax || '0');
     const selectedHolding = holdings.find((holding) => holding.tsCode === holdingCode);
 
     if (!tsCode) {
@@ -83,12 +87,12 @@ export function PortfolioTradeDialog({
       setError(`卖出数量不能超过可用持仓 ${selectedHolding.quantity} 股`);
       return;
     }
-    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-      setError('请输入有效成交价');
+    if (parsedPrice === null) {
+      setError('成交价至少为 0.0001 元，最多 4 位小数');
       return;
     }
-    if (parsedCommission < 0 || parsedTax < 0) {
-      setError('佣金和税费不能为负数');
+    if (parsedCommission === null || parsedTax === null) {
+      setError('佣金和税费应为非负数，最多 4 位小数');
       return;
     }
     if (!effectiveDate?.isValid()) {
@@ -103,17 +107,20 @@ export function PortfolioTradeDialog({
     setSubmitting(true);
     setError('');
     try {
-      await recordPortfolioTrade({
-        portfolioId,
-        tsCode,
-        side,
-        quantity: parsedQuantity,
-        price: parsedPrice,
-        commission: parsedCommission,
-        tax: parsedTax,
-        effectiveDate: effectiveDate.format('YYYYMMDD'),
-        idempotencyKey: createPortfolioAccountingIdempotencyKey('trade'),
-      });
+      await submit(
+        {
+          portfolioId,
+          tsCode,
+          side,
+          quantity: parsedQuantity,
+          price: parsedPrice,
+          commission: parsedCommission,
+          tax: parsedTax,
+          effectiveDate: effectiveDate.format('YYYYMMDD'),
+        },
+        () => createPortfolioAccountingIdempotencyKey('trade'),
+        recordPortfolioTrade
+      );
       onClose();
       onSuccess();
     } catch {
@@ -188,7 +195,7 @@ export function PortfolioTradeDialog({
               label="成交价（元/股）"
               value={price}
               onChange={(event) => setPrice(event.target.value)}
-              slotProps={{ htmlInput: { min: 0.0001, step: 0.01 } }}
+              slotProps={{ htmlInput: { min: 0.0001, step: 0.0001 } }}
               disabled={submitting}
             />
             <TextField
@@ -197,7 +204,7 @@ export function PortfolioTradeDialog({
               label="佣金（元）"
               value={commission}
               onChange={(event) => setCommission(event.target.value)}
-              slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
+              slotProps={{ htmlInput: { min: 0, step: 0.0001 } }}
               disabled={submitting}
             />
             <TextField
@@ -206,7 +213,7 @@ export function PortfolioTradeDialog({
               label="税费（元）"
               value={tax}
               onChange={(event) => setTax(event.target.value)}
-              slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
+              slotProps={{ htmlInput: { min: 0, step: 0.0001 } }}
               disabled={submitting}
             />
           </Box>

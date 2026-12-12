@@ -12,7 +12,7 @@ import Typography from '@mui/material/Typography';
 
 import { Iconify } from 'src/components/iconify';
 
-import { computeTargetDistance } from './utils';
+import { isQuoteStale, isQuoteMissing, computeTargetDistance } from './utils';
 
 // ----------------------------------------------------------------------
 
@@ -36,6 +36,7 @@ type WatchlistHealthBarProps = {
   groupLimit?: number | null;
   onClickTargetHit?: () => void;
   onClickQuoteMissing?: () => void;
+  onClickQuoteStale?: () => void;
 };
 
 export function WatchlistHealthBar({
@@ -45,6 +46,7 @@ export function WatchlistHealthBar({
   groupLimit,
   onClickTargetHit,
   onClickQuoteMissing,
+  onClickQuoteStale,
 }: WatchlistHealthBarProps) {
   const stats = useMemo<StatItem[]>(() => {
     const groupCount = watchlists.length;
@@ -69,7 +71,8 @@ export function WatchlistHealthBar({
       return acc;
     }, 0);
 
-    const quoteMissingCount = stocks.filter((s) => !s.quote || s.quote.close == null).length;
+    const quoteMissingCount = stocks.filter(isQuoteMissing).length;
+    const staleCount = stocks.filter(isQuoteStale).length;
 
     return [
       {
@@ -108,6 +111,15 @@ export function WatchlistHealthBar({
         onClick: targetHitCount > 0 ? onClickTargetHit : undefined,
       },
       {
+        key: 'stale',
+        label: '行情陈旧',
+        value: String(staleCount),
+        hint: '陈旧行情不参与目标价判断',
+        icon: 'solar:danger-triangle-bold',
+        tone: staleCount > 0 ? 'warning' : 'default',
+        onClick: staleCount > 0 ? onClickQuoteStale : undefined,
+      },
+      {
         key: 'quoteMissing',
         label: '\u884c\u60c5\u7f3a\u5931',
         value: `${quoteMissingCount}`,
@@ -124,6 +136,7 @@ export function WatchlistHealthBar({
     groupLimit,
     onClickTargetHit,
     onClickQuoteMissing,
+    onClickQuoteStale,
   ]);
 
   return (

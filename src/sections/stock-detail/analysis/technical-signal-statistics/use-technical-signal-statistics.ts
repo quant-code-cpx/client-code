@@ -63,7 +63,9 @@ function validateFilters(filters: TechnicalSignalStatisticsFilters): string | nu
   return null;
 }
 
-function normalizeFilters(filters: TechnicalSignalStatisticsFilters): TechnicalSignalStatisticsFilters {
+function normalizeFilters(
+  filters: TechnicalSignalStatisticsFilters
+): TechnicalSignalStatisticsFilters {
   return {
     ...filters,
     horizons: normalizeHorizons(filters.horizons),
@@ -85,9 +87,7 @@ function buildStatisticsRequest(tsCode: string, filters: TechnicalSignalStatisti
   return {
     ...request,
     customStartDate: toCompactTradeDate(filters.customStartDate),
-    ...(filters.customEndDate
-      ? { customEndDate: toCompactTradeDate(filters.customEndDate) }
-      : {}),
+    ...(filters.customEndDate ? { customEndDate: toCompactTradeDate(filters.customEndDate) } : {}),
   };
 }
 
@@ -109,7 +109,8 @@ export function useTechnicalSignalStatistics(tsCode: string, enabled: boolean) {
     refreshing: false,
   });
   const [summaryTsCode, setSummaryTsCode] = useState(tsCode);
-  const [draftFilters, setDraftFilters] = useState<TechnicalSignalStatisticsFilters>(defaultFilters);
+  const [draftFilters, setDraftFilters] =
+    useState<TechnicalSignalStatisticsFilters>(defaultFilters);
   const [appliedFilters, setAppliedFilters] =
     useState<TechnicalSignalStatisticsFilters>(defaultFilters);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -131,7 +132,12 @@ export function useTechnicalSignalStatistics(tsCode: string, enabled: boolean) {
     catalogAbortRef.current = controller;
     catalogSequenceRef.current = sequence;
 
-    setCatalog((current) => ({ ...current, error: null, loading: !current.data, refreshing: !!current.data }));
+    setCatalog((current) => ({
+      ...current,
+      error: null,
+      loading: !current.data,
+      refreshing: !!current.data,
+    }));
 
     try {
       const definitions = await technicalSignalApi.listDefinitions(
@@ -198,15 +204,15 @@ export function useTechnicalSignalStatistics(tsCode: string, enabled: boolean) {
     [draftFilters, requestSummary]
   );
 
-  const updateDraftFilters = useCallback(
-    (update: Partial<TechnicalSignalStatisticsFilters>) => {
-      setDraftFilters((current) => ({ ...current, ...update }));
-      setValidationError(null);
-    },
-    []
-  );
+  const updateDraftFilters = useCallback((update: Partial<TechnicalSignalStatisticsFilters>) => {
+    setDraftFilters((current) => ({ ...current, ...update }));
+    setValidationError(null);
+  }, []);
 
-  const retrySummary = useCallback(() => requestSummary(appliedFilters), [appliedFilters, requestSummary]);
+  const retrySummary = useCallback(
+    () => requestSummary(appliedFilters),
+    [appliedFilters, requestSummary]
+  );
 
   const loadCatalogAndSummary = useCallback(
     async (filters: TechnicalSignalStatisticsFilters) => {

@@ -47,6 +47,7 @@ export function MarketVolumeChart({ tradeDate, refreshKey }: Props) {
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData([]);
 
     fetchVolumeOverview({ trade_date: tradeDate, days: 60 })
       .then((res) => {

@@ -57,11 +57,43 @@ describe('AgentMemoryDrawer', () => {
     expect(await screen.findByText('response.style')).toBeInTheDocument();
     expect(screen.getByText('由你手动保存', { exact: false })).toBeInTheDocument();
     expect(screen.getByText('到期：', { exact: false })).toBeInTheDocument();
-    expect(mocks.listMemories).toHaveBeenCalledWith({
-      cursor: null,
-      limit: 100,
+    expect(mocks.listMemories).toHaveBeenCalledWith(
+      {
+        cursor: null,
+        limit: 100,
+        includeInactive: false,
+      },
+      expect.any(AbortSignal)
+    );
+  });
+
+  it('读取全部有效记忆，去除跨页重复项后再统计', async () => {
+    mocks.listMemories
+      .mockResolvedValueOnce({ items: [memory], nextCursor: 'page2' })
+      .mockResolvedValueOnce({
+        items: [memory, { ...memory, memoryId: 'memory_2', key: 'research.focus' }],
+        nextCursor: null,
+      });
+    renderWithProviders(<AgentMemoryDrawer open onClose={vi.fn()} />);
+    expect(await screen.findByText('research.focus')).toBeVisible();
+    expect(screen.getByText('有效记忆').parentElement).toHaveTextContent('2');
+    expect(mocks.listMemories.mock.calls[1][0]).toMatchObject({
+      cursor: 'page2',
       includeInactive: false,
     });
+    expect(screen.getAllByRole('button', { name: '纠正' })).toHaveLength(2);
+  });
+
+  it('重复游标停止翻页，重试后恢复完整列表', async () => {
+    mocks.listMemories
+      .mockResolvedValueOnce({ items: [memory], nextCursor: 'loop' })
+      .mockResolvedValueOnce({ items: [memory], nextCursor: 'loop' });
+    const { user } = renderWithProviders(<AgentMemoryDrawer open onClose={vi.fn()} />);
+    expect(await screen.findByText(/分页游标异常/)).toBeVisible();
+    expect(screen.queryByText('有效记忆')).not.toBeInTheDocument();
+    expect(mocks.listMemories).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('response.style')).toBeVisible();
   });
 
   it('删除确认后立即从新 Run 候选列表移除记忆', async () => {
@@ -83,7 +115,11 @@ describe('AgentMemoryDrawer', () => {
   });
 
   it('保存前要求用户明确确认，且将 JSON 作为结构化值提交', async () => {
-    mocks.createMemory.mockResolvedValue({ ...memory, memoryId: 'memory_2', key: 'research.focus' });
+    mocks.createMemory.mockResolvedValue({
+      ...memory,
+      memoryId: 'memory_2',
+      key: 'research.focus',
+    });
     const { user } = renderWithProviders(<AgentMemoryDrawer open onClose={vi.fn()} />);
 
     await screen.findByText('response.style');

@@ -33,7 +33,7 @@ export function SubscriptionRulePreviewPanel({ preview, loading, disabled, onPre
                 规则预览
               </Typography>
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                预览只读取后端同一评估器，不写入订阅状态，也不发送通知。
+                预览不会修改订阅或发送通知。
               </Typography>
             </Box>
             <Button variant="outlined" onClick={onPreview} disabled={loading || disabled}>
@@ -42,7 +42,7 @@ export function SubscriptionRulePreviewPanel({ preview, loading, disabled, onPre
           </Box>
           {loading ? <Skeleton variant="rounded" height={220} /> : null}
           {!loading && !preview ? (
-            <Alert severity="info">完成规则条件后运行预览；数据未就绪不会被显示为 0 命中。</Alert>
+            <Alert severity="info">添加条件后运行预览，查看匹配股票和命中原因。</Alert>
           ) : null}
           {!loading && preview ? <RulePreview preview={preview} /> : null}
         </Stack>

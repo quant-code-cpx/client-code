@@ -3,9 +3,9 @@ import type { TimingSignalItem } from 'src/api/stock';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import List from '@mui/material/List';
-import { CardContent } from '@mui/material';
 import ListItem from '@mui/material/ListItem';
 import Typography from '@mui/material/Typography';
+import CardContent from '@mui/material/CardContent';
 
 import { fmtTradeDate as fmtD } from 'src/utils/format-time';
 

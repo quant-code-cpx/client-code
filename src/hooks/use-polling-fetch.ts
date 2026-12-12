@@ -20,7 +20,7 @@ export type UsePollingFetchOptions = {
 };
 
 export function usePollingFetch(
-  fetchFn: () => Promise<void>,
+  fetchFn: (signal: AbortSignal) => Promise<void>,
   options: UsePollingFetchOptions = {}
 ) {
   const {
@@ -40,7 +40,8 @@ export function usePollingFetch(
   const mountedRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
-  const rerunRequestedRef = useRef(false);
+  const nextRun = useRef<'manual' | 'auto' | null>(null);
+  const current = useRef<AbortController | null>(null);
   const failCountRef = useRef(0);
   const runRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -83,43 +84,57 @@ export function usePollingFetch(
     }, effectiveInterval);
   }, [canRun, clearScheduled]);
 
-  const run = useCallback(async (): Promise<void> => {
-    if (!canRun()) return;
-    clearScheduled();
-
-    if (inFlightRef.current) {
-      rerunRequestedRef.current = true;
-      await inFlightRef.current;
-      return;
-    }
-
-    const task = (async () => {
-      try {
-        await fetchRef.current();
-        failCountRef.current = 0;
-      } catch {
-        failCountRef.current += 1;
+  // 手动刷新可能来自刚完成的写入。丢弃旧快照，并让所有调用者等到补读结束。
+  const run = useCallback(
+    (manual = false): Promise<void> => {
+      if (!mountedRef.current || (!manual && !canRun())) return Promise.resolve();
+      clearScheduled();
+      if (inFlightRef.current && current.current) {
+        if (manual) {
+          nextRun.current = 'manual';
+          current.current?.abort();
+        } else {
+          nextRun.current ??= 'auto';
+        }
+        return inFlightRef.current;
       }
-    })();
-    inFlightRef.current = task;
 
-    try {
-      await task;
-    } finally {
-      if (inFlightRef.current === task) inFlightRef.current = null;
-    }
+      const drain = async () => {
+        do {
+          nextRun.current = null;
+          const controller = new AbortController();
+          current.current = controller;
+          try {
+            await fetchRef.current(controller.signal);
+            if (!controller.signal.aborted) failCountRef.current = 0;
+          } catch {
+            if (!controller.signal.aborted) {
+              failCountRef.current += 1;
+              // Promise.all 中任一请求失败时，结束同组仍在途的请求。
+              controller.abort();
+            }
+          } finally {
+            current.current = null;
+          }
+        } while (
+          mountedRef.current &&
+          nextRun.current &&
+          (nextRun.current === 'manual' || canRun())
+        );
+      };
 
-    if (!canRun()) {
-      rerunRequestedRef.current = false;
-      return;
-    }
-    if (rerunRequestedRef.current) {
-      rerunRequestedRef.current = false;
-      void runRef.current?.();
-    } else {
-      schedule();
-    }
-  }, [canRun, clearScheduled, schedule]);
+      const task = drain().finally(() => {
+        if (inFlightRef.current !== task) return;
+        inFlightRef.current = null;
+        schedule();
+      });
+      inFlightRef.current = task;
+      return task;
+    },
+    [canRun, clearScheduled, schedule]
+  );
+
+  const refresh = useCallback(() => run(true), [run]);
 
   runRef.current = run;
 
@@ -127,7 +142,8 @@ export function usePollingFetch(
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      rerunRequestedRef.current = false;
+      nextRun.current = null;
+      current.current?.abort();
       clearScheduled();
     };
   }, [clearScheduled]);
@@ -135,7 +151,8 @@ export function usePollingFetch(
   useEffect(() => {
     clearScheduled();
     if (!enabled) {
-      rerunRequestedRef.current = false;
+      nextRun.current = null;
+      current.current?.abort();
       return;
     }
     if (pauseWhenHidden && document.visibilityState !== 'visible') return;
@@ -162,5 +179,5 @@ export function usePollingFetch(
     schedule();
   }, [fastInterval, interval, schedule]);
 
-  return { reschedule: schedule };
+  return { reschedule: schedule, refresh };
 }

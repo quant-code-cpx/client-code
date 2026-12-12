@@ -87,12 +87,7 @@ describe('事件订阅 Dialog', () => {
     const onClose = vi.fn();
     const onSuccess = vi.fn();
     const { user } = renderWithProviders(
-      <SubscribeDialog
-        open
-        events={[event('000001.SZ')]}
-        onClose={onClose}
-        onSuccess={onSuccess}
-      />
+      <SubscribeDialog open events={[event('000001.SZ')]} onClose={onClose} onSuccess={onSuccess} />
     );
 
     await user.click(screen.getByRole('button', { name: '确认订阅' }));

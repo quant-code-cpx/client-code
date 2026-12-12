@@ -56,10 +56,10 @@ function ReportRow({ item }: { item: ReportListItem }) {
       </Box>
       <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
         <ReportTypeChip type={item.type} />
-        <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+        <Typography variant="caption" sx={{ color: 'text.muted' }}>
           {item.format}
         </Typography>
-        <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+        <Typography variant="caption" sx={{ color: 'text.muted' }}>
           · {fToNow(item.createdAt)}前
         </Typography>
       </Stack>

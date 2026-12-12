@@ -33,16 +33,15 @@ const REASON_LABELS = {
 
 export function DashboardNewsHighlights({ refreshKey }: Props) {
   const [response, setResponse] = useState<NewsHighlightsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [pending, setPending] = useState(true);
+  const loading = pending && !response;
+  const refreshing = pending && !!response;
   const [error, setError] = useState<unknown | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    const hasContent = response !== null;
-    if (hasContent) setRefreshing(true);
-    else setLoading(true);
+    setPending(true);
     setError(null);
 
     void newsApi
@@ -55,14 +54,11 @@ export function DashboardNewsHighlights({ refreshKey }: Props) {
       })
       .finally(() => {
         if (!controller.signal.aborted) {
-          setLoading(false);
-          setRefreshing(false);
+          setPending(false);
         }
       });
 
     return () => controller.abort();
-    // response 只用于区分首次加载与保留旧内容刷新，不应触发重复请求。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt, refreshKey]);
 
   const title = response?.displayMode === 'RECENT' ? '最新动态' : '重磅新闻';
@@ -216,11 +212,11 @@ function HighlightRow({ item }: { item: NewsHighlightItem }) {
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
             {source}
           </Typography>
-          <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+          <Typography variant="caption" sx={{ color: 'text.muted' }}>
             · {published.text}
           </Typography>
           {reasonText ? (
-            <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+            <Typography variant="caption" sx={{ color: 'text.muted' }}>
               · {reasonText}
             </Typography>
           ) : null}

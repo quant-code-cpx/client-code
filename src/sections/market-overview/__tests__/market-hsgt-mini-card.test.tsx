@@ -18,7 +18,7 @@ describe('MarketHsgtMiniCard', () => {
         error=""
         history={[
           {
-            tradeDate: '20260808',
+            tradeDate: '20240808',
             northMoney: 1234,
             southMoney: null,
             hgt: 600,
@@ -30,7 +30,7 @@ describe('MarketHsgtMiniCard', () => {
       />
     );
 
-    expect(screen.getByText('合计北向（今日）')).toBeInTheDocument();
+    expect(screen.getByText('北向净买入 2024-08-08')).toBeInTheDocument();
     expect(screen.getByText('+12.34亿')).toBeInTheDocument();
     expect(fetchHsgtFlow).not.toHaveBeenCalled();
   });
@@ -66,10 +66,10 @@ describe('MarketHsgtMiniCard', () => {
         loading={false}
         error=""
         history={[
-          flowItem('20260805', 100, 40, 60),
-          flowItem('20260806', null, null, null),
-          flowItem('20260807', 300, 120, 180),
-          flowItem('20260808', 400, 160, 240),
+          flowItem('20240805', 100, 40, 60),
+          flowItem('20240806', null, null, null),
+          flowItem('20240807', 300, 120, 180),
+          flowItem('20240808', 400, 160, 240),
         ]}
       />
     );

@@ -2,6 +2,7 @@ import { apiClient, tokenStorage } from '../client';
 import {
   addStock,
   deleteWatchlist,
+  batchRemoveStocks,
   getWatchlistStocks,
   getWatchlistSummary,
   getWatchlistOverview,
@@ -36,6 +37,16 @@ beforeEach(() => {
     tokenEpoch += 1;
     authSessionEpoch += 1;
   });
+});
+
+it('批量移除提交分组与记录 ID，保留服务端实际删除条数', async () => {
+  mockPost.mockResolvedValueOnce({ removed: 1 });
+  const result = await batchRemoveStocks(3, [8, 9]);
+  expect(mockPost).toHaveBeenCalledWith('/api/watchlist/stocks/batch/delete', {
+    id: 3,
+    stockIds: [8, 9],
+  });
+  expect(result.removed).toBe(1);
 });
 
 describe('watchlist read request single-flight', () => {
@@ -80,7 +91,9 @@ describe('watchlist read request single-flight', () => {
     const oldSessionRequest = new Promise<{ watchlists: never[] }>((resolve) => {
       resolveOldSession = resolve;
     });
-    mockPost.mockReturnValueOnce(oldSessionRequest).mockReturnValueOnce(new Promise(() => undefined));
+    mockPost
+      .mockReturnValueOnce(oldSessionRequest)
+      .mockReturnValueOnce(new Promise(() => undefined));
 
     const oldResult = getWatchlistOverview();
     mockGetEpoch.mockReturnValue(2);

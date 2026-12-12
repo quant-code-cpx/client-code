@@ -1,8 +1,4 @@
-import type {
-  SignalForwardWindow,
-  SignalActivationItem,
-  SignalHistoryCompareResponse,
-} from 'src/api/signal';
+import type { SignalActivationItem, SignalHistoryCompareResponse } from 'src/api/signal';
 
 import dayjs from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
@@ -20,9 +16,7 @@ import Skeleton from '@mui/material/Skeleton';
 import InputLabel from '@mui/material/InputLabel';
 import Typography from '@mui/material/Typography';
 import FormControl from '@mui/material/FormControl';
-import ToggleButton from '@mui/material/ToggleButton';
 import OutlinedInput from '@mui/material/OutlinedInput';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { RouterLink } from 'src/routes/components';
 
@@ -31,8 +25,6 @@ import { compareSignalHistory, listSignalActivations } from 'src/api/signal';
 
 import { Iconify } from 'src/components/iconify';
 import { DatePicker } from 'src/components/date-picker';
-
-import { SignalReturnText } from '../signal-return-text';
 
 // ----------------------------------------------------------------------
 
@@ -46,10 +38,6 @@ export function SignalHistoryCompareView() {
   );
   const [startDate, setStartDate] = useState(searchParams.get('startDate') ?? defaultStartDate());
   const [endDate, setEndDate] = useState(searchParams.get('endDate') ?? dayjs().format('YYYYMMDD'));
-  const [forwardWindow, setForwardWindow] = useState<SignalForwardWindow>(
-    parseWindow(searchParams.get('forwardWindow'))
-  );
-
   const [result, setResult] = useState<SignalHistoryCompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -93,14 +81,12 @@ export function SignalHistoryCompareView() {
         strategyIds: selectedIds,
         startDate,
         endDate,
-        forwardWindow,
       });
       setResult(data);
       const params = new URLSearchParams();
       params.set('strategyIds', selectedIds.join(','));
       params.set('startDate', startDate);
       params.set('endDate', endDate);
-      params.set('forwardWindow', String(forwardWindow));
       setSearchParams(params, { replace: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
@@ -112,7 +98,7 @@ export function SignalHistoryCompareView() {
     } finally {
       setLoading(false);
     }
-  }, [endDate, forwardWindow, selectedIds, setSearchParams, startDate]);
+  }, [endDate, selectedIds, setSearchParams, startDate]);
 
   useEffect(() => {
     if (!loadingActivations && selectedIds.length > 0) fetchCompare();
@@ -122,7 +108,9 @@ export function SignalHistoryCompareView() {
     <DashboardContent>
       <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
         <Box sx={{ flex: 1 }}>
-          <Typography variant="h4">信号历史对比</Typography>
+          <Typography component="h1" variant="h4">
+            信号历史对比
+          </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             最多选择 3 个已激活策略，横向比较区间信号质量
           </Typography>
@@ -183,20 +171,6 @@ export function SignalHistoryCompareView() {
             onChange={(value) => setEndDate(value?.format('YYYYMMDD') ?? '')}
           />
 
-          <ToggleButtonGroup
-            exclusive
-            aria-label="前瞻收益窗口"
-            size="small"
-            value={forwardWindow}
-            onChange={(_, value: SignalForwardWindow | null) => {
-              if (value) setForwardWindow(value);
-            }}
-          >
-            <ToggleButton value={1}>T+1</ToggleButton>
-            <ToggleButton value={5}>T+5</ToggleButton>
-            <ToggleButton value={20}>T+20</ToggleButton>
-          </ToggleButtonGroup>
-
           <Button
             variant="contained"
             onClick={fetchCompare}
@@ -236,25 +210,23 @@ export function SignalHistoryCompareView() {
                 {item.strategyId}
               </Typography>
               <Box sx={{ mt: 2, display: 'grid', gap: 1.25 }}>
-                <Metric label="信号总数" value={String(item.aggregateStats?.totalSignals ?? '—')} />
+                <Metric
+                  label="信号总数"
+                  value={String(item.signalCount ?? item.aggregateStats?.total ?? '—')}
+                />
                 <Metric
                   label="买入:卖出"
-                  value={`${item.aggregateStats?.buyCount ?? 0} : ${item.aggregateStats?.sellCount ?? 0}`}
+                  value={`${item.aggregateStats?.buyCount ?? '—'} : ${item.aggregateStats?.sellCount ?? '—'}`}
                 />
+                <Metric label="交易日数" value={String(item.tradeDateCount ?? '—')} />
                 <Metric
-                  label={`准确率 T+${forwardWindow}`}
+                  label="平均置信度"
                   value={
-                    item.aggregateStats?.accuracy
-                      ? `${(item.aggregateStats.accuracy.rate * 100).toFixed(1)}%`
-                      : '待结算'
+                    item.aggregateStats?.avgConfidence == null
+                      ? '—'
+                      : (item.aggregateStats.avgConfidence * 100).toFixed(1) + '%'
                   }
                 />
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">
-                    平均超额
-                  </Typography>
-                  <SignalReturnText value={item.aggregateStats?.avgExcessReturn?.value} />
-                </Box>
               </Box>
             </Card>
           ))}
@@ -284,12 +256,6 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function parseIds(value: string | null) {
   return value ? value.split(',').filter(Boolean).slice(0, 3) : [];
-}
-
-function parseWindow(value: string | null): SignalForwardWindow {
-  const numeric = Number(value);
-  if (numeric === 1 || numeric === 20) return numeric;
-  return 5;
 }
 
 function defaultStartDate() {

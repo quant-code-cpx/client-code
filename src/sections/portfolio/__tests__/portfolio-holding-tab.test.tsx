@@ -121,7 +121,7 @@ describe('PortfolioHoldingTab idempotency', () => {
       avgCost: 13,
       updatedAt: '2026-08-08T00:00:00.000Z',
     });
-    vi.mocked(removeHolding).mockResolvedValue({ message: 'ok' });
+    vi.mocked(removeHolding).mockResolvedValue({ success: true });
     vi.mocked(createHoldingMutationIdempotencyKey)
       .mockReturnValueOnce('portfolio-holding:add:11111111-1111-4111-8111-111111111111')
       .mockReturnValueOnce('portfolio-holding:add:22222222-2222-4222-8222-222222222222')

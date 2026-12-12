@@ -280,6 +280,21 @@ export type SyncPerformanceResponse = {
 
 // ── 数据质量 ──
 
+export type ManualCrossCheck = {
+  dataSet: string;
+  checkType: string;
+  status: 'pass' | 'warn' | 'fail';
+  message: string;
+  details?: Record<string, unknown>;
+};
+
+export type QualityJob = {
+  id: string;
+  status: 'PENDING' | 'RUNNING' | 'RETRY' | 'COMPLETED' | 'DEAD';
+  lastError: string | null;
+  completedAt: string | null;
+};
+
 export type DataQualityCheckItem = {
   id: number;
   checkDate: string;
@@ -293,13 +308,16 @@ export type DataQualityCheckItem = {
 
 /** Phase 4: 质量检查聚合摘要 */
 export type QualityCheckSummary = {
-  checkedAt: string;
+  runId?: string | null;
+  lastCheckAt?: string | null;
+  totalChecks?: number;
+  checkedAt?: string;
   totalDataSets: number;
   counts: { pass: number; warn: number; fail: number };
   failures: Array<{ dataSet: string; checkType: string; message: string }>;
   crossTableCounts: { pass: number; warn: number; fail: number };
-  autoRepairTriggered: boolean;
-  repairTaskCount: number;
+  autoRepairTriggered?: boolean;
+  repairTaskCount?: number;
 };
 
 /** Phase 4: 自动补数摘要 */
@@ -331,6 +349,7 @@ export type RepairQueueStatus = {
 /** Phase 4: 数据质量健康状态 */
 export type QualityHealthStatus = {
   status: 'healthy' | 'degraded' | 'unhealthy';
+  stale?: boolean;
   lastCheckAt: string | null;
   failCount: number;
   exhaustedRepairs: number;
@@ -486,12 +505,15 @@ export const tushareSyncApi = {
   // ── 数据质量 ──
 
   /** 手动触发数据质量检查（异步，202 Accepted） */
-  triggerQualityCheck: (): Promise<{ message: string }> =>
-    apiClient.post<{ message: string }>('/api/tushare/admin/quality/check'),
+  triggerQualityCheck: (): Promise<{ jobId: string }> =>
+    apiClient.post<{ jobId: string }>('/api/tushare/admin/quality/check'),
+
+  getQualityJob: (jobId: string) =>
+    apiClient.post<QualityJob>('/api/tushare/admin/post-sync/job-detail', { jobId }),
 
   /** 查询最近 N 天数据质量检查结果 */
-  getQualityReport: (days?: number): Promise<DataQualityCheckItem[]> =>
-    apiClient.post<DataQualityCheckItem[]>('/api/tushare/admin/quality/report', { days }),
+  getQualityReport: (days?: number, signal?: AbortSignal): Promise<DataQualityCheckItem[]> =>
+    apiClient.post<DataQualityCheckItem[]>('/api/tushare/admin/quality/report', { days }, signal),
 
   /** 查询指定数据集的缺失日期 */
   getDataGaps: (dataSet: string): Promise<DataGapsResult> =>
@@ -504,8 +526,8 @@ export const tushareSyncApi = {
   // ── Phase 3 / Phase 4 数据质量增强 ──
 
   /** Phase 3: 手动触发跨表对账 */
-  runCrossTableCheck: (mode: 'recent' | 'full' = 'recent'): Promise<DataQualityCheckItem[]> =>
-    apiClient.post<DataQualityCheckItem[]>('/api/tushare/admin/quality/cross-check', { mode }),
+  runCrossTableCheck: (mode: 'recent' | 'full' = 'recent'): Promise<ManualCrossCheck[]> =>
+    apiClient.post<ManualCrossCheck[]>('/api/tushare/admin/quality/cross-check', { mode }),
 
   /** Phase 4: 查询最近一轮质量检查摘要 */
   getQualitySummary: (): Promise<QualityCheckSummary> =>
@@ -526,15 +548,16 @@ export const tushareSyncApi = {
   // ── 同步日志 ──
 
   /** 分页查询同步日志 */
-  getSyncLogs: (query: SyncLogQuery): Promise<PaginatedResult<SyncLogItem>> =>
+  getSyncLogs: (query: SyncLogQuery, signal?: AbortSignal): Promise<PaginatedResult<SyncLogItem>> =>
     apiClient.post<PaginatedResult<SyncLogItem>>(
       '/api/tushare/admin/sync-logs',
-      normalizeSyncLogQuery(query)
+      normalizeSyncLogQuery(query),
+      signal
     ),
 
   /** 各任务最后同步状态汇总 */
-  getSyncLogsSummary: (): Promise<SyncLogSummaryItem[]> =>
-    apiClient.post<SyncLogSummaryItem[]>('/api/tushare/admin/sync-logs/summary'),
+  getSyncLogsSummary: (signal?: AbortSignal): Promise<SyncLogSummaryItem[]> =>
+    apiClient.post<SyncLogSummaryItem[]>('/api/tushare/admin/sync-logs/summary', undefined, signal),
 
   // ── 重试队列 ──
 
@@ -543,14 +566,19 @@ export const tushareSyncApi = {
     status?: TushareSyncRetryStatus,
     page?: number,
     pageSize?: number,
-    task?: string
+    task?: string,
+    signal?: AbortSignal
   ): Promise<PaginatedResult<RetryQueueItem>> =>
-    apiClient.post<PaginatedResult<RetryQueueItem>>('/api/tushare/admin/retry-queue', {
-      status,
-      page,
-      pageSize,
-      task,
-    }),
+    apiClient.post<PaginatedResult<RetryQueueItem>>(
+      '/api/tushare/admin/retry-queue',
+      {
+        status,
+        page,
+        pageSize,
+        task,
+      },
+      signal
+    ),
 
   /** 重置耗尽重试记录为 PENDING */
   resetRetryQueue: (task?: string): Promise<{ message: string; count: number }> =>

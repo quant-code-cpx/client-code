@@ -1,12 +1,15 @@
 import type { ResearchNote } from 'src/api/research-note';
 import type {
-  StoredResearchNoteDraft,
+  DraftEntry,
+  DraftScope,
   ResearchNoteDraftPayload,
 } from 'src/utils/research-note-draft-storage';
 
 import { useRef, useState, useEffect, useCallback } from 'react';
 
 import {
+  createDraftScope,
+  listNewNoteDrafts,
   readResearchNoteDraft,
   writeResearchNoteDraft,
   removeResearchNoteDraft,
@@ -14,9 +17,18 @@ import {
 
 import { updateNote, createNote } from 'src/api/research-note';
 
+import { validateNote } from './note-validation';
+
 // ----------------------------------------------------------------------
 
-export type AutosaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'offline';
+export type AutosaveStatus =
+  | 'idle'
+  | 'dirty'
+  | 'saving'
+  | 'saved'
+  | 'error'
+  | 'offline'
+  | 'invalid';
 
 export type AutosavePayload = ResearchNoteDraftPayload;
 
@@ -30,10 +42,7 @@ type Options = {
   debounceMs?: number;
 };
 
-type DraftLocation = {
-  userId: number;
-  scope: number | 'new';
-};
+type DraftLocation = DraftEntry & { userId: number };
 
 const DEBOUNCE_DEFAULT = 3000;
 
@@ -64,7 +73,9 @@ export function useNoteAutosave({
   const [status, setStatus] = useState<AutosaveStatus>('idle');
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [restorableDraft, setRestorableDraft] = useState<StoredResearchNoteDraft | null>(null);
+  const [restorableDrafts, setRestorableDrafts] = useState<DraftEntry[]>([]);
+  const [storageFailed, setStorageFailed] = useState(false);
+  const [newDraftScope] = useState(createDraftScope);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
@@ -75,12 +86,11 @@ export function useNoteAutosave({
   const debounceMsRef = useRef(debounceMs);
   const onCreatedRef = useRef(onCreated);
   const onRestoreRef = useRef(onRestore);
-  const lastSavedSnapshotRef = useRef<AutosavePayload>(clonePayload(initial));
   const currentPayloadRef = useRef<AutosavePayload>(clonePayload(initial));
   const currentRevisionRef = useRef(0);
   const savedRevisionRef = useRef(0);
   const noteIdRef = useRef<number | null>(noteId);
-  const draftScopeRef = useRef<number | 'new'>(noteId ?? 'new');
+  const draftScopeRef = useRef<DraftScope>(noteId ?? newDraftScope);
   const draftLocationsRef = useRef<DraftLocation[]>([]);
 
   enabledRef.current = enabled;
@@ -97,31 +107,33 @@ export function useNoteAutosave({
   }, []);
 
   const rememberDraftLocation = useCallback((location: DraftLocation) => {
-    if (
-      !draftLocationsRef.current.some(
-        (item) => item.userId === location.userId && item.scope === location.scope
-      )
-    ) {
-      draftLocationsRef.current.push(location);
-    }
+    draftLocationsRef.current = draftLocationsRef.current.filter(
+      (item) => item.userId !== location.userId || item.scope !== location.scope
+    );
+    draftLocationsRef.current.push(location);
   }, []);
 
   const persistDraftLocally = useCallback(
     (payload: AutosavePayload) => {
       const currentUserId = userIdRef.current;
-      if (currentUserId === null) return;
-      const location = { userId: currentUserId, scope: draftScopeRef.current };
-      rememberDraftLocation(location);
-      writeResearchNoteDraft(location.userId, location.scope, clonePayload(payload));
+      const scope = draftScopeRef.current;
+      const draft =
+        currentUserId == null
+          ? null
+          : writeResearchNoteDraft(currentUserId, scope, clonePayload(payload));
+      if (mountedRef.current) setStorageFailed(!draft);
+      if (currentUserId != null && draft)
+        rememberDraftLocation({ userId: currentUserId, scope, draft });
     },
     [rememberDraftLocation]
   );
 
   const clearDraftLocally = useCallback(() => {
     for (const location of draftLocationsRef.current) {
-      removeResearchNoteDraft(location.userId, location.scope);
+      removeResearchNoteDraft(location.userId, location.scope, location.draft);
     }
     draftLocationsRef.current = [];
+    if (mountedRef.current) setStorageFailed(false);
   }, []);
 
   const hasUnsavedChanges = useCallback(
@@ -163,7 +175,10 @@ export function useNoteAutosave({
 
         const payload = clonePayload(latestPayload);
         const revision = currentRevisionRef.current;
-        if (!payload.title.trim()) {
+        const validationError = validateNote(payload);
+        if (validationError) {
+          setStatusIfMounted('invalid');
+          setErrorIfMounted(validationError);
           persistDraftLocally(payload);
           return;
         }
@@ -173,7 +188,6 @@ export function useNoteAutosave({
 
         try {
           if (noteIdRef.current === null) {
-            const previousScope = draftScopeRef.current;
             const note = await createNote({
               title: payload.title.trim(),
               content: payload.content,
@@ -183,11 +197,6 @@ export function useNoteAutosave({
             });
             noteIdRef.current = note.id;
             draftScopeRef.current = note.id;
-            const currentUserId = userIdRef.current;
-            if (currentUserId !== null) {
-              rememberDraftLocation({ userId: currentUserId, scope: previousScope });
-              rememberDraftLocation({ userId: currentUserId, scope: note.id });
-            }
             if (mountedRef.current) onCreatedRef.current?.(note);
           } else {
             await updateNote({
@@ -200,7 +209,6 @@ export function useNoteAutosave({
             });
           }
 
-          lastSavedSnapshotRef.current = payload;
           savedRevisionRef.current = revision;
 
           if (!hasUnsavedChanges()) {
@@ -226,7 +234,13 @@ export function useNoteAutosave({
     } finally {
       if (inFlightRef.current === task) inFlightRef.current = null;
     }
-  }, [clearDraftLocally, hasUnsavedChanges, persistDraftLocally, rememberDraftLocation, setErrorIfMounted, setStatusIfMounted]);
+  }, [
+    clearDraftLocally,
+    hasUnsavedChanges,
+    persistDraftLocally,
+    setErrorIfMounted,
+    setStatusIfMounted,
+  ]);
 
   saveLoopRef.current = runSaveLoop;
 
@@ -255,6 +269,11 @@ export function useNoteAutosave({
         currentRevisionRef.current += 1;
       }
       if (!enabledRef.current) return;
+      const matchingDraft = restorableDrafts.find(
+        (entry) => entry.scope === draftScopeRef.current && isEqual(payload, entry.draft)
+      );
+      if (matchingDraft && userIdRef.current !== null)
+        rememberDraftLocation({ userId: userIdRef.current, ...matchingDraft });
       if (!hasUnsavedChanges()) {
         clearTimer();
         setStatusIfMounted('idle');
@@ -269,63 +288,92 @@ export function useNoteAutosave({
       }
       if (!inFlightRef.current) armTimer();
     },
-    [armTimer, clearTimer, hasUnsavedChanges, persistDraftLocally, setStatusIfMounted]
+    [
+      armTimer,
+      clearTimer,
+      hasUnsavedChanges,
+      persistDraftLocally,
+      rememberDraftLocation,
+      restorableDrafts,
+      setStatusIfMounted,
+    ]
   );
 
   const flush = useCallback(async (): Promise<void> => {
     clearTimer();
-    if (!enabledRef.current || !hasUnsavedChanges()) return;
+    if (!enabledRef.current) return;
+    const validationError = validateNote(currentPayloadRef.current);
+    if (validationError) {
+      setStatusIfMounted('invalid');
+      setErrorIfMounted(validationError);
+      if (hasUnsavedChanges()) persistDraftLocally(currentPayloadRef.current);
+      return;
+    }
+    if (!hasUnsavedChanges()) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setStatusIfMounted('offline');
       persistDraftLocally(currentPayloadRef.current);
       return;
     }
     await runSaveLoop();
-  }, [clearTimer, hasUnsavedChanges, persistDraftLocally, runSaveLoop, setStatusIfMounted]);
+  }, [
+    clearTimer,
+    hasUnsavedChanges,
+    persistDraftLocally,
+    runSaveLoop,
+    setErrorIfMounted,
+    setStatusIfMounted,
+  ]);
 
   useEffect(() => {
     noteIdRef.current = noteId;
-    draftScopeRef.current = noteId ?? 'new';
-    if (userId !== null) rememberDraftLocation({ userId, scope: draftScopeRef.current });
-  }, [noteId, rememberDraftLocation, userId]);
+    draftScopeRef.current = noteId ?? newDraftScope;
+  }, [noteId, newDraftScope]);
 
   useEffect(() => {
-    if (!enabled || userId === null) {
-      setRestorableDraft(null);
+    if (!enabled || userId === null || hasUnsavedChanges()) {
+      setRestorableDrafts([]);
       return;
     }
-    setRestorableDraft(readResearchNoteDraft(userId, noteId ?? 'new'));
-  }, [enabled, noteId, userId]);
+    if (noteId === null) {
+      setRestorableDrafts(listNewNoteDrafts(userId));
+      return;
+    }
+    const draft = readResearchNoteDraft(userId, noteId);
+    setRestorableDrafts(draft ? [{ scope: noteId, draft }] : []);
+  }, [enabled, hasUnsavedChanges, noteId, userId]);
 
   // 详情首次加载完成时建立 baseline；保存中或已有编辑时不能用外部值覆盖最新输入。
   useEffect(() => {
     if (inFlightRef.current || hasUnsavedChanges()) return;
     const payload = clonePayload(initial);
-    lastSavedSnapshotRef.current = payload;
     currentPayloadRef.current = payload;
     currentRevisionRef.current = 0;
     savedRevisionRef.current = 0;
     setStatus('idle');
   }, [hasUnsavedChanges, initial]);
 
-  const restoreDraft = useCallback(() => {
-    if (!restorableDraft) return;
-    const payload: AutosavePayload = {
-      title: restorableDraft.title,
-      content: restorableDraft.content,
-      tsCode: restorableDraft.tsCode,
-      tags: [...restorableDraft.tags],
-      isPinned: restorableDraft.isPinned,
-    };
-    onRestoreRef.current?.(payload);
-    setRestorableDraft(null);
-    schedule(payload);
-  }, [restorableDraft, schedule]);
+  const restoreDraft = useCallback(
+    (entry = restorableDrafts[0]) => {
+      if (!entry || userId === null) return;
+      const { title, content, tsCode, tags, isPinned } = entry.draft;
+      const payload = { title, content, tsCode, tags: [...tags], isPinned };
+      rememberDraftLocation({ userId, ...entry });
+      onRestoreRef.current?.(payload);
+      setRestorableDrafts([]);
+      schedule(payload);
+    },
+    [restorableDrafts, schedule, rememberDraftLocation, userId]
+  );
 
-  const discardDraft = useCallback(() => {
-    clearDraftLocally();
-    setRestorableDraft(null);
-  }, [clearDraftLocally]);
+  const discardDraft = useCallback(
+    (entry = restorableDrafts[0]) => {
+      if (!entry || userId === null) return;
+      removeResearchNoteDraft(userId, entry.scope, entry.draft);
+      setRestorableDrafts((current) => current.filter((item) => item !== entry));
+    },
+    [restorableDrafts, userId]
+  );
 
   // 隐藏时保留本地草稿；恢复可见或重新联网时立即续传，不启动并发请求。
   useEffect(() => {
@@ -371,20 +419,22 @@ export function useNoteAutosave({
 
   useEffect(() => {
     const handler = (event: BeforeUnloadEvent) => {
-      if (status === 'dirty' || status === 'saving' || status === 'error') {
+      if (hasUnsavedChanges()) {
         event.preventDefault();
         event.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
-  }, [status]);
+  }, [hasUnsavedChanges]);
 
   return {
     status,
     lastSavedAt,
     errorMsg,
-    restorableDraft,
+    restorableDraft: restorableDrafts[0]?.draft ?? null,
+    restorableDrafts,
+    storageFailed,
     schedule,
     flush,
     restoreDraft,

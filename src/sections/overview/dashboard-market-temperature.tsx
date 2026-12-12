@@ -1,11 +1,13 @@
-import type { SentimentResult, VolumeOverviewItem, ChangeDistributionResult } from 'src/api/market';
+import type { SentimentResult, VolumeOverviewItem, MarketBreadthResult } from 'src/api/market';
 
 import { useState, useEffect } from 'react';
 import { varAlpha } from 'minimal-shared/utils';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Skeleton from '@mui/material/Skeleton';
 import { useTheme } from '@mui/material/styles';
@@ -15,7 +17,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 
 import { fNumber, fShortenNumber } from 'src/utils/format-number';
 
-import { fetchSentiment, fetchVolumeOverview, fetchChangeDistribution } from 'src/api/market';
+import { fetchSentiment, fetchMarketBreadth, fetchVolumeOverview } from 'src/api/market';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -92,7 +94,7 @@ function SentimentGauge({
         <Typography variant="subtitle1" sx={{ color: sentimentColor, fontWeight: 700 }}>
           {sentimentLabel}
         </Typography>
-        <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+        <Typography variant="caption" sx={{ color: 'text.muted' }}>
           情绪指数
         </Typography>
       </Box>
@@ -121,10 +123,10 @@ function SentimentGauge({
       {/* Counts */}
       <Stack direction="row" justifyContent="space-between">
         <Stack alignItems="center" spacing={0.5}>
-          <Typography variant="body2" sx={{ color: 'error.main', fontWeight: 700 }}>
+          <Typography variant="body2" sx={{ color: 'text.rise', fontWeight: 700 }}>
             {fNumber(rise)}
           </Typography>
-          <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 12 }}>
+          <Typography variant="caption" sx={{ color: 'text.muted', fontSize: 12 }}>
             上涨
           </Typography>
         </Stack>
@@ -132,15 +134,15 @@ function SentimentGauge({
           <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 700 }}>
             {fNumber(flat)}
           </Typography>
-          <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 12 }}>
+          <Typography variant="caption" sx={{ color: 'text.muted', fontSize: 12 }}>
             平盘
           </Typography>
         </Stack>
         <Stack alignItems="center" spacing={0.5}>
-          <Typography variant="body2" sx={{ color: 'success.main', fontWeight: 700 }}>
+          <Typography variant="body2" sx={{ color: 'text.fall', fontWeight: 700 }}>
             {fNumber(fall)}
           </Typography>
-          <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 12 }}>
+          <Typography variant="caption" sx={{ color: 'text.muted', fontSize: 12 }}>
             下跌
           </Typography>
         </Stack>
@@ -164,48 +166,53 @@ export function DashboardMarketTemperature({
   const theme = useTheme();
   const [sentiment, setSentiment] = useState<SentimentResult | null>(null);
   const [volume, setVolume] = useState<VolumeOverviewItem[] | null>(null);
-  const [changeData, setChangeData] = useState<ChangeDistributionResult | null>(null);
+  const [changeData, setChangeData] = useState<MarketBreadthResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failures, setFailures] = useState<string[]>([]);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
-    Promise.allSettled([
-      fetchSentiment(),
-      fetchVolumeOverview({ days: 10 }),
-      fetchChangeDistribution(),
-    ])
+    Promise.allSettled([fetchSentiment(), fetchVolumeOverview({ days: 10 }), fetchMarketBreadth()])
       .then(([sentimentResult, volumeResult, changeResult]) => {
+        if (cancelled) return;
+        setFailures([
+          ...(sentimentResult.status === 'rejected' ? ['市场情绪'] : []),
+          ...(volumeResult.status === 'rejected' ? ['成交额'] : []),
+          ...(changeResult.status === 'rejected' ? ['涨跌停'] : []),
+        ]);
         const nextSentiment = sentimentResult.status === 'fulfilled' ? sentimentResult.value : null;
         setSentiment(nextSentiment);
-        setVolume(volumeResult.status === 'fulfilled' ? (volumeResult.value.data ?? []) : []);
+        setVolume(volumeResult.status === 'fulfilled' ? (volumeResult.value?.data ?? []) : []);
         setChangeData(changeResult.status === 'fulfilled' ? changeResult.value : null);
-        if (nextSentiment?.tradeDate) onTradeDateResolved?.(nextSentiment.tradeDate);
+        const date =
+          nextSentiment?.tradeDate ||
+          (changeResult.status === 'fulfilled' ? changeResult.value?.tradeDate : null);
+        if (date) onTradeDateResolved?.(date);
       })
-      .finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey]);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey, attempt, onTradeDateResolved]);
 
   if (loading) {
     return <Skeleton variant="rounded" height={320} />;
   }
 
-  if (!sentiment) return null;
-
-  const rise = sentiment.bigRise + sentiment.rise;
-  const flat = sentiment.flat;
-  const fall = sentiment.bigFall + sentiment.fall;
-  const total = sentiment.total || rise + flat + fall;
-
-  // Volume comparison: latest vs 5-day avg
-  const volItems = volume ?? [];
-  const latestVol = volItems.length > 0 ? volItems[volItems.length - 1].totalAmount : 0;
+  const latestVol = volume?.at(-1)?.totalAmount ?? null;
+  const prior = volume?.slice(0, -1) ?? [];
   const avgVol =
-    volItems.length > 1
-      ? volItems.slice(0, -1).reduce((sum, v) => sum + v.totalAmount, 0) / (volItems.length - 1)
-      : latestVol;
-  const volChange = avgVol > 0 ? ((latestVol - avgVol) / avgVol) * 100 : 0;
-  const volumeAvgDays = Math.max(0, volItems.length - 1);
-  const volumeProgress = avgVol > 0 ? Math.min(100, (latestVol / (avgVol * 2)) * 100) : 0;
+    prior.length && prior.every((row) => Number.isFinite(row.totalAmount))
+      ? prior.reduce((sum, row) => sum + row.totalAmount, 0) / prior.length
+      : null;
+  const volChange =
+    latestVol != null && avgVol != null && avgVol > 0
+      ? ((latestVol - avgVol) / avgVol) * 100
+      : null;
 
   return (
     <Card sx={{ height: '100%' }}>
@@ -216,7 +223,27 @@ export function DashboardMarketTemperature({
       />
 
       <Box sx={{ px: 3, pb: 2.5 }}>
-        <SentimentGauge rise={rise} flat={flat} fall={fall} total={total} />
+        {failures.length > 0 && (
+          <Alert
+            severity="warning"
+            sx={{ mb: 1.5 }}
+            action={<Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>}
+          >
+            {failures.join('、')}加载失败
+          </Alert>
+        )}
+        {sentiment && sentiment.total > 0 ? (
+          <SentimentGauge
+            rise={sentiment.bigRise + sentiment.rise}
+            flat={sentiment.flat}
+            fall={sentiment.bigFall + sentiment.fall}
+            total={sentiment.total}
+          />
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            暂无市场情绪数据
+          </Typography>
+        )}
 
         {/* Volume indicator */}
         <Box
@@ -233,59 +260,47 @@ export function DashboardMarketTemperature({
             </Typography>
             <Stack direction="row" alignItems="center" spacing={0.5}>
               <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                {fShortenNumber(latestVol * 1e8)}
+                {latestVol != null ? fShortenNumber(latestVol * 1e8) : '—'}
               </Typography>
-              <Typography
-                variant="caption"
+              {volChange != null && (
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color:
+                      volChange > 0 ? 'text.rise' : volChange < 0 ? 'text.fall' : 'text.secondary',
+                    fontWeight: 600,
+                  }}
+                >
+                  {volChange > 0 ? '↑' : volChange < 0 ? '↓' : ''}
+                  {Math.abs(volChange).toFixed(1)}%
+                </Typography>
+              )}
+            </Stack>
+          </Stack>
+          {volChange != null && avgVol != null && (
+            <>
+              <LinearProgress
+                aria-label="全A成交额相对历史均值的两倍"
+                variant="determinate"
+                value={Math.min(100, Math.max(0, 50 + volChange / 2))}
                 sx={{
-                  color: volChange >= 0 ? 'error.main' : 'success.main',
-                  fontWeight: 600,
-                  fontSize: 12,
+                  mt: 1,
+                  height: 4,
+                  borderRadius: 1,
+                  '& .MuiLinearProgress-bar': {
+                    bgcolor: volChange > 0 ? 'error.main' : 'text.secondary',
+                  },
                 }}
-              >
-                {volChange >= 0 ? '↑' : '↓'}
-                {Math.abs(volChange).toFixed(1)}%
-              </Typography>
-            </Stack>
-          </Stack>
-          <LinearProgress
-            variant="determinate"
-            value={volumeProgress}
-            sx={{
-              mt: 1,
-              height: 4,
-              borderRadius: 1,
-              bgcolor: varAlpha(theme.vars.palette.text.disabledChannel, 0.12),
-              '& .MuiLinearProgress-bar': {
-                borderRadius: 1,
-                bgcolor: latestVol > avgVol ? 'error.main' : 'text.secondary',
-              },
-            }}
-          />
-          <Stack
-            direction="row"
-            justifyContent="space-between"
-            alignItems="flex-end"
-            sx={{ mt: 0.5 }}
-          >
-            <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 12 }}>
-              0
-            </Typography>
-            <Stack alignItems="flex-end" spacing={0}>
+              />
               <Typography
                 variant="caption"
-                sx={{ color: 'text.disabled', fontSize: 12, lineHeight: 1.3 }}
+                color="text.secondary"
+                sx={{ display: 'block', textAlign: 'right', mt: 0.5 }}
               >
-                近{volumeAvgDays}日均量×2
+                前 {prior.length} 日均额 × 2 ≈ {fShortenNumber(avgVol * 2 * 1e8)}
               </Typography>
-              <Typography
-                variant="caption"
-                sx={{ color: 'text.disabled', fontSize: 12, lineHeight: 1.3 }}
-              >
-                ≈ {fShortenNumber(avgVol * 2 * 1e8)}
-              </Typography>
-            </Stack>
-          </Stack>
+            </>
+          )}
         </Box>
 
         {/* 涨跌停统计 */}
@@ -308,11 +323,15 @@ export function DashboardMarketTemperature({
               <Stack alignItems="center" spacing={0.5}>
                 <Typography
                   variant="h6"
-                  sx={{ fontWeight: 800, color: 'error.main', lineHeight: 1 }}
+                  sx={{ fontWeight: 800, color: 'text.rise', lineHeight: 1 }}
                 >
-                  {fNumber(changeData.limitUp)}
+                  {changeData.limitListStatus === 'STALE'
+                    ? '未更新'
+                    : changeData.limitListStatus === 'MISSING' || changeData.limitUp == null
+                      ? '—'
+                      : fNumber(changeData.limitUp)}
                 </Typography>
-                <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 12 }}>
+                <Typography variant="caption" sx={{ color: 'text.muted', fontSize: 12 }}>
                   涨停
                 </Typography>
               </Stack>
@@ -320,11 +339,15 @@ export function DashboardMarketTemperature({
               <Stack alignItems="center" spacing={0.5}>
                 <Typography
                   variant="h6"
-                  sx={{ fontWeight: 800, color: 'success.main', lineHeight: 1 }}
+                  sx={{ fontWeight: 800, color: 'text.fall', lineHeight: 1 }}
                 >
-                  {fNumber(changeData.limitDown)}
+                  {changeData.limitListStatus === 'STALE'
+                    ? '未更新'
+                    : changeData.limitListStatus === 'MISSING' || changeData.limitDown == null
+                      ? '—'
+                      : fNumber(changeData.limitDown)}
                 </Typography>
-                <Typography variant="caption" sx={{ color: 'text.disabled', fontSize: 12 }}>
+                <Typography variant="caption" sx={{ color: 'text.muted', fontSize: 12 }}>
                   跌停
                 </Typography>
               </Stack>

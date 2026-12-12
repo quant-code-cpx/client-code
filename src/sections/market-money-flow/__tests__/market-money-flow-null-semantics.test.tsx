@@ -121,17 +121,21 @@ describe('市场资金流空值语义', () => {
           netAmount: null,
           cumulativeNet: 100_000_000,
         },
+        {
+          tradeDate: '20260809',
+          pctChange: null,
+          netAmount: -300_000,
+          cumulativeNet: 99_700_000,
+        },
       ],
     });
 
-    renderWithProviders(
-      <SectorFlowTrendChart tsCode="BK001" sectorName="BK001" days={20} open />
-    );
+    renderWithProviders(<SectorFlowTrendChart tsCode="BK001" sectorName="BK001" days={20} open />);
 
     await screen.findByTestId('market-money-flow-chart');
     expect(latestChartProps().series).toEqual([
-      { name: '每日净流入', type: 'column', data: [null] },
-      { name: '累计净流入', type: 'line', data: [1] },
+      { name: '每日净流入', type: 'column', data: [null, -0.003] },
+      { name: '累计净流入', type: 'line', data: [1, 0.997] },
     ]);
   });
 
@@ -145,7 +149,7 @@ describe('市场资金流空值语义', () => {
           name: null,
           pctChange: null,
           close: null,
-          netAmount: null,
+          netAmount: 1_000_000,
           netAmountRate: null,
           buyElgAmount: null,
           buyLgAmount: null,
@@ -160,7 +164,7 @@ describe('市场资金流空值语义', () => {
 
     const row = await screen.findByRole('button', { name: '选择板块 BK.NULL' });
     expect(within(row).getByText('BK.NULL')).toBeInTheDocument();
-    expect(within(row).getAllByText('—')).toHaveLength(3);
+    expect(within(row).getAllByText('—')).toHaveLength(2);
     expect(within(row).getByLabelText(/超大单: —/)).toBeEmptyDOMElement();
   });
 
@@ -195,12 +199,7 @@ describe('市场资金流空值语义', () => {
     });
 
     renderWithProviders(
-      <StockFlowDetailDialog
-        open
-        tsCode="600000.SH"
-        stockName="浦发银行"
-        onClose={vi.fn()}
-      />
+      <StockFlowDetailDialog open tsCode="600000.SH" stockName="浦发银行" onClose={vi.fn()} />
     );
 
     await waitFor(() => expect(screen.getAllByText('2026-08-08').length).toBeGreaterThan(0));

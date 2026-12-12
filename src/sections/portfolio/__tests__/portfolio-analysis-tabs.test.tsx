@@ -4,6 +4,7 @@ import type { DriftDetectionResponse, PortfolioPerformanceResponse } from 'src/a
 import dayjs from 'dayjs';
 import { act, screen, within } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 const { mockDetectDrift, mockGetPerformance } = vi.hoisted(() => ({
@@ -37,39 +38,12 @@ vi.mock('src/components/date-picker', () => ({
     </button>
   ),
 }));
-vi.mock('src/components/stock-search-autocomplete', () => ({
-  StockSearchAutocomplete: ({ onChange }: { onChange: (item: unknown) => void }) => (
-    <button
-      type="button"
-      onClick={() =>
-        onChange({
-          tsCode: '000905.SH',
-          symbol: '000905',
-          name: '中证500',
-          market: null,
-          industry: null,
-          listStatus: null,
-        })
-      }
-    >
-      选择中证500
-    </button>
-  ),
-}));
 vi.mock('src/components/label', () => ({
   Label: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
 
 import { PortfolioDriftTab } from '../portfolio-drift-tab';
 import { PortfolioPerformanceTab } from '../portfolio-performance-tab';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
 
 const performance: PortfolioPerformanceResponse = {
   portfolioId: 'portfolio-1',
@@ -153,7 +127,8 @@ describe('PortfolioPerformanceTab', () => {
 
     await user.click(screen.getByRole('button', { name: '设置开始日期' }));
     await user.click(screen.getByRole('button', { name: '设置结束日期' }));
-    await user.click(screen.getByRole('button', { name: '选择中证500' }));
+    await user.click(screen.getByRole('combobox', { name: '基准指数' }));
+    await user.click(await screen.findByRole('option', { name: /中证500/ }));
     await user.click(screen.getByRole('button', { name: '查询' }));
 
     expect(mockGetPerformance).toHaveBeenCalledWith({

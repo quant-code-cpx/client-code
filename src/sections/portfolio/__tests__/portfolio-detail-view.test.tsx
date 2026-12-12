@@ -167,10 +167,27 @@ beforeEach(() => {
   mockGetPortfolioDetail.mockResolvedValue(detail);
   mockGetPnlToday.mockResolvedValue(pnlToday);
   mockUpdatePortfolio.mockResolvedValue({});
-  mockDeletePortfolio.mockResolvedValue({ message: 'ok' });
+  mockDeletePortfolio.mockResolvedValue({ success: true });
 });
 
 describe('PortfolioDetailView', () => {
+  it('持仓缺价时不把部分估值当成总资产和巨额亏损，保留已知现金', async () => {
+    mockGetPortfolioDetail.mockResolvedValue({
+      ...detail,
+      summary: {
+        ...detail.summary,
+        totalAssets: 990000,
+        totalPnl: -10000,
+        qualityFlags: ['POSITION_PRICE_MISSING'],
+      },
+    });
+    renderView();
+    expect(await screen.findByText(/持仓缺少报价/)).toBeVisible();
+    expect(screen.queryByText('精确账本')).toBeNull();
+    expect(screen.getAllByText('¥990,000')).toHaveLength(1);
+    expect(screen.queryByText('-¥10,000')).toBeNull();
+  });
+
   it('详情与今日盈亏并行请求，PnL partial 失败不阻断且持仓刷新重拉全局数据', async () => {
     mockGetPnlToday.mockRejectedValue(new Error('pnl unavailable'));
     const { user } = renderView();

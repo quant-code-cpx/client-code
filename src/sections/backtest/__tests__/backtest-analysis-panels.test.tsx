@@ -29,7 +29,9 @@ vi.mock('src/api/backtest', () => ({
 vi.mock('src/components/chart', () => ({
   useChart: (options: unknown) => options,
   Chart: ({ type, series }: { type: string; series: Array<{ name: string }> }) => (
-    <div>图表：{type} / {series.map((item) => item.name).join(',')}</div>
+    <div>
+      图表：{type} / {series.map((item) => item.name).join(',')}
+    </div>
   ),
 }));
 
@@ -116,33 +118,39 @@ const attributionResult: BrinsonAttributionResponse = {
   runId: 'run-1',
   granularity: 'MONTHLY',
   industryLevel: 'L1',
-  cumulative: {
-    totalAllocationEffect: 0.02,
-    totalSelectionEffect: -0.01,
-    totalInteractionEffect: 0,
-    totalActiveReturn: 0.01,
-  },
+  startDate: '2026-07-01',
+  endDate: '2026-07-31',
+  benchmarkTsCode: '000300.SH',
+  portfolioReturn: 0.05,
+  benchmarkReturn: 0.04,
+  totalAllocationEffect: 0.02,
+  totalSelectionEffect: -0.01,
+  totalInteractionEffect: 0,
+  excessReturn: 0.01,
   periods: [
     {
-      periodLabel: '2026-07',
-      totalAllocationEffect: 0.02,
-      totalSelectionEffect: -0.01,
-      totalInteractionEffect: 0,
-      totalActiveReturn: 0.01,
-      industries: [
-        {
-          industryCode: '801780',
-          industryName: '银行',
-          portfolioWeight: 0.2,
-          benchmarkWeight: 0.15,
-          portfolioReturn: 0.08,
-          benchmarkReturn: 0.04,
-          allocationEffect: 0.01,
-          selectionEffect: 0.008,
-          interactionEffect: 0.002,
-          totalEffect: 0.02,
-        },
-      ],
+      startDate: '2026-07-01',
+      endDate: '2026-07-31',
+      portfolioReturn: 0.05,
+      benchmarkReturn: 0.04,
+      allocationEffect: 0.02,
+      selectionEffect: -0.01,
+      interactionEffect: 0,
+      excessReturn: 0.01,
+    },
+  ],
+  industries: [
+    {
+      industryCode: '801780',
+      industryName: '银行',
+      portfolioWeight: 0.2,
+      benchmarkWeight: 0.15,
+      portfolioReturn: 0.08,
+      benchmarkReturn: 0.04,
+      allocationEffect: 0.01,
+      selectionEffect: 0.008,
+      interactionEffect: 0.002,
+      totalEffect: 0.02,
     },
   ],
 };
@@ -331,7 +339,7 @@ describe('BacktestCostSensitivityPanel', () => {
 describe('BacktestAttributionPanel', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('以明确基准/频率请求 Brinson 归因，并下钻行业权重与收益', async () => {
+  it('以明确基准/频率请求 Brinson 归因，并查看区间行业权重与收益', async () => {
     vi.mocked(runAttribution).mockResolvedValue(attributionResult);
     const { user } = renderWithProviders(<BacktestAttributionPanel runId="run-1" />);
 
@@ -343,15 +351,26 @@ describe('BacktestAttributionPanel', () => {
       granularity: 'MONTHLY',
     });
     expect(await screen.findByText('配置效应（累计）')).toBeInTheDocument();
-    expect(screen.getAllByText('2.00%').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('+2.00%').length).toBeGreaterThan(0);
     expect(screen.getAllByText('-1.00%')).toHaveLength(2);
 
-    await user.click(screen.getByRole('button', { name: '展开详情' }));
+    expect(screen.getByText('2026-07-01 至 2026-07-31')).toBeInTheDocument();
     expect(await screen.findByText('银行')).toBeInTheDocument();
     expect(screen.getByText('20.00%')).toBeInTheDocument();
     expect(screen.getByText('15.00%')).toBeInTheDocument();
   });
 
+  it('空结果不把零当成有效归因', async () => {
+    vi.mocked(runAttribution).mockResolvedValue({
+      ...attributionResult,
+      periods: [],
+      industries: [],
+    });
+    const { user } = renderWithProviders(<BacktestAttributionPanel runId="run-1" />);
+    await user.click(screen.getByRole('button', { name: '运行归因' }));
+    expect(await screen.findByText('所选区间暂无可用归因数据')).toBeInTheDocument();
+    expect(screen.queryByText('配置效应（累计）')).not.toBeInTheDocument();
+  });
   it('错误后恢复重试入口', async () => {
     vi.mocked(runAttribution).mockRejectedValue(new Error('行业映射缺失'));
     const { user } = renderWithProviders(<BacktestAttributionPanel runId="run-1" />);

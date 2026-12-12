@@ -1,5 +1,7 @@
 import type { Theme } from '@mui/material/styles';
 
+import { getContrastRatio } from '@mui/material/styles';
+
 import { createTheme } from '../create-theme';
 import { themePresets, isThemePresetKey, defaultThemePreset } from '../theme-presets';
 
@@ -14,9 +16,16 @@ type ResolvedScheme = {
     grey: Record<string, string>;
     divider: string;
     background: { paper: string; default: string; neutral: string };
-    text: { primary: string; secondary: string; disabled: string };
+    text: {
+      primary: string;
+      secondary: string;
+      disabled: string;
+      rise: string;
+      fall: string;
+      muted: string;
+    };
   };
-  customShadows: { card: string };
+  customShadows: Record<string, string>;
 };
 
 type CardVariant = 'elevation' | 'outlined';
@@ -43,9 +52,7 @@ function resolveCardRootStyles(theme: Theme, variant?: CardVariant) {
   const baseStyles = (cardRoot[0] as CardRootStyleResolver)(props);
   const presetLayer = cardRoot[1];
   const presetStyles =
-    typeof presetLayer === 'function'
-      ? (presetLayer as CardRootStyleResolver)(props)
-      : presetLayer;
+    typeof presetLayer === 'function' ? (presetLayer as CardRootStyleResolver)(props) : presetLayer;
 
   if (!presetStyles || typeof presetStyles !== 'object' || Array.isArray(presetStyles)) {
     throw new Error('Card preset styles are missing');
@@ -55,6 +62,22 @@ function resolveCardRootStyles(theme: Theme, variant?: CardVariant) {
 }
 
 describe('theme presets', () => {
+  it.each(themePresets)(
+    '细小行情数字与辅助文字在 $value 的两种卡片底色上均清晰可读',
+    ({ themeOverrides }) => {
+      const schemes = getResolvedSchemes(createTheme({ themePresetOverrides: themeOverrides }));
+      for (const { palette } of [schemes.light, schemes.dark]) {
+        const { rise, fall, muted } = palette.text;
+        for (const color of [rise, fall, muted]) {
+          expect(getContrastRatio(color, palette.background.paper)).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(rise).not.toBe(fall);
+        expect(parseInt(rise.slice(1, 3), 16)).toBeGreaterThan(parseInt(rise.slice(3, 5), 16));
+        expect(parseInt(fall.slice(3, 5), 16)).toBeGreaterThan(parseInt(fall.slice(1, 3), 16));
+      }
+    }
+  );
+
   it('retains all preset keys, the default preset, and both color schemes', () => {
     expect(defaultThemePreset).toBe('classic-blue');
     expect(themePresets.map(({ value }) => value)).toEqual([
@@ -72,7 +95,27 @@ describe('theme presets', () => {
       const schemes = getResolvedSchemes(createTheme({ themePresetOverrides: themeOverrides }));
 
       (['light', 'dark'] as const).forEach((colorScheme) => {
-        expect(schemes[colorScheme].customShadows.card).toBeTruthy();
+        const shadows = schemes[colorScheme].customShadows;
+        for (const key of [
+          'z1',
+          'z4',
+          'z8',
+          'z12',
+          'z16',
+          'z20',
+          'z24',
+          'card',
+          'dropdown',
+          'primary',
+          'secondary',
+          'info',
+          'success',
+          'warning',
+          'error',
+        ]) {
+          expect(shadows[key]).toContain('rgba(');
+        }
+        expect(shadows.dialog).toBe('-40px 40px 80px -8px rgba(0 0 0 / 0.24)');
         expect(schemes[colorScheme].palette.divider).toBeTruthy();
         expect(schemes[colorScheme].palette.primary.main).toBeTruthy();
         expect(schemes[colorScheme].palette.secondary.main).toBeTruthy();

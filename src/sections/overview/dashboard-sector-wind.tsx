@@ -24,13 +24,7 @@ import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
 
-function SectorBar({
-  value,
-  maxAbs,
-}: {
-  value: number | null;
-  maxAbs: number;
-}) {
+function SectorBar({ value, maxAbs }: { value: number | null; maxAbs: number }) {
   const pct =
     value == null ? null : maxAbs > 0 ? Math.min(100, (Math.abs(value) / maxAbs) * 100) : 0;
   const isPositive = value != null && value > 0;
@@ -152,7 +146,7 @@ export function DashboardSectorWind({ refreshKey }: { refreshKey?: number }) {
         {/* Top movers by pctChange */}
         <Typography
           variant="caption"
-          sx={{ color: 'text.disabled', fontWeight: 600, mb: 1, display: 'block', fontSize: 12 }}
+          sx={{ color: 'text.muted', fontWeight: 600, mb: 1, display: 'block', fontSize: 12 }}
         >
           涨跌幅领先
         </Typography>
@@ -199,9 +193,9 @@ export function DashboardSectorWind({ refreshKey }: { refreshKey?: number }) {
                       s.pctChange == null
                         ? 'text.secondary'
                         : isPos
-                          ? 'error.main'
+                          ? 'text.rise'
                           : isNeg
-                            ? 'success.main'
+                            ? 'text.fall'
                             : 'text.secondary',
                     minWidth: 48,
                     textAlign: 'right',
@@ -219,7 +213,7 @@ export function DashboardSectorWind({ refreshKey }: { refreshKey?: number }) {
         {/* Top movers by capital flow */}
         <Typography
           variant="caption"
-          sx={{ color: 'text.disabled', fontWeight: 600, mb: 0.75, display: 'block', fontSize: 12 }}
+          sx={{ color: 'text.muted', fontWeight: 600, mb: 0.75, display: 'block', fontSize: 12 }}
         >
           主力净流入领先
         </Typography>
@@ -266,9 +260,9 @@ export function DashboardSectorWind({ refreshKey }: { refreshKey?: number }) {
                       s.netAmount == null
                         ? 'text.secondary'
                         : isPos
-                          ? 'error.main'
+                          ? 'text.rise'
                           : isNeg
-                            ? 'success.main'
+                            ? 'text.fall'
                             : 'text.secondary',
                     minWidth: 52,
                     textAlign: 'right',
@@ -276,7 +270,7 @@ export function DashboardSectorWind({ refreshKey }: { refreshKey?: number }) {
                 >
                   {s.netAmount == null
                     ? '—'
-                    : `${isPos ? '+' : ''}${fShortenNumber(Math.abs(s.netAmount))}`}
+                    : `${isPos ? '+' : isNeg ? '-' : ''}${fShortenNumber(Math.abs(s.netAmount))}`}
                 </Typography>
               </Stack>
             );

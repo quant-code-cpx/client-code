@@ -25,13 +25,15 @@ import { RouterLink } from 'src/routes/components';
 
 import { fDateTime } from 'src/utils/format-time';
 
+import { WATCHLIST_BATCH_LIMIT } from 'src/api/watchlist-limits';
+
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
+import { StockWatchlistBatchDialog } from 'src/components/stock-watchlist-batch-dialog';
 
 import { AnomalyEmptyState } from './anomaly-empty-state';
 import { ANOMALY_PAGE_SIZE_OPTIONS } from './use-anomaly-monitor-state';
-import { AnomalyAddWatchlistDialog } from './anomaly-add-watchlist-dialog';
 import {
   fmtTradeDate,
   getSeverityMeta,
@@ -56,6 +58,7 @@ type Props = {
   onPageSizeChange: (pageSize: number) => void;
   onClearFilter: () => void;
   onSwitchLatest: () => void;
+  scanning?: boolean;
   onScan: () => void;
   onRetry: () => void;
   onOpenDetail: (anomaly: MarketAnomaly) => void;
@@ -74,6 +77,7 @@ export function AnomalyTableWorkbench({
   onPageSizeChange,
   onClearFilter,
   onSwitchLatest,
+  scanning,
   onScan,
   onRetry,
   onOpenDetail,
@@ -161,11 +165,17 @@ export function AnomalyTableWorkbench({
           }}
         >
           <Typography variant="body2">已选 {selectedTsCodes.length} 只股票</Typography>
+          {selectedTsCodes.length > WATCHLIST_BATCH_LIMIT && (
+            <Typography color="warning.main" variant="body2">
+              每次最多加入 {WATCHLIST_BATCH_LIMIT} 只，请减少选择。
+            </Typography>
+          )}
           <Box sx={{ flex: 1 }} />
           <Button
             size="small"
             variant="outlined"
             startIcon={<Iconify icon="solar:cart-3-bold" width={16} />}
+            disabled={selectedTsCodes.length > WATCHLIST_BATCH_LIMIT || loading}
             onClick={() => setWatchlistDialogOpen(true)}
           >
             加入自选股
@@ -191,6 +201,7 @@ export function AnomalyTableWorkbench({
               <TableRow>
                 <TableCell padding="checkbox">
                   <Checkbox
+                    slotProps={{ input: { 'aria-label': '全选当前页异动' } }}
                     size="small"
                     indeterminate={someSelected && !allSelected}
                     checked={allSelected}
@@ -245,6 +256,9 @@ export function AnomalyTableWorkbench({
                     >
                       <TableCell padding="checkbox">
                         <Checkbox
+                          slotProps={{
+                            input: { 'aria-label': `选择异动 ${item.tsCode} ${cfg.label}` },
+                          }}
                           size="small"
                           checked={isSelected}
                           onChange={() => toggleOne(item.id)}
@@ -393,6 +407,7 @@ export function AnomalyTableWorkbench({
           variant={hasFilters ? 'filter' : 'no-data'}
           onClearFilter={hasFilters ? onClearFilter : undefined}
           onSwitchLatest={onSwitchLatest}
+          scanning={scanning}
           onScan={onScan}
           showScan={isAdmin}
         />
@@ -411,7 +426,8 @@ export function AnomalyTableWorkbench({
         sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }}
       />
 
-      <AnomalyAddWatchlistDialog
+      <StockWatchlistBatchDialog
+        closeOnSuccess
         open={watchlistDialogOpen}
         tsCodes={selectedTsCodes}
         onClose={() => setWatchlistDialogOpen(false)}

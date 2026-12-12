@@ -63,7 +63,10 @@ describe('factor analysis POST contracts', () => {
   verifyRouteContracts([
     {
       name: 'loads the factor library with an explicit empty body',
-      invoke: () => factorApi.library(),
+      invoke: () => {
+        vi.mocked(apiClient.post).mockResolvedValueOnce({ categories: [] });
+        return factorApi.library();
+      },
       expectedArgs: ['/api/factor/library', {}],
     },
     {
@@ -179,15 +182,13 @@ describe('factor analysis POST contracts', () => {
       ],
     },
     {
-      name: 'keeps screening conditions and result evidence flags in the body',
+      name: 'sends only supported screening fields in the body',
       invoke: () =>
         factorApi.screening({
           conditions: [{ factorName: 'roe_ttm', operator: 'gte', value: 12 }],
           tradeDate: '20260810',
           page: 1,
           pageSize: 20,
-          withSummary: true,
-          withDiagnostics: true,
         }),
       expectedArgs: [
         '/api/factor/screening',
@@ -196,8 +197,6 @@ describe('factor analysis POST contracts', () => {
           tradeDate: '20260810',
           page: 1,
           pageSize: 20,
-          withSummary: true,
-          withDiagnostics: true,
         },
       ],
     },
@@ -414,13 +413,16 @@ describe('report command POST contracts', () => {
       ],
     },
     {
-      name: 'lists completed reports with pagination in the body',
-      invoke: () => listReports({ page: 2, pageSize: 20, statuses: ['COMPLETED'] }),
-      expectedArgs: ['/api/report/list', { page: 2, pageSize: 20, statuses: ['COMPLETED'] }],
+      name: 'lists reports by type with pagination in the body',
+      invoke: () => listReports({ page: 2, pageSize: 20, type: 'BACKTEST' }),
+      expectedArgs: ['/api/report/list', { page: 2, pageSize: 20, type: 'BACKTEST' }],
     },
     {
       name: 'deletes a report by body ID',
-      invoke: () => deleteReport({ reportId: 'report-1' }),
+      invoke: () => {
+        vi.mocked(apiClient.post).mockResolvedValueOnce({ deleted: true });
+        return deleteReport({ reportId: 'report-1' });
+      },
       expectedArgs: ['/api/report/delete', { reportId: 'report-1' }],
     },
   ]);

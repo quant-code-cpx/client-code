@@ -18,6 +18,7 @@ import TableSortLabel from '@mui/material/TableSortLabel';
 import { RouterLink } from 'src/routes/components';
 
 import { fToNow } from 'src/utils/format-time';
+import { compareNullableNumber } from 'src/utils/compare-nullable-number';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -31,17 +32,29 @@ type SortField = 'name' | 'version' | 'totalReturn' | 'sharpeRatio' | 'maxDrawdo
 
 interface StrategyTableProps {
   strategies: Strategy[];
+  page?: number;
+  pageSize?: number;
+  resetPage?: () => void;
   onView: (id: string) => void;
   onClone: (strategy: Strategy) => void;
   onDelete: (strategy: Strategy) => void;
 }
 
-export function StrategyTable({ strategies, onView, onClone, onDelete }: StrategyTableProps) {
+export function StrategyTable({
+  strategies,
+  page = 1,
+  pageSize = strategies.length,
+  resetPage,
+  onView,
+  onClone,
+  onDelete,
+}: StrategyTableProps) {
   const [order, setOrder] = useState<'asc' | 'desc'>('desc');
   const [orderBy, setOrderBy] = useState<SortField>('updatedAt');
 
   const handleSort = useCallback(
     (field: SortField) => {
+      resetPage?.();
       if (orderBy === field) {
         setOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
       } else {
@@ -49,7 +62,7 @@ export function StrategyTable({ strategies, onView, onClone, onDelete }: Strateg
         setOrder('desc');
       }
     },
-    [orderBy]
+    [orderBy, resetPage]
   );
 
   const sorted = [...strategies].sort((a, b) => {
@@ -60,23 +73,12 @@ export function StrategyTable({ strategies, onView, onClone, onDelete }: Strateg
       case 'version':
         return dir * (a.version - b.version);
       case 'totalReturn':
-        return (
-          dir *
-          ((a.lastRunSummary?.totalReturn ?? -Infinity) -
-            (b.lastRunSummary?.totalReturn ?? -Infinity))
-        );
       case 'sharpeRatio':
-        return (
-          dir *
-          ((a.lastRunSummary?.sharpeRatio ?? -Infinity) -
-            (b.lastRunSummary?.sharpeRatio ?? -Infinity))
-        );
-      case 'maxDrawdown':
-        return (
-          dir *
-          ((a.lastRunSummary?.maxDrawdown ?? -Infinity) -
-            (b.lastRunSummary?.maxDrawdown ?? -Infinity))
-        );
+      case 'maxDrawdown': {
+        const first = a.lastRunSummary?.[orderBy];
+        const second = b.lastRunSummary?.[orderBy];
+        return compareNullableNumber(first, second, order);
+      }
       case 'updatedAt':
       default:
         return dir * (new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime());
@@ -145,7 +147,7 @@ export function StrategyTable({ strategies, onView, onClone, onDelete }: Strateg
           </TableRow>
         </TableHead>
         <TableBody>
-          {sorted.map((strategy) => (
+          {sorted.slice((page - 1) * pageSize, page * pageSize).map((strategy) => (
             <StrategyTableRow
               key={strategy.id}
               strategy={strategy}

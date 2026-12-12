@@ -94,7 +94,7 @@ export function WalkForwardSummaryCards({ detail }: Props) {
       </Grid>
       <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
         <MetricCard
-          label="IS-OOS 衰减"
+          label="30 日 IS-OOS 衰减"
           value={formatPercentValue(stats.degradation)}
           color={
             stats.degradation !== null && stats.degradation <= 0.05

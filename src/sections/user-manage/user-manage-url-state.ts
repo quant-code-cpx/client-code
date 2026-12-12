@@ -1,18 +1,7 @@
-import type {
-  UserRole,
-  UserStatusFilter,
-  UserSortableField,
-} from 'src/api/user-manage';
+import type { UserRole, UserStatusFilter, UserSortableField } from 'src/api/user-manage';
 
-const USER_STATUS_FILTERS: UserStatusFilter[] = ['ACTIVE', 'DEACTIVATED', 'DELETED', 'LOCKED'];
-const USER_SORT_FIELDS: UserSortableField[] = [
-  'createdAt',
-  'updatedAt',
-  'lastLoginAt',
-  'account',
-  'role',
-  'status',
-];
+const USER_STATUS_FILTERS: UserStatusFilter[] = ['ACTIVE', 'DEACTIVATED', 'DELETED'];
+const USER_SORT_FIELDS: UserSortableField[] = ['createdAt', 'updatedAt', 'lastLoginAt', 'account'];
 
 export const parsePositiveInt = (value: string | null, fallback: number): number => {
   const parsed = Number(value);

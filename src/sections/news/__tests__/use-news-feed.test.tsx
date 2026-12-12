@@ -1,8 +1,11 @@
+import type { Deferred } from 'src/test/deferred';
 import type { components } from 'src/api/generated/news-api';
 
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { act, waitFor, renderHook } from '@testing-library/react';
+
+import { deferred } from 'src/test/deferred';
 
 type Schemas = components['schemas'];
 type GeneratedListRequest = Schemas['NewsArticleListRequestDto'];
@@ -32,12 +35,6 @@ type UseNewsFeedModule = {
   useNewsFeed?: (request: NewsArticleListRequest) => UseNewsFeedResult;
 };
 
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason: unknown) => void;
-};
-
 const mocks = vi.hoisted(() => ({
   listArticles: vi.fn(),
 }));
@@ -53,17 +50,6 @@ const targetExists = existsSync(targetFile);
 const baseRequest: NewsArticleListRequest = { scope: 'ALL', limit: 30 };
 
 let loadedModule: UseNewsFeedModule | undefined;
-
-function deferred<T>(): Deferred<T> {
-  let resolvePromise!: (value: T) => void;
-  let rejectPromise!: (reason: unknown) => void;
-  const promise = new Promise<T>((resolveValue, rejectValue) => {
-    resolvePromise = resolveValue;
-    rejectPromise = rejectValue;
-  });
-
-  return { promise, resolve: resolvePromise, reject: rejectPromise };
-}
 
 function article(
   articleId: string,
@@ -141,6 +127,52 @@ describe('新闻列表 hook RED 门禁', () => {
 });
 
 describe.runIf(targetExists)('useNewsFeed P0 状态与竞态契约', () => {
+  it('刷新期间拒绝旧游标，下一页使用新游标并合并覆盖风险', async () => {
+    const fresh = deferred<NewsArticleListResponse>();
+    const warning: Schemas['NewsCoverageWarningDto'] = {
+      warningId: 'stale',
+      code: 'FEED_STALE',
+      severity: 'WARNING',
+      affectsCompleteness: true,
+      publicMessage: '同步延迟',
+      observedAt: '2026-08-05T15:02:00.000Z',
+    };
+    mocks.listArticles
+      .mockResolvedValueOnce(page([article('a', 1)], 'old'))
+      .mockReturnValueOnce(fresh.promise)
+      .mockResolvedValueOnce(
+        page([article('c', 1)], 'more', {
+          partial: true,
+          warnings: [warning],
+          dataThrough: warning.observedAt,
+        })
+      )
+      .mockResolvedValueOnce(page([article('d', 1)], null));
+    const hook = renderNewsFeed();
+    await waitFor(() => expect(hook.result.current.status).toBe('ready'));
+    act(() => {
+      void hook.result.current.refresh();
+    });
+    await act(async () => {
+      await hook.result.current.loadMore();
+    });
+    expect(mocks.listArticles).toHaveBeenCalledTimes(2);
+    await resolveDeferred(fresh, page([article('b', 1)], 'fresh'));
+    await act(async () => {
+      await hook.result.current.loadMore();
+    });
+    expect(mocks.listArticles.mock.calls[2][0]).toMatchObject({ cursor: 'fresh' });
+    expect(hook.result.current).toMatchObject({
+      partial: true,
+      warnings: [warning],
+      dataThrough: warning.observedAt,
+    });
+    await act(async () => {
+      await hook.result.current.loadMore();
+    });
+    expect(hook.result.current).toMatchObject({ partial: true, warnings: [warning] });
+  });
+
   it('首次请求成功后提交列表、ready 状态和 nextCursor', async () => {
     const pending = deferred<NewsArticleListResponse>();
     const firstItem = article('aaaaaaaaaaaaaaaaaaaa', 1);

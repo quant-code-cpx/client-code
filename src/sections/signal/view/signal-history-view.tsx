@@ -6,7 +6,7 @@ import type {
 
 import dayjs from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -18,6 +18,8 @@ import Typography from '@mui/material/Typography';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { getSignalHistory, listSignalActivations } from 'src/api/signal';
+
+import { PageHeader } from 'src/components/page-header';
 
 import { SignalEmptyState } from '../signal-empty-state';
 import { SignalHistorySummary } from '../signal-history-summary';
@@ -90,7 +92,10 @@ export function SignalHistoryView() {
     writeFilterToUrl(createDefaultFilter(activations));
   }, [activations, loadingActivations, searchParams, writeFilterToUrl]);
 
+  const historyRequest = useRef(0);
   const fetchHistory = useCallback(async () => {
+    const id = ++historyRequest.current;
+    setDrawerGroup(null);
     if (!appliedFilter.strategyId) return;
     setLoadingHistory(true);
     setHistoryError('');
@@ -104,16 +109,15 @@ export function SignalHistoryView() {
         confidenceMin: appliedFilter.confidenceMin > 0 ? appliedFilter.confidenceMin : undefined,
         confidenceMax: appliedFilter.confidenceMax < 1 ? appliedFilter.confidenceMax : undefined,
         forwardWindow: appliedFilter.forwardWindow,
-        viewMode: appliedFilter.viewMode,
-        showHold: appliedFilter.showHold,
         page: appliedFilter.page,
         pageSize: appliedFilter.pageSize,
       });
-      setHistory(data);
+      if (id === historyRequest.current) setHistory(data);
     } catch (err: unknown) {
+      if (id !== historyRequest.current) return;
       setHistoryError(err instanceof Error ? err.message : '获取信号历史失败');
     } finally {
-      setLoadingHistory(false);
+      if (id === historyRequest.current) setLoadingHistory(false);
     }
   }, [appliedFilter]);
 
@@ -141,14 +145,15 @@ export function SignalHistoryView() {
 
   return (
     <DashboardContent>
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h4">信号历史</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          {currentActivation
+      <PageHeader
+        title="信号历史"
+        sx={{ mb: 3 }}
+        description={
+          currentActivation
             ? `${currentActivation.strategyName} · ${formatDateRange(appliedFilter.startDate, appliedFilter.endDate)} · 最新信号 ${formatDate(currentActivation.lastSignalDate ?? '')}`
-            : '按策略和日期复盘历史信号、前瞻收益与持仓变化'}
-        </Typography>
-      </Box>
+            : '按策略和日期复盘历史信号与前瞻收益'
+        }
+      />
 
       <SignalHistoryToolbar
         draft={draft}
@@ -193,7 +198,6 @@ export function SignalHistoryView() {
                   index={index}
                   forwardWindow={appliedFilter.forwardWindow}
                   showHold={appliedFilter.showHold}
-                  viewMode={appliedFilter.viewMode}
                   alertThreshold={currentActivation?.alertThreshold}
                   onOpenDay={setDrawerGroup}
                 />
@@ -231,7 +235,7 @@ export function SignalHistoryView() {
                 ))}
               </Select>
               <Typography variant="body2" color="text.secondary">
-                共 {history.total} 条 · 第 {appliedFilter.page} / {totalPages} 页
+                共 {history.total} 个交易日 · 第 {appliedFilter.page} / {totalPages} 页
               </Typography>
             </Box>
           )}
@@ -263,7 +267,6 @@ function createDefaultFilter(activations: SignalActivationItem[]): SignalHistory
     confidenceMin: 0,
     confidenceMax: 1,
     forwardWindow: 5,
-    viewMode: 'raw',
     showHold: false,
     page: 1,
     pageSize: DEFAULT_PAGE_SIZE,
@@ -277,7 +280,6 @@ function parseFilter(params: URLSearchParams, fallback: SignalHistoryFilter): Si
       ['BUY', 'SELL', 'HOLD'].includes(value)
     );
   const forwardWindow = Number(params.get('forwardWindow'));
-  const viewMode = params.get('viewMode') === 'position' ? 'position' : 'raw';
   const pageSize = Number(params.get('pageSize'));
 
   return {
@@ -289,7 +291,6 @@ function parseFilter(params: URLSearchParams, fallback: SignalHistoryFilter): Si
     confidenceMin: clamp01(Number(params.get('confidenceMin') ?? fallback.confidenceMin)),
     confidenceMax: clamp01(Number(params.get('confidenceMax') ?? fallback.confidenceMax)),
     forwardWindow: forwardWindow === 1 || forwardWindow === 20 ? forwardWindow : 5,
-    viewMode,
     showHold: params.get('showHold') === '1',
     page: Math.max(1, Number(params.get('page') ?? fallback.page)),
     pageSize: [10, 20, 50].includes(pageSize) ? pageSize : fallback.pageSize,
@@ -306,7 +307,6 @@ function serializeFilter(filter: SignalHistoryFilter) {
   if (filter.confidenceMin > 0) params.set('confidenceMin', String(filter.confidenceMin));
   if (filter.confidenceMax < 1) params.set('confidenceMax', String(filter.confidenceMax));
   if (filter.forwardWindow !== 5) params.set('forwardWindow', String(filter.forwardWindow));
-  if (filter.viewMode !== 'raw') params.set('viewMode', filter.viewMode);
   if (filter.showHold) params.set('showHold', '1');
   if (filter.page > 1) params.set('page', String(filter.page));
   if (filter.pageSize !== DEFAULT_PAGE_SIZE) params.set('pageSize', String(filter.pageSize));

@@ -107,7 +107,11 @@ function normalizeCalendarSearchParams(searchParams: URLSearchParams): URLSearch
   const rawEnd = searchParams.get(KEY.end);
   const startDate = parseCalendarDate(rawStart);
   const endDate = parseCalendarDate(rawEnd);
-  if ((rawStart && !startDate) || (rawEnd && !endDate) || (startDate && endDate && startDate > endDate)) {
+  if (
+    (rawStart && !startDate) ||
+    (rawEnd && !endDate) ||
+    (startDate && endDate && startDate > endDate)
+  ) {
     next.delete(KEY.start);
     next.delete(KEY.end);
   }

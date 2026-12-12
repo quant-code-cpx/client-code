@@ -8,6 +8,7 @@ import type {
 import { useState } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { RotationOverviewCards } from '../rotation-overview-cards';
@@ -35,11 +36,6 @@ type ChartProps = {
   };
 };
 
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-};
-
 const apiMock = vi.hoisted(() => ({
   fetchRotationOverview: vi.fn(),
   fetchSectorValuation: vi.fn(),
@@ -56,14 +52,6 @@ vi.mock('src/components/chart', () => ({
   Chart: chartMock,
   useChart: (options: unknown) => options,
 }));
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((promiseResolve) => {
-    resolve = promiseResolve;
-  });
-  return { promise, resolve };
-}
 
 function latestChart(seriesName: string): ChartProps {
   const call = [...chartMock.mock.calls]
@@ -197,9 +185,7 @@ describe('RotationOverviewCards', () => {
       );
     const { user } = renderWithProviders(
       <RefreshHarness>
-        {(refreshKey) => (
-          <RotationOverviewCards period="1y" refreshKey={refreshKey} />
-        )}
+        {(refreshKey) => <RotationOverviewCards period="1y" refreshKey={refreshKey} />}
       </RefreshHarness>
     );
 

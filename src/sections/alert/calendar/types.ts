@@ -70,11 +70,8 @@ export function filtersToQueryParams(f: FilterState): CalendarListParams {
     portfolioId: f.scope === 'PORTFOLIO' ? f.portfolioId : undefined,
     types: f.types.length > 0 ? f.types : undefined,
     impactLevels: f.impactLevels.length > 0 ? f.impactLevels : undefined,
-    sectorCodes: f.sectorCodes.length > 0 ? f.sectorCodes : undefined,
     marketCapBuckets: mapMarketCapBuckets(f.marketCapBuckets),
     keyword: f.keyword.trim() || undefined,
-    sortBy: f.sortBy,
-    sortOrder: f.sortOrder,
   };
 }
 

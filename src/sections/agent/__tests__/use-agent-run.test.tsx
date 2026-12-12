@@ -116,6 +116,8 @@ function runningSnapshot(statusVersion = 2) {
     status: 'RUNNING' as const,
     statusVersion,
     currentStep: null,
+    wakeVersion: 0,
+    recommendedActions: [],
     finalMessageId: null,
     latestEventSequence: statusVersion,
     canCancel: true,
@@ -432,6 +434,85 @@ afterEach(() => {
 });
 
 describe('useAgentRun', () => {
+  it('当前页事件流静默且状态查询曾超时，恢复后取回最终消息，不重发问题', async () => {
+    vi.useFakeTimers();
+    const hook = renderHook(
+      () => ({
+        runner: useAgentRun('cm_1'),
+        state: useAgentState(),
+        dispatch: useAgentDispatch(),
+      }),
+      { wrapper }
+    );
+    act(() => {
+      hook.result.current.dispatch({ type: 'CONVERSATION_CREATED', conversation: conversation() });
+    });
+    await act(async () => {
+      await hook.result.current.runner.send('核对一季报公告日期');
+    });
+    mocks.getRunStatus
+      .mockRejectedValueOnce(new Error('请求超时'))
+      .mockResolvedValue(completedSnapshot());
+    mocks.listMessages.mockResolvedValue({
+      items: [finalAssistantMessage()],
+      nextBeforeMessageId: null,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(14_999);
+    });
+    expect(mocks.getRunStatus).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(mocks.getRunStatus).toHaveBeenCalledTimes(1);
+    expect(mocks.listMessages).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(hook.result.current.state.messages.byId.msg_assistant_1).toMatchObject({
+      status: 'COMPLETED',
+      contentText: '权威最终研究结论',
+    });
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.streamAgentRun).toHaveBeenCalledTimes(1);
+    expect(mocks.cancelRun).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(mocks.getRunStatus).toHaveBeenCalledTimes(2);
+    hook.unmount();
+  });
+
+  it('离开会话后忽略迟到的静默回查，不能覆盖其他会话或取消后台任务', async () => {
+    vi.useFakeTimers();
+    const hook = renderHook(() => ({ runner: useAgentRun('cm_1'), dispatch: useAgentDispatch() }), {
+      wrapper,
+    });
+    act(() => {
+      hook.result.current.dispatch({ type: 'CONVERSATION_CREATED', conversation: conversation() });
+    });
+    await act(async () => {
+      await hook.result.current.runner.send('查询历史行情');
+    });
+    let finish!: (value: ReturnType<typeof completedSnapshot>) => void;
+    mocks.getRunStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(mocks.getRunStatus).toHaveBeenCalledTimes(1);
+    hook.unmount();
+    finish(completedSnapshot());
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mocks.listMessages).not.toHaveBeenCalled();
+    expect(mocks.cancelRun).not.toHaveBeenCalled();
+    expect(mocks.getRunStatus).toHaveBeenCalledTimes(1);
+  });
+
   it('发送确认后建立 Run；页面卸载只中止 reader，不调用取消 API', async () => {
     const hook = renderHook(
       () => ({
@@ -564,7 +645,7 @@ describe('useAgentRun', () => {
     });
     expect(hook.result.current.state.loadsByConversation.cm_1).toMatchObject({
       messagesStatus: 'error',
-      error: 'HTTP 503',
+      messagesError: 'HTTP 503',
     });
     hook.unmount();
   });
@@ -684,6 +765,220 @@ describe('useAgentRun', () => {
     hook.unmount();
   });
 
+  it('状态预查和提交期间保持停止中，抑制重复点击和过期运行状态', async () => {
+    let finish!: () => void;
+    mocks.cancelRun.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            runId: 'run_1',
+            status: 'CANCEL_REQUESTED',
+            statusVersion: 3,
+            cancellationAccepted: true,
+          });
+      })
+    );
+    const hook = renderHook(
+      () => ({
+        runner: useAgentRun('cm_1'),
+        dispatch: useAgentDispatch(),
+      }),
+      { wrapper }
+    );
+    act(() => {
+      hook.result.current.dispatch({ type: 'CONVERSATION_CREATED', conversation: conversation() });
+    });
+    await act(async () => {
+      await hook.result.current.runner.send('测试停止');
+    });
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = hook.result.current.runner.cancel();
+    });
+    expect(hook.result.current.runner.activeRun).toMatchObject({
+      cancelRequested: true,
+      stageLabel: '正在停止',
+    });
+    await act(async () => {
+      await hook.result.current.runner.cancel();
+    });
+    expect(mocks.cancelRun).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish();
+      await pending;
+      hook.result.current.dispatch({
+        type: 'RUN_STATUS_RECEIVED',
+        snapshot: { ...runningSnapshot(3), status: 'CANCEL_REQUESTED', canCancel: false },
+      });
+    });
+    expect(hook.result.current.runner.activeRun).toMatchObject({
+      cancelRequested: true,
+      stageLabel: '正在停止',
+    });
+    hook.unmount();
+  });
+
+  it('停止请求和回查均失败时可以再次停止', async () => {
+    const hook = renderHook(
+      () => ({
+        runner: useAgentRun('cm_1'),
+        dispatch: useAgentDispatch(),
+      }),
+      { wrapper }
+    );
+    act(() => {
+      hook.result.current.dispatch({ type: 'CONVERSATION_CREATED', conversation: conversation() });
+    });
+    await act(async () => {
+      await hook.result.current.runner.send('测试停止');
+    });
+    mocks.getRunStatus
+      .mockRejectedValueOnce(new Error('网络中断'))
+      .mockRejectedValueOnce(new Error('网络中断'));
+    await act(async () => {
+      await hook.result.current.runner.cancel();
+    });
+    expect(hook.result.current.runner.activeRun).toMatchObject({ cancelRequested: false });
+    await act(async () => {
+      await hook.result.current.runner.cancel();
+    });
+    expect(mocks.cancelRun).toHaveBeenCalledTimes(1);
+    hook.unmount();
+  });
+
+  it.each(['status', 'messages'])('旧会话的 %s 延迟返回时不替换新会话的流', async (delayed) => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const delayedMock = delayed === 'status' ? mocks.getRunStatus : mocks.listMessages;
+    mocks.getRunStatus.mockImplementation(async ({ runId }) => {
+      if (runId === 'run_1' && delayed === 'status') await pending;
+      return { ...runningSnapshot(), runId, conversationId: runId === 'run_1' ? 'cm_1' : 'cm_2' };
+    });
+    mocks.listMessages.mockImplementation(async ({ conversationId }) => {
+      if (conversationId === 'cm_1' && delayed === 'messages') await pending;
+      return { items: [], nextBeforeMessageId: null };
+    });
+    const hook = renderHook(
+      () => ({
+        runner: useAgentRun(useAgentState().currentConversationId),
+        dispatch: useAgentDispatch(),
+      }),
+      { wrapper }
+    );
+    const discover = (id: number) =>
+      hook.result.current.dispatch({
+        type: 'RUN_DISCOVERED',
+        runId: 'run_' + id,
+        conversationId: 'cm_' + id,
+        assistantMessageId: 'msg_assistant_' + id,
+        status: 'RUNNING',
+        statusVersion: 1,
+      });
+    act(() => discover(1));
+    await waitFor(() => expect(delayedMock).toHaveBeenCalledTimes(1));
+    act(() => {
+      hook.result.current.dispatch({ type: 'CONVERSATION_SELECTED', conversationId: 'cm_2' });
+      discover(2);
+    });
+    await waitFor(() => expect(mocks.streamAgentRun).toHaveBeenCalledTimes(1));
+    expect(delayedMock.mock.calls[0][1].aborted).toBe(true);
+    await act(async () => release());
+    expect(mocks.streamAgentRun).toHaveBeenCalledTimes(1);
+    expect(mocks.streamAgentRun.mock.calls[0][0]).toMatchObject({
+      runId: 'run_2',
+      signal: { aborted: false },
+    });
+    hook.unmount();
+  });
+
+  it('旧会话的发送回执晚到时保留新会话当前流', async () => {
+    let release!: () => void;
+    mocks.sendMessage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () =>
+          resolve({
+            conversationId: 'cm_1',
+            userMessageId: 'msg_user_1',
+            assistantMessageId: 'msg_assistant_1',
+            runId: 'run_1',
+            runStatus: 'QUEUED',
+            branchVersion: 0,
+            streamEndpoint: '/api/agent/runs/events',
+          });
+      })
+    );
+    mocks.getRunStatus.mockResolvedValue({
+      ...runningSnapshot(),
+      runId: 'run_2',
+      conversationId: 'cm_2',
+    });
+    const hook = renderHook(
+      () => ({
+        runner: useAgentRun(useAgentState().currentConversationId),
+        dispatch: useAgentDispatch(),
+      }),
+      { wrapper }
+    );
+    act(() => {
+      hook.result.current.dispatch({ type: 'CONVERSATION_CREATED', conversation: conversation() });
+    });
+    let pending!: Promise<boolean>;
+    await act(async () => {
+      pending = hook.result.current.runner.send('第一问');
+    });
+    await waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledOnce());
+    act(() => {
+      hook.result.current.dispatch({ type: 'CONVERSATION_SELECTED', conversationId: 'cm_2' });
+      hook.result.current.dispatch({
+        type: 'RUN_DISCOVERED',
+        runId: 'run_2',
+        conversationId: 'cm_2',
+        assistantMessageId: 'msg_assistant_2',
+        status: 'RUNNING',
+        statusVersion: 1,
+      });
+    });
+    await waitFor(() => expect(mocks.streamAgentRun).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      release();
+      await pending;
+    });
+    expect(mocks.streamAgentRun).toHaveBeenCalledTimes(1);
+    expect(mocks.streamAgentRun.mock.calls[0][0]).toMatchObject({
+      runId: 'run_2',
+      signal: { aborted: false },
+    });
+    hook.unmount();
+  });
+
+  it('恢复任务回查超时时暂停，手动继续后可重新连接', async () => {
+    mocks.getRunStatus
+      .mockRejectedValueOnce(new Error('回查超时'))
+      .mockResolvedValueOnce(runningSnapshot(7));
+    const { result } = renderHook(
+      () => ({ runner: useAgentRun('cm_1'), dispatch: useAgentDispatch() }),
+      { wrapper }
+    );
+    act(() =>
+      result.current.dispatch({
+        type: 'RUN_DISCOVERED',
+        conversationId: 'cm_1',
+        runId: 'run_1',
+        assistantMessageId: 'msg_assistant_1',
+        status: 'RUNNING',
+        statusVersion: 1,
+      })
+    );
+    await waitFor(() => expect(result.current.runner.activeRun?.connectionState).toBe('PAUSED'));
+    expect(result.current.runner.commandError).toBe('回查超时');
+    expect(mocks.streamAgentRun).not.toHaveBeenCalled();
+    act(() => result.current.runner.continueReceiving());
+    await waitFor(() => expect(mocks.streamAgentRun).toHaveBeenCalledTimes(1));
+    expect(result.current.runner.commandError).toBeNull();
+  });
+
   it('页面刷新发现运行中任务时，从客户端尚未应用事件的起点重放', async () => {
     mocks.getRunStatus.mockResolvedValue(runningSnapshot(7));
     const hook = renderHook(
@@ -716,6 +1011,10 @@ describe('useAgentRun', () => {
       latestEventSequence: 0,
       latestPersistedEventSequence: 7,
     });
+    await act(async () => {
+      expect(await hook.result.current.runner.send('运行中的下一条')).toBe(false);
+    });
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
     hook.unmount();
   });
 
@@ -857,7 +1156,9 @@ describe('useAgentRun', () => {
 
     let accepted = false;
     await act(async () => {
-      accepted = await hook.result.current.runner.regenerate('msg_failed');
+      const resume = hook.result.current.runner.regenerate('msg_failed', 'CONTINUE');
+      expect(await hook.result.current.runner.regenerate('msg_failed', 'REGENERATE')).toBe(false);
+      accepted = await resume;
     });
 
     expect(accepted).toBe(true);
@@ -905,7 +1206,7 @@ describe('useAgentRun', () => {
 
     let accepted = true;
     await act(async () => {
-      accepted = await hook.result.current.runner.regenerate('msg_failed');
+      accepted = await hook.result.current.runner.regenerate('msg_failed', 'CONTINUE');
     });
 
     expect(accepted).toBe(false);
@@ -926,8 +1227,8 @@ describe('useAgentRun', () => {
     hook.unmount();
   });
 
-  it('失败 Run 不可安全重试时才回退到完整重新生成', async () => {
-    mocks.getRunStatus.mockResolvedValue(failedSnapshot(false));
+  it.each([true, false])('用户选重新回答时直接按当前模型生成，canRetry 为 %s', async (canRetry) => {
+    mocks.getRunStatus.mockResolvedValue(failedSnapshot(canRetry));
     mocks.regenerateMessage.mockResolvedValue({
       conversationId: 'cm_1',
       sourceMessageId: 'msg_failed',
@@ -950,16 +1251,40 @@ describe('useAgentRun', () => {
     });
 
     await act(async () => {
-      await hook.result.current.runner.regenerate('msg_failed');
+      await hook.result.current.runner.regenerate('msg_failed', 'REGENERATE');
     });
 
-    expect(mocks.getRunStatus).toHaveBeenCalledWith({ runId: 'run_failed' });
+    expect(mocks.getRunStatus).not.toHaveBeenCalled();
     expect(mocks.regenerateMessage).toHaveBeenCalledWith({
       clientRequestId: expect.any(String),
       messageId: 'msg_failed',
       modelPolicy: 'MANUAL',
     });
     expect(mocks.retryRun).not.toHaveBeenCalled();
+    hook.unmount();
+  });
+
+  it('继续时检查点失效，显示原因并等待用户选择是否从头回答', async () => {
+    mocks.getRunStatus.mockResolvedValue(failedSnapshot(false));
+    const hook = renderHook(
+      () => ({
+        runner: useAgentRun('cm_1'),
+        dispatch: useAgentDispatch(),
+        state: useAgentState(),
+      }),
+      { wrapper }
+    );
+    act(() => {
+      hook.result.current.dispatch({ type: 'CONVERSATION_CREATED', conversation: conversation() });
+      loadAssistantMessage(hook.result.current.dispatch, 'FAILED');
+    });
+    await act(async () => {
+      expect(await hook.result.current.runner.regenerate('msg_failed', 'CONTINUE')).toBe(false);
+    });
+    expect(mocks.retryRun).not.toHaveBeenCalled();
+    expect(mocks.regenerateMessage).not.toHaveBeenCalled();
+    expect(hook.result.current.runner.commandError).toContain('暂无可用检查点');
+    expect(hook.result.current.state.runs.byId.run_failed.canRetry).toBe(false);
     hook.unmount();
   });
 
@@ -1168,7 +1493,8 @@ describe('useAgentRun', () => {
       expect.objectContaining({
         projection: 'ACTIVE_BRANCH',
         displayMessageId: 'msg_assistant_v2',
-      })
+      }),
+      expect.any(AbortSignal)
     );
     expect(hook.result.current.state.conversations.byId.cm_1).toMatchObject({
       activeLeafMessageId: 'msg_assistant_v2',
@@ -1253,122 +1579,125 @@ describe('useAgentRun', () => {
   it.each([
     ['FAILED', 'agent.failed'],
     ['CANCELLED', 'agent.cancelled'],
-  ] as const)('REG-branch-terminal：重新生成以 %s 结束后不再把目标消息作为下一问 base', async (status, eventType) => {
-    mocks.regenerateMessage.mockResolvedValue({
-      conversationId: 'cm_1',
-      sourceMessageId: 'msg_assistant_v1',
-      assistantMessageId: 'msg_assistant_v2',
-      runId: 'run_regenerated',
-      runStatus: 'QUEUED',
-      branchVersion: 1,
-      streamEndpoint: '/api/agent/runs/events',
-    });
-    mocks.getRunStatus.mockResolvedValue({
-      ...regeneratedCompletedSnapshot(),
-      status,
-      canRetry: false,
-      errorCode: status === 'FAILED' ? 6007 : null,
-      errorMessage: status === 'FAILED' ? '模型调用失败' : null,
-    });
-    mocks.listMessages.mockResolvedValue({
-      projection: 'ACTIVE_BRANCH',
-      activeLeafMessageId: 'msg_assistant_v1',
-      branchVersion: 1,
-      displayLeafMessageId: 'msg_assistant_v2',
-      lineageComplete: true,
-      isActiveBranch: false,
-      displayBranchCompatible: true,
-      canAdoptDisplay: false,
-      items: [
-        branchUserMessage(),
-        branchAssistantMessage('msg_assistant_v1', 'run_v1', 'msg_user_branch_1', 1),
-        {
-          ...branchAssistantMessage(
-            'msg_assistant_v2',
-            'run_regenerated',
-            'msg_user_branch_1',
-            2
-          ),
-          status,
-          contentText: status === 'FAILED' ? null : '',
-          run: {
-            runId: 'run_regenerated',
-            status,
-            statusVersion: 4,
-            endedAt: '2026-08-20T01:00:05.000Z',
-            errorCode: status === 'FAILED' ? 6007 : null,
-            errorMessage: status === 'FAILED' ? '模型调用失败' : null,
-          },
-        },
-      ],
-      siblingGroups: [],
-      nextBeforeMessageId: null,
-    });
-    mocks.getConversation.mockResolvedValue(branchConversation('msg_assistant_v1', 1));
-    mocks.sendMessage.mockResolvedValue({
-      conversationId: 'cm_1',
-      userMessageId: 'msg_user_follow_up',
-      assistantMessageId: 'msg_assistant_follow_up',
-      runId: 'run_follow_up',
-      runStatus: 'QUEUED',
-      branchVersion: 1,
-      streamEndpoint: '/api/agent/runs/events',
-    });
-
-    const hook = renderHook(
-      () => ({
-        runner: useAgentRun('cm_1'),
-        state: useAgentState(),
-        dispatch: useAgentDispatch(),
-      }),
-      { wrapper }
-    );
-    act(() => {
-      hook.result.current.dispatch({
-        type: 'CONVERSATION_CREATED',
-        conversation: branchConversation('msg_assistant_v1', 1),
-      });
-      loadBranchMessages(hook.result.current.dispatch);
-    });
-    await act(async () => {
-      await hook.result.current.runner.regenerate('msg_assistant_v1');
-    });
-    const streamOptions = mocks.streamAgentRun.mock.calls[0][0] as StreamAgentRunOptions;
-    const fixture = AGENT_EVENT_FIXTURES.find((event) => event.type === eventType);
-    if (!fixture) throw new Error(`缺少 ${eventType} fixture`);
-    const terminal = {
-      ...fixture,
-      runId: 'run_regenerated',
-      conversationId: 'cm_1',
-      messageId: 'msg_assistant_v2',
-    } as AgentSseEvent;
-    act(() => {
-      streamOptions.callbacks.onTerminal?.(terminal, {
+  ] as const)(
+    'REG-branch-terminal：重新生成以 %s 结束后不再把目标消息作为下一问 base',
+    async (status, eventType) => {
+      mocks.regenerateMessage.mockResolvedValue({
+        conversationId: 'cm_1',
+        sourceMessageId: 'msg_assistant_v1',
+        assistantMessageId: 'msg_assistant_v2',
         runId: 'run_regenerated',
-        lastAppliedSequence: 1,
-        lastEventId: terminal.eventId,
-        connectionGeneration: 1,
+        runStatus: 'QUEUED',
+        branchVersion: 1,
+        streamEndpoint: '/api/agent/runs/events',
       });
-    });
+      mocks.getRunStatus.mockResolvedValue({
+        ...regeneratedCompletedSnapshot(),
+        status,
+        canRetry: false,
+        errorCode: status === 'FAILED' ? 6007 : null,
+        errorMessage: status === 'FAILED' ? '模型调用失败' : null,
+      });
+      mocks.listMessages.mockResolvedValue({
+        projection: 'ACTIVE_BRANCH',
+        activeLeafMessageId: 'msg_assistant_v1',
+        branchVersion: 1,
+        displayLeafMessageId: 'msg_assistant_v2',
+        lineageComplete: true,
+        isActiveBranch: false,
+        displayBranchCompatible: true,
+        canAdoptDisplay: false,
+        items: [
+          branchUserMessage(),
+          branchAssistantMessage('msg_assistant_v1', 'run_v1', 'msg_user_branch_1', 1),
+          {
+            ...branchAssistantMessage(
+              'msg_assistant_v2',
+              'run_regenerated',
+              'msg_user_branch_1',
+              2
+            ),
+            status,
+            contentText: status === 'FAILED' ? null : '',
+            run: {
+              runId: 'run_regenerated',
+              status,
+              statusVersion: 4,
+              endedAt: '2026-08-20T01:00:05.000Z',
+              errorCode: status === 'FAILED' ? 6007 : null,
+              errorMessage: status === 'FAILED' ? '模型调用失败' : null,
+            },
+          },
+        ],
+        siblingGroups: [],
+        nextBeforeMessageId: null,
+      });
+      mocks.getConversation.mockResolvedValue(branchConversation('msg_assistant_v1', 1));
+      mocks.sendMessage.mockResolvedValue({
+        conversationId: 'cm_1',
+        userMessageId: 'msg_user_follow_up',
+        assistantMessageId: 'msg_assistant_follow_up',
+        runId: 'run_follow_up',
+        runStatus: 'QUEUED',
+        branchVersion: 1,
+        streamEndpoint: '/api/agent/runs/events',
+      });
 
-    await waitFor(() =>
-      expect(hook.result.current.state.runs.byId.run_regenerated.status).toBe(status)
-    );
-    expect(hook.result.current.state.runs.byId.run_regenerated.branchAdoption?.status).not.toBe(
-      'PENDING'
-    );
+      const hook = renderHook(
+        () => ({
+          runner: useAgentRun('cm_1'),
+          state: useAgentState(),
+          dispatch: useAgentDispatch(),
+        }),
+        { wrapper }
+      );
+      act(() => {
+        hook.result.current.dispatch({
+          type: 'CONVERSATION_CREATED',
+          conversation: branchConversation('msg_assistant_v1', 1),
+        });
+        loadBranchMessages(hook.result.current.dispatch);
+      });
+      await act(async () => {
+        await hook.result.current.runner.regenerate('msg_assistant_v1');
+      });
+      const streamOptions = mocks.streamAgentRun.mock.calls[0][0] as StreamAgentRunOptions;
+      const fixture = AGENT_EVENT_FIXTURES.find((event) => event.type === eventType);
+      if (!fixture) throw new Error(`缺少 ${eventType} fixture`);
+      const terminal = {
+        ...fixture,
+        runId: 'run_regenerated',
+        conversationId: 'cm_1',
+        messageId: 'msg_assistant_v2',
+      } as AgentSseEvent;
+      act(() => {
+        streamOptions.callbacks.onTerminal?.(terminal, {
+          runId: 'run_regenerated',
+          lastAppliedSequence: 1,
+          lastEventId: terminal.eventId,
+          connectionGeneration: 1,
+        });
+      });
 
-    await act(async () => {
-      await hook.result.current.runner.send('沿当前有效分支继续');
-    });
-    expect(mocks.sendMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        baseAssistantMessageId: 'msg_assistant_v1',
-        expectedBranchVersion: 1,
-      })
-    );
-    hook.unmount();
-  });
+      await waitFor(() =>
+        expect(hook.result.current.state.runs.byId.run_regenerated.status).toBe(status)
+      );
+      expect(hook.result.current.state.runs.byId.run_regenerated.branchAdoption?.status).not.toBe(
+        'PENDING'
+      );
+
+      await act(async () => {
+        await hook.result.current.runner.send('沿当前有效分支继续');
+      });
+      expect(mocks.sendMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          baseAssistantMessageId: 'msg_assistant_v1',
+          expectedBranchVersion: 1,
+        })
+      );
+      hook.unmount();
+    }
+  );
 
   it('REG-branch-4：安全 retry 由后端推进 active leaf，客户端不重复 adopt', async () => {
     mocks.getRunStatus.mockResolvedValueOnce(failedSnapshot(true)).mockResolvedValueOnce({
@@ -1408,7 +1737,7 @@ describe('useAgentRun', () => {
       loadAssistantMessage(hook.result.current.dispatch, 'FAILED');
     });
     await act(async () => {
-      await hook.result.current.runner.regenerate('msg_failed');
+      await hook.result.current.runner.regenerate('msg_failed', 'CONTINUE');
     });
     const streamOptions = mocks.streamAgentRun.mock.calls[0][0] as StreamAgentRunOptions;
     const terminal = {
@@ -1487,12 +1816,7 @@ describe('useAgentRun', () => {
         generation: 1,
         items: historicalItems,
         nextBeforeMessageId: null,
-        projection: branchListSnapshot(
-          historicalItems,
-          'msg_assistant_v1',
-          7,
-          'msg_abandoned_v2'
-        ),
+        projection: branchListSnapshot(historicalItems, 'msg_assistant_v1', 7, 'msg_abandoned_v2'),
         mode: 'replace',
         authoritative: true,
       });

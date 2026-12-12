@@ -6,15 +6,8 @@ import { apiClient } from './client';
 
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'USER';
 export type UserStatus = 'ACTIVE' | 'DEACTIVATED' | 'DELETED';
-export type UserStatusFilter = UserStatus | 'LOCKED';
-export type UserSortableField =
-  | 'createdAt'
-  | 'updatedAt'
-  | 'lastLoginAt'
-  | 'account'
-  | 'role'
-  | 'status';
-export type AuditResult = 'success' | 'failure' | 'blocked';
+export type UserStatusFilter = UserStatus;
+export type UserSortableField = 'createdAt' | 'updatedAt' | 'lastLoginAt' | 'account';
 
 /** 用户角色显示名称 */
 export const ROLE_LABEL: Record<UserRole, string> = {
@@ -33,14 +26,13 @@ export const STATUS_LABEL: Record<UserStatus, string> = {
 /** 用户列表筛选状态显示名称 */
 export const STATUS_FILTER_LABEL: Record<UserStatusFilter, string> = {
   ...STATUS_LABEL,
-  LOCKED: '已锁定',
 };
 
 /** 完整用户信息（个人资料 / 管理列表通用） */
 export interface UserProfile {
   id: number;
   account: string;
-  nickname: string;
+  nickname: string | null;
   email: string | null;
   wechat: string | null;
   role: UserRole;
@@ -50,8 +42,7 @@ export interface UserProfile {
   createdAt?: string;
   updatedAt?: string | null;
   lastLoginAt?: string | null;
-  lockedUntil?: string | null;
-  loginFailCount?: number;
+  mustChangePassword?: boolean;
 }
 
 /** 用户管理列表中的单条记录（与 UserProfile 相同结构） */
@@ -64,12 +55,6 @@ export interface UserListQuery {
   account?: string;
   status?: UserStatus;
   role?: UserRole;
-  lockedOnly?: boolean;
-  includeDeleted?: boolean;
-  createdFrom?: string;
-  createdTo?: string;
-  lastLoginFrom?: string;
-  lastLoginTo?: string;
   sortBy?: UserSortableField;
   sortOrder?: 'asc' | 'desc';
 }
@@ -80,7 +65,6 @@ export interface UserStatsResult {
   todayNew: number;
   active30d: number;
   deactivated: number;
-  locked: number;
 }
 
 /** 用户搜索结果（用于审计筛选 Autocomplete） */
@@ -88,7 +72,7 @@ export interface UserSearchItem {
   id: number;
   role: UserRole;
   account: string;
-  nickname: string;
+  nickname: string | null;
 }
 
 /** 分页结果 */
@@ -122,8 +106,6 @@ export interface ResetPasswordDto {
   id: number;
   /** 新密码（至少8位） */
   newPassword: string;
-  /** 是否由系统邮件直发；本期仅预留字段，默认不传 */
-  notifyEmail?: boolean;
 }
 
 /** 重置密码响应 */
@@ -135,8 +117,8 @@ export interface ResetPasswordResult {
 export interface AdminUpdateUserDto {
   id: number;
   nickname?: string;
-  email?: string;
-  wechat?: string;
+  email?: string | null;
+  wechat?: string | null;
   backtestQuota?: number;
   watchlistLimit?: number;
 }
@@ -174,34 +156,20 @@ export type AuditAction =
   | 'USER_CREATE'
   | 'USER_DELETE'
   | 'USER_RESTORE'
-  | 'USER_UNLOCK'
   | 'USER_UPDATE_ROLE'
   | 'USER_UPDATE_STATUS'
   | 'USER_UPDATE_INFO'
-  | 'USER_RESET_PASSWORD'
-  | 'LOGIN_SUCCESS'
-  | 'LOGIN_FAILED'
-  | 'LOGOUT'
-  | 'TOKEN_REFRESH'
-  | 'USER_BULK_UPDATE_STATUS'
-  | 'USER_BULK_UPDATE_QUOTA';
+  | 'USER_RESET_PASSWORD';
 
 /** 审计操作显示名称 */
 export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
   USER_CREATE: '创建用户',
   USER_DELETE: '删除用户',
   USER_RESTORE: '恢复用户',
-  USER_UNLOCK: '解锁用户',
   USER_UPDATE_ROLE: '调整角色',
   USER_UPDATE_STATUS: '修改状态',
   USER_UPDATE_INFO: '更新信息',
   USER_RESET_PASSWORD: '重置密码',
-  LOGIN_SUCCESS: '登录成功',
-  LOGIN_FAILED: '登录失败',
-  LOGOUT: '登出',
-  TOKEN_REFRESH: '刷新令牌',
-  USER_BULK_UPDATE_STATUS: '批量修改状态',
-  USER_BULK_UPDATE_QUOTA: '批量调整配额',
 };
 
 /** 审计日志字段级变化 */
@@ -214,7 +182,6 @@ export interface AuditLogChange {
 /** 审计详情结构化约定；兼容历史 Record 结构 */
 export type AuditLogDetails = Record<string, unknown> & {
   reason?: string;
-  result?: AuditResult;
   changes?: AuditLogChange[];
 };
 
@@ -227,8 +194,23 @@ export interface ChangePasswordDto {
 /** 修改个人资料 DTO */
 export interface UpdateProfileDto {
   nickname?: string;
-  email?: string;
-  wechat?: string;
+  email?: string | null;
+  wechat?: string | null;
+}
+
+// @IsOptional 允许 null，数据库字段可空。省略未修改字段，显式清空联系方式时传 null。
+export function profileChanges(
+  profile: UserProfile,
+  form: { nickname: string; email: string; wechat: string }
+): UpdateProfileDto {
+  const changes: UpdateProfileDto = {};
+  const nickname = form.nickname.trim();
+  if (nickname && nickname !== profile.nickname) changes.nickname = nickname;
+  for (const key of ['email', 'wechat'] as const) {
+    const next = form[key].trim() || null;
+    if (next !== profile[key]) changes[key] = next;
+  }
+  return changes;
 }
 
 /** 审计日志条目 */
@@ -239,7 +221,6 @@ export interface AuditLogItem {
   action: AuditAction;
   targetId: number | null;
   targetAccount: string | null;
-  result?: AuditResult;
   details: AuditLogDetails | null;
   ipAddress: string | null;
   userAgent?: string | null;
@@ -253,10 +234,6 @@ export interface AuditLogQuery {
   operatorId?: number;
   targetId?: number;
   action?: AuditAction;
-  actions?: AuditAction[];
-  result?: AuditResult;
-  operatorAccount?: string;
-  targetAccount?: string;
   startDate?: string;
   endDate?: string;
 }
@@ -286,11 +263,11 @@ export const userManageApi = {
     apiClient.post<UserStatsResult>('/api/user/stats', {}, signal),
 
   /** 用户模糊搜索 */
-  search: (
+  search: async (
     data: { keyword: string; limit?: number },
     signal?: AbortSignal
   ): Promise<UserSearchItem[]> =>
-    apiClient.post<UserSearchItem[]>('/api/user/search', data, signal),
+    (await apiClient.post<{ items: UserSearchItem[] }>('/api/user/search', data, signal)).items,
 
   /** 创建用户 */
   create: (data: CreateUserDto): Promise<CreatedUserResult> =>

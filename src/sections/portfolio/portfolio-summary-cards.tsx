@@ -52,8 +52,13 @@ export function PortfolioSummaryCards({ summary, pnlToday }: PortfolioSummaryCar
   const todayPnlPct = pnlToday?.todayPnlPct ?? summary.todayPnlPct ?? null;
   const isTradingDay = pnlToday?.isTradingDay ?? summary.isTradingDay;
   const todayHint = todayPnl === null && isTradingDay === false ? '今天非交易日' : undefined;
-  const accountingHint =
-    summary.accountingQuality === 'EXACT' ? '精确账本' : '含历史持仓校正，部分估算';
+  const missingPrice = summary.qualityFlags?.includes('POSITION_PRICE_MISSING');
+  const totalPnl = missingPrice ? null : summary.totalPnl;
+  const accountingHint = missingPrice
+    ? '持仓缺少报价，暂无法计算组合估值和盈亏'
+    : summary.accountingQuality === 'EXACT'
+      ? '精确账本'
+      : '含历史持仓校正，部分估算';
 
   return (
     <Box sx={{ mb: 3 }}>
@@ -61,7 +66,7 @@ export function PortfolioSummaryCards({ summary, pnlToday }: PortfolioSummaryCar
         <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
           <StatCard
             label="今日盈亏"
-            value={fSignedCurrency(todayPnl)}
+            value={fSignedCurrency(todayPnl, '--')}
             color={getPortfolioValueTone(todayPnl)}
             hint={todayHint}
           />
@@ -69,19 +74,22 @@ export function PortfolioSummaryCards({ summary, pnlToday }: PortfolioSummaryCar
         <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
           <StatCard
             label="今日涨幅"
-            value={fSignedRatio(todayPnlPct)}
+            value={fSignedRatio(todayPnlPct, '--')}
             color={getPortfolioValueTone(todayPnlPct)}
             hint={todayHint}
           />
         </Grid>
         <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
-          <StatCard label="总资产" value={fNullableCurrency(summary.totalAssets)} />
+          <StatCard
+            label="总资产"
+            value={fNullableCurrency(missingPrice ? null : summary.totalAssets)}
+          />
         </Grid>
         <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
           <StatCard
             label="累计总盈亏"
-            value={fSignedCurrency(summary.totalPnl, '--')}
-            color={getPortfolioValueTone(summary.totalPnl)}
+            value={fSignedCurrency(totalPnl, '--')}
+            color={getPortfolioValueTone(totalPnl)}
             hint={accountingHint}
           />
         </Grid>

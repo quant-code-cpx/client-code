@@ -13,10 +13,12 @@ import Typography from '@mui/material/Typography';
 
 import { useRouter } from 'src/routes/hooks';
 
+import { listSignalActivations } from 'src/api/signal';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { cloneStrategy, createStrategy, deleteStrategy, listStrategies } from 'src/api/strategy';
 
 import { Iconify } from 'src/components/iconify';
+import { PageHeader } from 'src/components/page-header';
 
 import { StrategyCard } from '../strategy-card';
 import { StrategyTable } from '../components/strategy-table';
@@ -35,8 +37,9 @@ export function StrategyListView() {
   const router = useRouter();
   const { filter, setFilter, resetFilter, isFiltered } = useStrategyListFilters();
 
-  const [strategies, setStrategies] = useState<Strategy[]>([]);
-  const [total, setTotal] = useState(0);
+  const [items, setItems] = useState<Strategy[]>([]);
+  const [activeIds, setActiveIds] = useState<Set<string> | null>(null);
+  const [signalError, setSignalError] = useState(false);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -54,88 +57,85 @@ export function StrategyListView() {
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [menuStrategyId, setMenuStrategyId] = useState<string | null>(null);
 
-  // Collect all used tags across loaded strategies for the tag filter autocomplete
-  const allTags = Array.from(new Set(strategies.flatMap((s) => s.tags)));
-
+  const allTags = Array.from(new Set(items.flatMap((s) => s.tags)));
   const tagsKey = JSON.stringify(filter.tags);
-  const requestFilter = useMemo(() => {
-    const tags = JSON.parse(tagsKey) as string[];
-    return {
+  const requestFilter = useMemo(
+    () => ({
       strategyType: filter.strategyType || undefined,
-      tags: tags.length > 0 ? tags : undefined,
+      tags: tagsKey === '[]' ? undefined : (JSON.parse(tagsKey) as string[]),
       keyword: filter.keyword || undefined,
-      minTotalReturn: filter.minTotalReturn ? parseFloat(filter.minTotalReturn) / 100 : undefined,
-      minSharpeRatio: filter.minSharpeRatio ? parseFloat(filter.minSharpeRatio) : undefined,
-      hasActiveSignal: filter.hasActiveSignal || undefined,
-    };
-  }, [
-    filter.hasActiveSignal,
-    filter.keyword,
-    filter.minSharpeRatio,
-    filter.minTotalReturn,
-    filter.strategyType,
-    tagsKey,
-  ]);
-  const requestFilterKey = JSON.stringify(requestFilter);
-  const previousRequestFilterKeyRef = useRef(requestFilterKey);
-
-  const beginListTransition = useCallback(() => {
-    listRequestIdRef.current += 1;
-    setLoading(true);
-    setError('');
-  }, []);
+    }),
+    [filter.keyword, filter.strategyType, tagsKey]
+  );
 
   const handleFilterChange = useCallback(
     (patch: Parameters<typeof setFilter>[0]) => {
-      if (Object.keys(patch).some((key) => key !== 'view')) beginListTransition();
+      if (Object.keys(patch).some((key) => key !== 'view')) setPage(1);
       setFilter(patch);
     },
-    [beginListTransition, setFilter]
+    [setFilter]
   );
-
   const handleResetFilter = useCallback(() => {
-    beginListTransition();
+    setPage(1);
     resetFilter();
-  }, [beginListTransition, resetFilter]);
+  }, [resetFilter]);
 
-  // 筛选和分页由同一个 effect 发请求，避免首次加载及“筛选 + page=1”重复请求。
   useEffect(() => {
-    const filterChanged = previousRequestFilterKeyRef.current !== requestFilterKey;
-    previousRequestFilterKeyRef.current = requestFilterKey;
-    if (filterChanged && page !== 1) {
-      setPage(1);
-      return undefined;
-    }
+    let active = true;
+    setSignalError(false);
+    setActiveIds(null);
+    listSignalActivations()
+      .then((rows) => {
+        if (active)
+          setActiveIds(new Set(rows.filter((row) => row.isActive).map((row) => row.strategyId)));
+      })
+      .catch(() => {
+        if (active) setSignalError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshVersion]);
 
-    const requestId = listRequestIdRef.current + 1;
-    listRequestIdRef.current = requestId;
+  // 每位用户最多 50 个策略。先获取完整匹配集，再按收益、激活状态和表格排序分页。
+  useEffect(() => {
+    const requestId = ++listRequestIdRef.current;
     setLoading(true);
     setError('');
-
-    void listStrategies({ ...requestFilter, page, pageSize: PAGE_SIZE })
+    setPage(1);
+    void listStrategies({ ...requestFilter, page: 1, pageSize: 100 })
       .then((res) => {
         if (listRequestIdRef.current !== requestId) return;
-        setStrategies(res.strategies);
-        setTotal(res.total);
+        if (res.total > res.strategies.length) throw new Error('策略未完整加载，请缩小筛选范围');
+        setItems(res.strategies);
       })
       .catch((err: unknown) => {
         if (listRequestIdRef.current !== requestId) return;
+        setItems([]);
         setError(err instanceof Error ? err.message : '获取策略列表失败');
       })
       .finally(() => {
         if (listRequestIdRef.current === requestId) setLoading(false);
       });
-
     return () => {
-      if (listRequestIdRef.current === requestId) listRequestIdRef.current += 1;
+      listRequestIdRef.current += 1;
     };
-  }, [page, refreshVersion, requestFilter, requestFilterKey]);
+  }, [refreshVersion, requestFilter]);
 
+  const strategies = items
+    .map((item) => ({ ...item, hasActiveSignal: activeIds?.has(item.id) }))
+    .filter(
+      ({ lastRunSummary: run, hasActiveSignal }) =>
+        (!filter.hasActiveSignal || hasActiveSignal) &&
+        (!filter.minTotalReturn ||
+          (run?.totalReturn != null && run.totalReturn >= Number(filter.minTotalReturn) / 100)) &&
+        (!filter.minSharpeRatio ||
+          (run?.sharpeRatio != null && run.sharpeRatio >= Number(filter.minSharpeRatio)))
+    );
   const refreshFirstPage = useCallback(() => {
-    beginListTransition();
-    if (page === 1) setRefreshVersion((version) => version + 1);
-    else setPage(1);
-  }, [beginListTransition, page]);
+    setPage(1);
+    setRefreshVersion((version) => version + 1);
+  }, []);
 
   // ── Handlers ───────────────────────────────────────────────────────
 
@@ -207,31 +207,53 @@ export function StrategyListView() {
     }
   };
 
-  const totalPages = Math.ceil(total / PAGE_SIZE);
+  const totalPages = Math.ceil(strategies.length / PAGE_SIZE);
 
   // ── Render ──────────────────────────────────────────────────────────
 
   return (
     <DashboardContent>
       {/* Page header */}
-      <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
-        <Typography variant="h4" sx={{ flexGrow: 1 }}>
-          我的策略
-        </Typography>
-        <Button
-          variant="contained"
-          startIcon={<Iconify icon="eva:plus-fill" />}
-          onClick={() => setCreateOpen(true)}
-        >
-          新建策略
-        </Button>
-      </Box>
+      <PageHeader
+        title="我的策略"
+        sx={{ mb: 3 }}
+        action={
+          <Button
+            variant="contained"
+            startIcon={<Iconify icon="eva:plus-fill" />}
+            onClick={() => setCreateOpen(true)}
+          >
+            新建策略
+          </Button>
+        }
+      />
 
       {/* Summary bar */}
-      <StrategySummaryBar />
+      <StrategySummaryBar key={refreshVersion} activeStrategyCount={activeIds?.size ?? null} />
+      {signalError && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" onClick={refreshFirstPage}>
+              重试
+            </Button>
+          }
+        >
+          信号激活状态暂时不可用
+        </Alert>
+      )}
 
       {error && (
-        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
+        <Alert
+          severity="error"
+          sx={{ mb: 3 }}
+          action={
+            <Button color="inherit" onClick={refreshFirstPage}>
+              刷新列表
+            </Button>
+          }
+        >
           {error}
         </Alert>
       )}
@@ -246,7 +268,11 @@ export function StrategyListView() {
       />
 
       {/* Strategy content — card or table */}
-      {filter.view === 'table' ? (
+      {filter.hasActiveSignal && activeIds === null ? (
+        signalError ? null : (
+          <Skeleton variant="rounded" height={300} />
+        )
+      ) : filter.view === 'table' ? (
         /* Table view */
         loading ? (
           <Skeleton variant="rounded" height={300} sx={{ mt: 1 }} />
@@ -255,6 +281,9 @@ export function StrategyListView() {
         ) : (
           <StrategyTable
             strategies={strategies}
+            page={page}
+            pageSize={PAGE_SIZE}
+            resetPage={() => setPage(1)}
             onView={handleView}
             onClone={(s) => setCloneTarget(s)}
             onDelete={(s) => setDeleteTarget(s)}
@@ -273,7 +302,7 @@ export function StrategyListView() {
         <EmptyState isFiltered={isFiltered} onReset={handleResetFilter} />
       ) : (
         <Grid container spacing={2.5} sx={{ mt: 0.5 }}>
-          {strategies.map((strategy) => (
+          {strategies.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((strategy) => (
             <Grid key={strategy.id} size={{ xs: 12, sm: 6, md: 4 }}>
               <StrategyCard
                 strategy={strategy}
@@ -300,7 +329,6 @@ export function StrategyListView() {
             page={page}
             onChange={(_, nextPage) => {
               if (nextPage === page) return;
-              beginListTransition();
               setPage(nextPage);
             }}
             color="primary"

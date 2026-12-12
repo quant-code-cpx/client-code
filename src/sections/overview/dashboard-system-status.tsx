@@ -253,10 +253,7 @@ export function DashboardSystemStatus() {
                           >
                             {plan.label}
                           </Typography>
-                          <Typography
-                            variant="caption"
-                            sx={{ color: 'text.disabled', fontSize: 12 }}
-                          >
+                          <Typography variant="caption" sx={{ color: 'text.muted', fontSize: 12 }}>
                             {plan.task}
                           </Typography>
                         </TableCell>
@@ -274,7 +271,7 @@ export function DashboardSystemStatus() {
                               variant="caption"
                               sx={{
                                 display: 'block',
-                                color: 'text.disabled',
+                                color: 'text.muted',
                                 fontFamily: 'monospace',
                                 fontSize: 12,
                               }}

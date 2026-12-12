@@ -1,5 +1,6 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 const mocks = vi.hoisted(() => ({
@@ -42,6 +43,29 @@ describe('PortfolioTradeLogTab', () => {
       byAction: [{ action: 'BUY', count: 3, totalAmount: null }],
       byStock: [{ tsCode: '000001.SZ', stockName: null, count: 3 }],
     });
+  });
+
+  it('操作类型变化时只展示最新记录和同轮汇总，旧请求提前结束不能停止加载', async () => {
+    const old = deferred<unknown>();
+    const next = deferred<unknown>();
+    mocks.queryTradeLog.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
+    mocks.tradeLogSummary.mockResolvedValueOnce({
+      totalTrades: 44,
+      totalBuyAmount: null,
+      totalSellAmount: null,
+    });
+    const { user } = renderWithProviders(<PortfolioTradeLogTab portfolioId="portfolio-1" />);
+    await user.click(screen.getByRole('combobox'));
+    await user.click(screen.getByRole('option', { name: '卖出' }));
+    expect(mocks.queryTradeLog.mock.calls[0][1].aborted).toBe(true);
+    expect(mocks.tradeLogSummary.mock.calls[0][1].aborted).toBe(true);
+    await act(async () => old.resolve({ items: [], total: 40 }));
+    expect(screen.getByRole('button', { name: '查询' })).toBeDisabled();
+    expect(screen.queryByText('44')).not.toBeInTheDocument();
+    await act(async () => next.resolve({ items: [], total: 0 }));
+    expect(screen.getByRole('button', { name: '查询' })).toBeEnabled();
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
   it('formats createdAt and renders null prices, amounts, names, and summary amounts as placeholders', async () => {

@@ -49,7 +49,9 @@ vi.mock('src/components/chart', () => ({
   },
   Chart: (props: { type: string; series: Array<{ name: string }> }) => {
     chartCalls.props.push(props);
-    return <div data-testid={`chart-${props.type}`}>{props.series.map((s) => s.name).join(' / ')}</div>;
+    return (
+      <div data-testid={`chart-${props.type}`}>{props.series.map((s) => s.name).join(' / ')}</div>
+    );
   },
 }));
 
@@ -146,9 +148,8 @@ const holdings: FundHoldingItem[] = [
     fundCode: 'F001',
     fundName: '成长一号',
     tsCode: '000001.SZ',
-    stockName: '平安银行',
     marketValue: 100,
-    navPercent: 0.1234,
+    navPercent: 12.34,
     holdVolume: 50,
     endDate: '20260630',
   },
@@ -156,9 +157,8 @@ const holdings: FundHoldingItem[] = [
     fundCode: 'F001',
     fundName: '成长一号',
     tsCode: '000001.SZ',
-    stockName: '平安银行',
     marketValue: 200,
-    navPercent: 0.1,
+    navPercent: 10,
     holdVolume: 80,
     endDate: '20260630',
   },
@@ -166,9 +166,8 @@ const holdings: FundHoldingItem[] = [
     fundCode: 'F002',
     fundName: '价值二号',
     tsCode: '000001.SZ',
-    stockName: '平安银行',
     marketValue: 50,
-    navPercent: 0.05,
+    navPercent: 5,
     holdVolume: 20,
     endDate: '20260630',
   },
@@ -194,7 +193,11 @@ describe('stock detail secondary analysis tabs', () => {
 
     resolveData(chipData);
     expect(await screen.findByText('⚠️ 数据为估算值，仅供参考')).toBeInTheDocument();
-    expect(stockDetailApi.chipDistribution).toHaveBeenCalledWith('000001.SZ');
+    expect(stockDetailApi.chipDistribution).toHaveBeenCalledWith(
+      '000001.SZ',
+      undefined,
+      expect.any(AbortSignal)
+    );
     expect(screen.getByText('62.50%')).toBeInTheDocument();
     expect(screen.getByText('¥10.25')).toBeInTheDocument();
     expect(screen.getByText('78/100')).toBeInTheDocument();
@@ -249,7 +252,8 @@ describe('stock detail secondary analysis tabs', () => {
       1,
       '000001.SZ',
       '000300.SH',
-      120
+      120,
+      expect.any(AbortSignal)
     );
     expect(getComputedStyle(screen.getByText('+12.50%')).color).toBe('rgb(255, 86, 48)');
     expect(getComputedStyle(screen.getByText('-8.20%')).color).toBe('rgb(34, 197, 94)');
@@ -268,7 +272,8 @@ describe('stock detail secondary analysis tabs', () => {
       expect(stockDetailApi.relativeStrength).toHaveBeenLastCalledWith(
         '000001.SZ',
         '000001.SH',
-        120
+        120,
+        expect.any(AbortSignal)
       )
     );
     await user.click(screen.getByRole('button', { name: '60日' }));
@@ -276,7 +281,8 @@ describe('stock detail secondary analysis tabs', () => {
       expect(stockDetailApi.relativeStrength).toHaveBeenLastCalledWith(
         '000001.SZ',
         '000001.SH',
-        60
+        60,
+        expect.any(AbortSignal)
       )
     );
   });
@@ -302,7 +308,11 @@ describe('stock detail secondary analysis tabs', () => {
     renderWithProviders(<AnalysisTimingTab tsCode="000001.SZ" />);
 
     expect(await screen.findByText('多空打分明细')).toBeInTheDocument();
-    expect(stockDetailApi.timingSignals).toHaveBeenCalledWith('000001.SZ');
+    expect(stockDetailApi.timingSignals).toHaveBeenCalledWith(
+      '000001.SZ',
+      undefined,
+      expect.any(AbortSignal)
+    );
     expect(screen.getByText('MACD').closest('tr')).toHaveTextContent('看多135金叉向上');
     expect(screen.getByText('KDJ').closest('tr')).toHaveTextContent('死叉-20短线转弱');
     expect(screen.getByText('custom')).toBeInTheDocument();

@@ -21,17 +21,9 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { useRouter } from 'src/routes/hooks';
 
 import { fPctChg, fWanYuan } from 'src/utils/format-number';
+import { getAShareReturnTextColor } from 'src/utils/market-color';
 
 import { fetchMainFlowRanking } from 'src/api/market';
-
-// ----------------------------------------------------------------------
-
-function flowColor(v: number | null): 'error.main' | 'success.main' | 'text.secondary' {
-  if (v == null) return 'text.secondary';
-  if (v > 0) return 'error.main';
-  if (v < 0) return 'success.main';
-  return 'text.secondary';
-}
 
 // ----------------------------------------------------------------------
 
@@ -174,7 +166,7 @@ export function DashboardMainFlowRanking({ refreshKey }: { refreshKey?: number }
                       <Typography
                         variant="body2"
                         fontWeight="fontWeightMedium"
-                        sx={{ color: flowColor(row.pctChg) }}
+                        sx={{ color: getAShareReturnTextColor(row.pctChg) }}
                       >
                         {fPctChg(row.pctChg)}
                       </Typography>
@@ -183,7 +175,7 @@ export function DashboardMainFlowRanking({ refreshKey }: { refreshKey?: number }
                       <Typography
                         variant="body2"
                         fontWeight="fontWeightMedium"
-                        sx={{ color: flowColor(row.mainNetInflow) }}
+                        sx={{ color: getAShareReturnTextColor(row.mainNetInflow) }}
                       >
                         {fWanYuan(row.mainNetInflow)}
                       </Typography>

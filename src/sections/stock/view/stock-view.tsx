@@ -10,7 +10,6 @@ import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import Snackbar from '@mui/material/Snackbar';
 import TableBody from '@mui/material/TableBody';
-import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
 
@@ -19,6 +18,8 @@ import { DashboardContent } from 'src/layouts/dashboard';
 import { fetchAreas, fetchIndustries } from 'src/api/screener';
 
 import { Scrollbar } from 'src/components/scrollbar';
+import { PageHeader } from 'src/components/page-header';
+import { StockWatchlistBatchDialog } from 'src/components/stock-watchlist-batch-dialog';
 
 import { StockTableRow } from '../stock-table-row';
 import { ScreenerDialog } from '../screener-dialog';
@@ -27,7 +28,6 @@ import { StockEmptyState } from '../stock-empty-state';
 import { StockSkeletonRows } from '../stock-skeleton-rows';
 import { StockTableToolbar } from '../stock-table-toolbar';
 import { StockBulkActionBar } from '../stock-bulk-action-bar';
-import { StockWatchlistBatchDialog } from '../stock-watchlist-batch-dialog';
 import {
   SORT_BY,
   HEAD_LABELS,
@@ -132,15 +132,15 @@ export function StockView() {
     };
   }, []);
 
-  // 持久化列配置
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
+  // 只持久化用户明确修改的列。首次展示和快捷筛选不会重写偏好。
+  const handleVisibleColumnsChange = useCallback((next: ColumnId[]) => {
+    setVisibleColumns(next);
     try {
-      window.localStorage.setItem(COLUMN_PREFS_STORAGE_KEY, JSON.stringify(visibleColumns));
+      window.localStorage.setItem(COLUMN_PREFS_STORAGE_KEY, JSON.stringify(next));
     } catch {
-      /* ignore */
+      // 浏览器禁用本地存储时，当前会话仍可调整列。
     }
-  }, [visibleColumns]);
+  }, []);
 
   const buildQuery = useCallback((): StockListQuery => {
     const query: StockListQuery = {
@@ -193,6 +193,7 @@ export function StockView() {
       setTotal(result.total ?? 0);
     } catch (err) {
       if (listRequestRef.current !== requestId) return;
+      setSelectedCodes(new Set());
       setError(err instanceof Error ? err.message : '获取股票列表失败');
     } finally {
       if (listRequestRef.current === requestId) setLoading(false);
@@ -217,11 +218,13 @@ export function StockView() {
   );
 
   const handleFilterChange = useCallback((changed: Partial<StockFilters>) => {
+    setSelectedCodes(new Set());
     setFilters((prev) => ({ ...prev, ...changed }));
     setPage(0);
   }, []);
 
   const handleResetFilters = useCallback(() => {
+    setSelectedCodes(new Set());
     setFilters(DEFAULT_FILTERS);
     setPage(0);
   }, []);
@@ -246,6 +249,7 @@ export function StockView() {
 
   const handleSelectAll = useCallback(
     (checked: boolean) => {
+      if (loading) return;
       setSelectedCodes((prev) => {
         const next = new Set(prev);
         if (checked) {
@@ -256,7 +260,7 @@ export function StockView() {
         return next;
       });
     },
-    [pageCodes]
+    [loading, pageCodes]
   );
 
   const handleClearSelection = useCallback(() => {
@@ -298,13 +302,19 @@ export function StockView() {
     filters.largeCap === true ||
     filters.highDividend === true;
 
-  const totalCols = 1 + 1 + visibleColumns.length;
+  // 快捷条件对应指标临时前置，保留用户保存的列偏好。
+  const priority: ColumnId[] = [];
+  if (filters.highDividend) priority.push('dvTtm');
+  if (filters.largeCap) priority.push('totalMv');
+  if (filters.highLiquidity) priority.push('amount');
+  const displayColumns = visibleColumns.filter((id) => !priority.includes(id));
+  const priceColumnCount = displayColumns.filter((id) => id === 'close' || id === 'pctChg').length;
+  displayColumns.splice(priceColumnCount, 0, ...priority);
+  const totalCols = 1 + 1 + displayColumns.length;
 
   return (
     <DashboardContent>
-      <Typography variant="h4" sx={{ mb: 3 }}>
-        股票
-      </Typography>
+      <PageHeader title="股票" sx={{ mb: 3 }} />
 
       <Card>
         <StockTableToolbar
@@ -315,7 +325,7 @@ export function StockView() {
           industries={industries}
           areas={areas}
           visibleColumns={visibleColumns}
-          onVisibleColumnsChange={setVisibleColumns}
+          onVisibleColumnsChange={handleVisibleColumnsChange}
         />
 
         {error && (
@@ -332,74 +342,89 @@ export function StockView() {
           </Alert>
         )}
 
-        <Scrollbar>
-          <TableContainer sx={{ overflow: 'unset' }}>
-            <Table sx={{ minWidth: 1200 }}>
-              <StockTableHead
-                order={order}
-                orderBy={orderBy}
-                onSort={handleSort}
-                headLabel={HEAD_LABELS}
-                visibleColumns={visibleColumns}
-                numSelected={pageSelectedCount}
-                rowCount={rows.length}
-                onSelectAll={handleSelectAll}
-              />
-              <TableBody>
-                {loading === true ? (
-                  <StockSkeletonRows rowCount={Math.min(rowsPerPage, 10)} colCount={totalCols} />
-                ) : rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={totalCols}>
-                      <StockEmptyState
-                        onClearFilters={handleResetFilters}
-                        onOpenScreener={() => setScreenerOpen(true)}
+        {!error && (
+          <>
+            <Scrollbar ariaLabel="股票列表，可横向滚动查看更多列">
+              <TableContainer sx={{ overflow: 'unset' }}>
+                <Table
+                  aria-label="股票列表"
+                  size="small"
+                  sx={{
+                    '& tr > :nth-of-type(n+3)': { px: 1 },
+                    '& tr > :last-child': { pr: 2 },
+                    '& th, & td': { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' },
+                  }}
+                >
+                  <StockTableHead
+                    order={order}
+                    orderBy={orderBy}
+                    onSort={handleSort}
+                    headLabel={HEAD_LABELS}
+                    visibleColumns={displayColumns}
+                    numSelected={pageSelectedCount}
+                    rowCount={loading ? 0 : rows.length}
+                    onSelectAll={handleSelectAll}
+                  />
+                  <TableBody>
+                    {loading === true ? (
+                      <StockSkeletonRows
+                        rowCount={Math.min(rowsPerPage, 10)}
+                        colCount={totalCols}
                       />
-                    </td>
-                  </tr>
-                ) : (
-                  rows.map((row) => (
-                    <StockTableRow
-                      key={row.tsCode}
-                      row={row}
-                      selected={selectedCodes.has(row.tsCode)}
-                      onToggleSelect={handleToggleSelect}
-                      onAddToWatchlist={handleAddSingleToWatchlist}
-                      visibleColumns={visibleColumns}
-                    />
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Scrollbar>
+                    ) : rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={totalCols}>
+                          <StockEmptyState
+                            onClearFilters={handleResetFilters}
+                            onOpenScreener={() => setScreenerOpen(true)}
+                          />
+                        </td>
+                      </tr>
+                    ) : (
+                      rows.map((row) => (
+                        <StockTableRow
+                          key={row.tsCode}
+                          row={row}
+                          selected={selectedCodes.has(row.tsCode)}
+                          onToggleSelect={handleToggleSelect}
+                          onAddToWatchlist={handleAddSingleToWatchlist}
+                          visibleColumns={displayColumns}
+                        />
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Scrollbar>
 
-        <StockBulkActionBar
-          selectedCount={selectedCodes.size}
-          onAddToWatchlist={handleOpenBatchDialog}
-          onClear={handleClearSelection}
-        />
+            <StockBulkActionBar
+              selectedCount={loading ? 0 : selectedCodes.size}
+              onAddToWatchlist={handleOpenBatchDialog}
+              onClear={handleClearSelection}
+            />
 
-        <Stack direction="row" alignItems="center" justifyContent="flex-end">
-          <TablePagination
-            component="div"
-            page={page}
-            count={total}
-            rowsPerPage={rowsPerPage}
-            onPageChange={(_, newPage) => setPage(newPage)}
-            rowsPerPageOptions={[10, 20, 50, 100]}
-            onRowsPerPageChange={(e) => {
-              setRowsPerPage(parseInt(e.target.value, 10));
-              setPage(0);
-            }}
-            labelRowsPerPage="每页行数"
-            labelDisplayedRows={({ from, to, count }) =>
-              isFiltering === true
-                ? `${from}-${to} 共 ${count} 条（已筛选）`
-                : `${from}-${to} 共 ${count} 条`
-            }
-          />
-        </Stack>
+            <Stack direction="row" alignItems="center" justifyContent="flex-end">
+              <TablePagination
+                component="div"
+                page={page}
+                count={total}
+                rowsPerPage={rowsPerPage}
+                onPageChange={(_, newPage) => setPage(newPage)}
+                rowsPerPageOptions={[10, 20, 50, 100]}
+                onRowsPerPageChange={(e) => {
+                  setRowsPerPage(parseInt(e.target.value, 10));
+                  setPage(0);
+                }}
+                labelRowsPerPage="每页行数"
+                labelDisplayedRows={({ from, to, count }) =>
+                  isFiltering === true
+                    ? `${from}-${to} 共 ${count} 条（已筛选）`
+                    : `${from}-${to} 共 ${count} 条`
+                }
+              />
+            </Stack>
+          </>
+        )}
       </Card>
 
       <ScreenerDialog open={screenerOpen} onClose={() => setScreenerOpen(false)} />

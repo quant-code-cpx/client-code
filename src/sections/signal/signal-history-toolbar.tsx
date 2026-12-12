@@ -1,9 +1,4 @@
-import type {
-  SignalAction,
-  SignalForwardWindow,
-  SignalActivationItem,
-  SignalHistoryViewMode,
-} from 'src/api/signal';
+import type { SignalAction, SignalForwardWindow, SignalActivationItem } from 'src/api/signal';
 
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -41,7 +36,6 @@ export type SignalHistoryFilter = {
   confidenceMin: number;
   confidenceMax: number;
   forwardWindow: SignalForwardWindow;
-  viewMode: SignalHistoryViewMode;
   showHold: boolean;
   page: number;
   pageSize: number;
@@ -98,9 +92,8 @@ export function SignalHistoryToolbar({
     if (draft.strategyId) params.set('strategyIds', draft.strategyId);
     if (draft.startDate) params.set('startDate', draft.startDate);
     if (draft.endDate) params.set('endDate', draft.endDate);
-    params.set('forwardWindow', String(draft.forwardWindow));
     return `/strategy/signal/history/compare?${params.toString()}`;
-  }, [draft.endDate, draft.forwardWindow, draft.startDate, draft.strategyId]);
+  }, [draft.endDate, draft.startDate, draft.strategyId]);
 
   return (
     <Card sx={{ p: 2, mb: 3 }}>
@@ -307,19 +300,6 @@ export function SignalHistoryToolbar({
                   {option.label}
                 </ToggleButton>
               ))}
-            </ToggleButtonGroup>
-
-            <ToggleButtonGroup
-              exclusive
-              aria-label="历史展示模式"
-              size="small"
-              value={draft.viewMode}
-              onChange={(_, value: SignalHistoryViewMode | null) => {
-                if (value) onDraftChange({ viewMode: value });
-              }}
-            >
-              <ToggleButton value="raw">原始信号</ToggleButton>
-              <ToggleButton value="position">持仓状态</ToggleButton>
             </ToggleButtonGroup>
 
             <FormControlLabel

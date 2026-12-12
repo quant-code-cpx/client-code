@@ -10,20 +10,21 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 
+import { WATCHLIST_BATCH_LIMIT } from 'src/api/watchlist-limits';
 import { removeStock, reorderStocks, batchRemoveStocks } from 'src/api/watchlist';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 
-import { computeTargetDistance } from './utils';
 import { WatchlistStockTable } from './watchlist-stock-table';
 import { WatchlistStockToolbar } from './watchlist-stock-toolbar';
 import { WatchlistEditStockDialog } from './watchlist-edit-stock-dialog';
+import { isQuoteStale, isQuoteMissing, computeTargetDistance } from './utils';
 
 // ----------------------------------------------------------------------
 
-type StatusFilter = 'all' | 'hit' | 'missing' | 'normal';
+type StatusFilter = 'all' | 'hit' | 'missing' | 'normal' | 'stale';
 
 type WatchlistDetailPanelProps = {
   watchlist: WatchlistOverviewItem;
@@ -35,7 +36,7 @@ type WatchlistDetailPanelProps = {
   onUpdateStock: (updated: WatchlistStock) => void;
   onRemoveStock: (stockId: number) => void;
   onBatchRemoveStocks: (stockIds: number[]) => void;
-  onReorderStocks: (reordered: WatchlistStock[]) => void;
+  onReorderStocks: (reordered: WatchlistStock[], expected: WatchlistStock[]) => void;
   onNotify: (severity: 'success' | 'error' | 'info', message: string) => void;
 };
 
@@ -59,6 +60,7 @@ export function WatchlistDetailPanel({
   // 删除确认状态
   const [removeTarget, setRemoveTarget] = useState<WatchlistStock | null>(null);
   const [batchRemoveOpen, setBatchRemoveOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [removing, setRemoving] = useState(false);
 
   // 切组时清空选择 + 搜索
@@ -81,10 +83,12 @@ export function WatchlistDetailPanel({
       }
       if (statusFilter !== 'all') {
         const distance = computeTargetDistance(s);
-        const missing = !s.quote || s.quote.close == null;
+        const missing = isQuoteMissing(s);
+        const stale = isQuoteStale(s);
+        if (statusFilter === 'stale' && !stale) return false;
         if (statusFilter === 'hit' && !distance?.hit) return false;
         if (statusFilter === 'missing' && !missing) return false;
-        if (statusFilter === 'normal' && (distance?.hit || missing)) return false;
+        if (statusFilter === 'normal' && (distance?.hit || missing || stale)) return false;
       }
       return true;
     });
@@ -92,14 +96,14 @@ export function WatchlistDetailPanel({
 
   const isFiltering = search.trim().length > 0 || statusFilter !== 'all';
 
-  // 选中集合需要根据当前 stocks 同步剔除已删除项（不依赖过滤）
+  // 仅允许对当前可见的股票执行批量操作。
   useEffect(() => {
     setSelectedStockIds((prev) => {
-      const validIds = new Set(stocks.map((s) => s.id));
+      const validIds = new Set(filteredStocks.map((s) => s.id));
       const filtered = prev.filter((id) => validIds.has(id));
       return filtered.length === prev.length ? prev : filtered;
     });
-  }, [stocks]);
+  }, [filteredStocks]);
 
   const handleSelectAll = (checked: boolean) => {
     setSelectedStockIds(checked ? filteredStocks.map((s) => s.id) : []);
@@ -133,18 +137,29 @@ export function WatchlistDetailPanel({
 
   const handleRequestBatchRemove = () => {
     if (selectedStockIds.length === 0) return;
+    if (selectedStockIds.length > WATCHLIST_BATCH_LIMIT) {
+      onNotify('info', `每次最多移除 ${WATCHLIST_BATCH_LIMIT} 只，请减少选择。`);
+      return;
+    }
     setBatchRemoveOpen(true);
   };
 
   const handleConfirmBatchRemove = async () => {
     if (selectedStockIds.length === 0) return;
+    if (selectedStockIds.length > WATCHLIST_BATCH_LIMIT) {
+      onNotify('info', `每次最多移除 ${WATCHLIST_BATCH_LIMIT} 只，请减少选择。`);
+      return;
+    }
     setRemoving(true);
     try {
-      await batchRemoveStocks(watchlist.id, selectedStockIds);
-      const removedCount = selectedStockIds.length;
+      const { removed } = await batchRemoveStocks(watchlist.id, selectedStockIds);
       onBatchRemoveStocks(selectedStockIds);
       setSelectedStockIds([]);
-      onNotify('success', `已批量移除 ${removedCount} 只股票`);
+      if (removed === selectedStockIds.length) {
+        onNotify('success', `已批量移除 ${removed} 只股票`);
+      } else {
+        onNotify('info', `本次移除 ${removed} 只股票，其余已不在该分组中`);
+      }
       setBatchRemoveOpen(false);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : '批量移除失败，请重试');
@@ -154,19 +169,23 @@ export function WatchlistDetailPanel({
   };
 
   const handleReorder = async (reordered: WatchlistStock[]) => {
+    if (reordering) return;
     if (isFiltering) {
       onNotify('info', '清除筛选后才能调整全局顺序');
       return;
     }
-    const previous = [...stocks];
-    onReorderStocks(reordered); // 乐观更新
+    const previous = stocks;
+    setReordering(true);
+    onReorderStocks(reordered, previous); // 乐观更新
     const items = reordered.map((s, index) => ({ id: s.id, sortOrder: index }));
     try {
       await reorderStocks(watchlist.id, items);
       onNotify('success', '排序已保存');
     } catch (err) {
-      onReorderStocks(previous); // 回滚
+      onReorderStocks(previous, reordered); // 回滚
       onNotify('error', err instanceof Error ? err.message : '排序保存失败，已回滚');
+    } finally {
+      setReordering(false);
     }
   };
 
@@ -213,6 +232,7 @@ export function WatchlistDetailPanel({
           <MenuItem value="all">全部</MenuItem>
           <MenuItem value="hit">已触达目标</MenuItem>
           <MenuItem value="missing">行情缺失</MenuItem>
+          <MenuItem value="stale">行情陈旧</MenuItem>
           <MenuItem value="normal">正常</MenuItem>
         </TextField>
         {isFiltering && (
@@ -236,7 +256,7 @@ export function WatchlistDetailPanel({
         stocks={filteredStocks}
         loading={stocksLoading}
         selectedIds={selectedStockIds}
-        dragDisabled={isFiltering}
+        dragDisabled={isFiltering || reordering}
         emptyText={isFiltering ? '当前筛选条件下没有股票' : '暂无自选股，点击「添加股票」开始添加'}
         onSelectAll={handleSelectAll}
         onSelect={handleSelect}

@@ -34,7 +34,9 @@ export function ReportNavCurveChart({ points }: NavCurveChartProps) {
           净值曲线
         </Typography>
         {points.length === 0 ? (
-          <Box sx={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Box
+            sx={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               暂无数据
             </Typography>
@@ -78,7 +80,9 @@ export function ReportDrawdownCurveChart({ points }: DrawdownCurveChartProps) {
           回撤曲线
         </Typography>
         {points.length === 0 ? (
-          <Box sx={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Box
+            sx={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               暂无数据
             </Typography>

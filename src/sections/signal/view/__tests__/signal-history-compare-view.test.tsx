@@ -1,8 +1,5 @@
 import type { ReactNode } from 'react';
-import type {
-  SignalActivationItem,
-  SignalHistoryCompareResponse,
-} from 'src/api/signal';
+import type { SignalActivationItem, SignalHistoryCompareResponse } from 'src/api/signal';
 
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
@@ -54,19 +51,25 @@ const response: SignalHistoryCompareResponse = {
     {
       strategyId: 'alpha',
       strategyName: '策略 ALPHA',
+      signalCount: 12,
+      tradeDateCount: 5,
+      latestTradeDate: '20260812',
       aggregateStats: {
-        totalSignals: 12,
+        total: 12,
         buyCount: 7,
         sellCount: 3,
         holdCount: 2,
         avgConfidence: 0.8,
-        accuracy: { window: 20, rate: 0.75, sampleSize: 12 },
-        avgExcessReturn: { window: 20, value: 2.4 },
+        avgForwardReturn: null,
+        avgExcessReturn: null,
       },
     },
     {
       strategyId: 'beta',
       strategyName: '策略 BETA',
+      signalCount: 0,
+      tradeDateCount: 0,
+      latestTradeDate: null,
       aggregateStats: null,
     },
   ],
@@ -105,13 +108,13 @@ describe('SignalHistoryCompareView', () => {
         strategyIds: ['alpha', 'beta'],
         startDate: '20260701',
         endDate: '20260812',
-        forwardWindow: 20,
       })
     );
 
-    expect(screen.getByText('75.0%')).toBeInTheDocument();
-    expect(screen.getByText('+2.4%')).toBeInTheDocument();
-    expect(screen.getAllByText('待结算').length).toBeGreaterThan(0);
+    expect(screen.getByText('80.0%')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByText('5')).toBeInTheDocument();
+    expect(screen.queryByText(/准确率|平均超额/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '返回历史' })).toHaveAttribute(
       'href',
       '/strategy/signal/history'
@@ -130,13 +133,15 @@ describe('SignalHistoryCompareView', () => {
 
     await waitFor(() =>
       expect(mockCompareSignalHistory).toHaveBeenCalledWith(
-        expect.objectContaining({ strategyIds: ['alpha', 'beta', 'gamma'], forwardWindow: 5 })
+        expect.objectContaining({ strategyIds: ['alpha', 'beta', 'gamma'] })
       )
     );
   });
 
   it('404 兼容错误显示稳定文案，重新查询可恢复', async () => {
-    mockCompareSignalHistory.mockRejectedValue(new Error('Cannot POST /api/signal/history/compare'));
+    mockCompareSignalHistory.mockRejectedValue(
+      new Error('Cannot POST /api/signal/history/compare')
+    );
     const user = userEvent.setup();
     renderView(
       '/strategy/signal/history/compare?strategyIds=alpha&startDate=20260701&endDate=20260812'
@@ -147,6 +152,8 @@ describe('SignalHistoryCompareView', () => {
     await user.click(screen.getByRole('button', { name: '查询' }));
 
     expect((await screen.findAllByText('策略 ALPHA')).length).toBeGreaterThan(0);
-    await waitFor(() => expect(screen.queryByText('多策略对比接口暂不可用')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByText('多策略对比接口暂不可用')).not.toBeInTheDocument()
+    );
   });
 });

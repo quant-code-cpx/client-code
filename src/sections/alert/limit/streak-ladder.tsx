@@ -95,7 +95,7 @@ function renderColumn(
                     return (
                       <Tooltip key={s.tsCode} title={tip} arrow>
                         <Chip
-                          label={s.stockName}
+                          label={s.stockName ?? s.tsCode}
                           size="small"
                           color={knownColor ?? (row.days >= 5 ? 'error' : 'default')}
                           variant="outlined"

@@ -135,8 +135,7 @@ export function SyncStatusSummaryCards({ overview, onGoLogs }: SyncStatusSummary
                   SYNC_FRESHNESS_STATUS_META[
                     item.type as keyof typeof SYNC_FRESHNESS_STATUS_META
                   ] ?? SYNC_FRESHNESS_STATUS_META.UNKNOWN;
-                const lagTradingDays =
-                  item.lagTradingDays ?? freshnessItem?.lagTradingDays ?? null;
+                const lagTradingDays = item.lagTradingDays ?? freshnessItem?.lagTradingDays ?? null;
                 return (
                   <Button
                     key={item.dataset}

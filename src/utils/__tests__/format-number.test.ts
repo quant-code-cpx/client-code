@@ -7,7 +7,9 @@ import {
   fWanYuan,
   fCurrency,
   fQianYuan,
+  fFlowAxisYi,
   fRatePercent,
+  fSignedFlowYi,
   fRatioPercent,
   fShortenNumber,
 } from '../format-number';
@@ -15,6 +17,31 @@ import {
 // ----------------------------------------------------------------------
 
 describe('format-number', () => {
+  it('资金刻度保留非零的小额流向，省略冗余小数', () => {
+    expect(fFlowAxisYi(-0.003)).toBe('-30万');
+    expect(fFlowAxisYi(0.003)).toBe('30万');
+    expect(fFlowAxisYi(0)).toBe('0亿');
+    expect(fFlowAxisYi(1.2)).toBe('1.2亿');
+  });
+
+  it.each([
+    [300_000, '+30.00万'],
+    [-300_000, '-30.00万'],
+    [1_000_000, '+0.01亿'],
+    [-1_000_000, '-0.01亿'],
+    [10_000, '+1.00万'],
+    [-10_000, '-1.00万'],
+    [-35, '-35.00元'],
+    [0, '0.00亿'],
+    [null, '—'],
+    [NaN, '—'],
+  ] as const)('资金金额 %s 元仅在展示时舍入并保留方向', (value, label) => {
+    const yi = yuanToYi(value);
+    if (value == null || !Number.isFinite(value)) expect(yi).toBeNull();
+    else expect(yi).toBe(value / 100_000_000);
+    expect(fSignedFlowYi(yi)).toBe(label);
+  });
+
   // ---------- fNumber ----------
   describe('fNumber', () => {
     it('formats integer with comma separators', () => {

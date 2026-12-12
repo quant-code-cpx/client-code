@@ -1,4 +1,4 @@
-import type { DataLoader } from 'klinecharts';
+import type { Period, DataLoader } from 'klinecharts';
 
 import { useState } from 'react';
 import { screen, waitFor } from '@testing-library/react';
@@ -9,20 +9,27 @@ import { MarketKlineChart } from '../market-kline-chart';
 
 const mocks = vi.hoisted(() => {
   const holder = { loader: null as DataLoader | null, data: [] as unknown[] };
+  let period: Period = { type: 'day', span: 1 };
+  const load = () => {
+    void holder.loader?.getBars({
+      type: 'init',
+      timestamp: null,
+      symbol: { ticker: '600519.SH', pricePrecision: 2, volumePrecision: 0 },
+      period,
+      callback: vi.fn((data: unknown[]) => {
+        holder.data = data;
+      }),
+    });
+  };
   const chart = {
     setSymbol: vi.fn(),
-    setPeriod: vi.fn(),
+    setPeriod: vi.fn((next: Period) => {
+      period = next;
+      load();
+    }),
     setDataLoader: vi.fn((loader: DataLoader) => {
       holder.loader = loader;
-      void loader.getBars({
-        type: 'init',
-        timestamp: null,
-        symbol: { ticker: '600519.SH', pricePrecision: 2, volumePrecision: 0 },
-        period: { type: 'day', span: 1 },
-        callback: vi.fn((data: unknown[]) => {
-          holder.data = data;
-        }),
-      });
+      load();
     }),
     setStyles: vi.fn(),
     setBarSpace: vi.fn(),
@@ -155,7 +162,7 @@ describe('MarketKlineChart', () => {
     expect(mocks.chart.setOffsetRightDistance).toHaveBeenLastCalledWith(0);
   });
 
-  it('切换周期时复用同一图表实例，并重置 DataLoader', async () => {
+  it('切换周期时复用同一图表实例和 DataLoader', async () => {
     function Harness() {
       const [period, setPeriod] = useState<'D' | 'W'>('D');
       return (
@@ -191,6 +198,8 @@ describe('MarketKlineChart', () => {
       })
     );
     expect(mocks.init).toHaveBeenCalledTimes(1);
+    expect(mocks.chart.setDataLoader).toHaveBeenCalledTimes(1);
+    expect(mocks.apiChart).toHaveBeenCalledTimes(2);
     expect(mocks.chart.setPeriod).toHaveBeenLastCalledWith({ type: 'week', span: 1 });
   });
 
@@ -210,12 +219,8 @@ describe('MarketKlineChart', () => {
 
     await waitFor(() => expect(mocks.apiTimeline).toHaveBeenCalledTimes(1));
     const expectedBarSpace = (1210 - 48) / 271;
-    await waitFor(() =>
-      expect(mocks.chart.setBarSpace).toHaveBeenLastCalledWith(expectedBarSpace)
-    );
-    expect(mocks.chart.setOffsetRightDistance).toHaveBeenLastCalledWith(
-      24 - expectedBarSpace / 2
-    );
+    await waitFor(() => expect(mocks.chart.setBarSpace).toHaveBeenLastCalledWith(expectedBarSpace));
+    expect(mocks.chart.setOffsetRightDistance).toHaveBeenLastCalledWith(24 - expectedBarSpace / 2);
     expect(mocks.holder.data).toHaveLength(272);
   });
 });

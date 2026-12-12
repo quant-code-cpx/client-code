@@ -132,12 +132,15 @@ function postMutation<T>(
     });
 }
 
-export type Watchlist = {
+type WatchlistFields = {
   id: number;
   name: string;
   description: string | null;
   isDefault: boolean;
   sortOrder: number;
+};
+
+export type Watchlist = WatchlistFields & {
   createdAt: string;
   updatedAt: string;
   /** 后端可能不返回 _count，前端读取时需做空值保护 */
@@ -145,6 +148,7 @@ export type Watchlist = {
 };
 
 export type StockQuote = {
+  quoteStatus?: 'LIVE' | 'STALE' | 'MISSING';
   close: number | null;
   pctChg: number | null;
   vol: number | null;
@@ -175,16 +179,25 @@ export type WatchlistSummary = {
   upCount: number;
   downCount: number;
   flatCount: number;
-  avgPctChg: number;
-  totalMv: number;
+  avgPctChg: number | null;
+  totalMv: number | null;
+  latestTradeDate?: string | null;
+  staleCount?: number;
 };
 
-export type WatchlistOverviewItem = Watchlist & {
-  summary: WatchlistSummary | null;
-};
+/** 概览卡片也用于刚创建的分组，旧响应中计数位于 _count.stocks。 */
+export type WatchlistOverviewItem = WatchlistFields &
+  Partial<Pick<Watchlist, 'createdAt' | 'updatedAt' | '_count'>> & {
+    summary: WatchlistSummary | null;
+  };
 
 export type WatchlistOverviewResponse = {
-  watchlists: WatchlistOverviewItem[];
+  watchlists: Array<
+    WatchlistFields & {
+      stockCount: number;
+      summary: WatchlistSummary | null;
+    }
+  >;
 };
 
 export function getWatchlists() {
@@ -196,7 +209,7 @@ export function createWatchlist(data: { name: string; description?: string; isDe
 export function updateWatchlist(data: {
   id: number;
   name?: string;
-  description?: string;
+  description?: string | null;
   isDefault?: boolean;
   sortOrder?: number;
 }) {
@@ -256,9 +269,9 @@ export function batchAddStocks(data: {
 export function updateStock(data: {
   watchlistId: number;
   stockId: number;
-  notes?: string;
+  notes?: string | null;
   tags?: string[];
-  targetPrice?: number;
+  targetPrice?: number | null;
 }) {
   const { watchlistId, ...rest } = data;
   return postMutation<WatchlistStock>('/api/watchlist/stocks/update', {
@@ -273,7 +286,7 @@ export function removeStock(watchlistId: number, stockId: number) {
   });
 }
 export function batchRemoveStocks(watchlistId: number, stockIds: number[]) {
-  return postMutation<{ message: string }>('/api/watchlist/stocks/batch/delete', {
+  return postMutation<{ removed: number }>('/api/watchlist/stocks/batch/delete', {
     id: watchlistId,
     stockIds,
   });
@@ -295,9 +308,5 @@ export function getWatchlistSummary(watchlistId: number) {
   );
 }
 export function getWatchlistOverview() {
-  // 后端推荐响应：{ watchlists: WatchlistOverviewItem[] }
-  // 兼容旧版直接返回数组的实现
-  return postReadOnce<WatchlistOverviewResponse | WatchlistOverviewItem[]>(
-    '/api/watchlist/overview'
-  );
+  return postReadOnce<WatchlistOverviewResponse>('/api/watchlist/overview');
 }

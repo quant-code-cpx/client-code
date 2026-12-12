@@ -46,6 +46,17 @@ type Props = {
   trashDisabled?: boolean;
 };
 
+export function hasNoteListFilters(filters: NoteListFilters) {
+  return (
+    filters.tags.length > 0 ||
+    filters.tsCode.length > 0 ||
+    filters.keyword.length > 0 ||
+    filters.dateRange !== '' ||
+    filters.pinnedOnly ||
+    filters.hasStock
+  );
+}
+
 export function ResearchNoteListToolbar({
   availableTags,
   filters,
@@ -65,18 +76,15 @@ export function ResearchNoteListToolbar({
     handleChange('dateRange', filters.dateRange === value ? '' : value);
   };
 
-  const hasAnyFilter =
-    filters.tags.length > 0 ||
-    filters.tsCode.length > 0 ||
-    filters.keyword.length > 0 ||
-    filters.dateRange !== '' ||
-    filters.pinnedOnly ||
-    filters.hasStock;
+  const hasAnyFilter = hasNoteListFilters(filters);
 
   return (
     <Box sx={{ px: 2.5, py: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {/* 第一行：快速筛选 + 视图模式 + 回收站 */}
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ rowGap: 1 }}>
+        <Box component="span" sx={{ typography: 'caption', color: 'text.secondary' }}>
+          创建日期（UTC）
+        </Box>
         {DATE_RANGE_OPTIONS.map((opt) => (
           <Chip
             key={opt.value}
@@ -114,9 +122,17 @@ export function ResearchNoteListToolbar({
 
         <Box sx={{ flexGrow: 1 }} />
 
-        <Tooltip title={trashDisabled ? '回收站功能即将上线（待后端就绪）' : '打开回收站'} arrow>
+        <Tooltip
+          title={trashDisabled ? '当前页面暂不支持查看或恢复已删除的笔记' : '打开回收站'}
+          arrow
+        >
           <span>
-            <IconButton size="small" onClick={onOpenTrash} disabled={trashDisabled} aria-label="回收站">
+            <IconButton
+              size="small"
+              onClick={onOpenTrash}
+              disabled={trashDisabled}
+              aria-label="回收站"
+            >
               <Iconify icon="solar:trash-bin-trash-bold" width={16} />
             </IconButton>
           </span>
@@ -149,7 +165,7 @@ export function ResearchNoteListToolbar({
           placeholder="搜索标题或正文 (⌘K)"
           value={filters.keyword}
           onChange={(e) => handleChange('keyword', e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && onSearch()}
+          onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onSearch()}
           slotProps={{
             input: {
               startAdornment: (
@@ -179,7 +195,7 @@ export function ResearchNoteListToolbar({
           placeholder="股票代码"
           value={filters.tsCode}
           onChange={(e) => handleChange('tsCode', e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && onSearch()}
+          onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onSearch()}
           sx={{ minWidth: 140 }}
         />
 

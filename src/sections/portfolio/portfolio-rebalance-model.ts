@@ -1,9 +1,11 @@
 import type { StockSearchItem } from 'src/api/stock';
-import type { RebalanceAction, HoldingDetailItem } from 'src/api/portfolio';
+import type { PlanAction, HoldingDetailItem } from 'src/api/portfolio';
 
 export type RebalanceTargetRow = {
+  rowKey: string;
   stock: StockSearchItem | null;
-  targetWeight: number;
+  fromHolding?: boolean;
+  targetWeight: number | '';
 };
 
 export const REBALANCE_ACTION_LABELS: Record<string, string> = {
@@ -11,6 +13,7 @@ export const REBALANCE_ACTION_LABELS: Record<string, string> = {
   SELL: '卖出',
   ADJUST: '调整',
   HOLD: '持有',
+  SKIP: '跳过',
 };
 
 export const REBALANCE_ACTION_COLORS: Record<
@@ -21,9 +24,14 @@ export const REBALANCE_ACTION_COLORS: Record<
   SELL: 'error',
   ADJUST: 'info',
   HOLD: 'default',
+  SKIP: 'warning',
 };
 
-export const EMPTY_REBALANCE_TARGET: RebalanceTargetRow = { stock: null, targetWeight: 0 };
+export const EMPTY_REBALANCE_TARGET: RebalanceTargetRow = {
+  rowKey: 'initial',
+  stock: null,
+  targetWeight: '',
+};
 
 export function toOptionalRebalanceNumber(value: string): number | undefined {
   const trimmed = value.trim();
@@ -42,12 +50,21 @@ export function stockFromHolding(holding: HoldingDetailItem): StockSearchItem {
   };
 }
 
-export function buildRebalanceOrderText(actions: RebalanceAction[]): string {
+export const SKIP_REASONS: Record<string, string> = {
+  SUSPENDED: '停牌',
+  NO_PRICE: '缺少报价',
+  LOT_SIZE: '目标数量不足一手',
+};
+
+export function buildRebalanceOrderText(actions: PlanAction[]): string {
+  if (actions.some((item) => item.action === 'SKIP')) return '部分持仓未参与调仓，请核对跳过原因。';
   const rows = actions
-    .filter((action) => action.deltaQuantity !== 0)
+    .filter((action) => action.action !== 'HOLD' && action.deltaQuantity !== 0)
     .map((action) => {
       const direction = action.deltaQuantity > 0 ? '买入' : '卖出';
-      return [direction, action.tsCode, action.stockName, Math.abs(action.deltaQuantity)].join('\t');
+      return [direction, action.tsCode, action.stockName, Math.abs(action.deltaQuantity)].join(
+        '\t'
+      );
     });
 
   if (rows.length === 0) return '无需调仓，当前持仓已符合目标权重。';

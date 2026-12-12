@@ -26,7 +26,10 @@ const MESSAGE: AgentMessageEntity = {
 
 describe('MUI X Chat Provider integration', () => {
   beforeEach(() => {
-    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn(() => 1)
+    );
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
   });
 
@@ -34,7 +37,7 @@ describe('MUI X Chat Provider integration', () => {
     vi.unstubAllGlobals();
   });
 
-  it('使用真实 ChatMessageList 时与 ChatProvider 共享同一 store', () => {
+  it('使用真实 ChatMessageList 时与 ChatProvider 共享同一 store', async () => {
     renderWithProviders(
       <AgentMuiXProvider
         activeConversationId={MESSAGE.conversationId}
@@ -57,11 +60,11 @@ describe('MUI X Chat Provider integration', () => {
           onRegenerate={vi.fn()}
           onRetryMessage={vi.fn()}
           onSaveReport={vi.fn()}
-          onContinue={vi.fn()}
         />
       </AgentMuiXProvider>
     );
 
+    await screen.findByText('Provider 集成正常');
     expect(screen.getByRole('article', { name: 'Message from 研究助理' })).toHaveTextContent(
       'Provider 集成正常'
     );

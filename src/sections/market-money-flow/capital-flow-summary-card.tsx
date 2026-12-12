@@ -9,6 +9,7 @@ import Card from '@mui/material/Card';
 import Grid from '@mui/material/Grid';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import Skeleton from '@mui/material/Skeleton';
 import { useTheme } from '@mui/material/styles';
@@ -140,7 +141,7 @@ type Props = {
   /** 后端解析出的实际 tradeDate，用于默认回填页面日期选择器 */
   onTradeDateResolved?: (tradeDate: string) => void;
   /** 数据加载完成后的回调，可用于 PulseHeadline 等展示 */
-  onDataResolved?: (data: MarketMoneyFlowDetail) => void;
+  onDataResolved?: (data: MarketMoneyFlowDetail | null) => void;
 };
 
 /** 同时展示的主要广基指数（上证 / 深证 / 创业板 / 科创50） */
@@ -153,7 +154,7 @@ const INDEX_NAMES: Record<string, string> = {
 };
 
 const NET_RATE_HINT =
-  '净流入率 = 该档位净流入金额 ÷ 全市场单边总成交额。\n正值表示主动买入资金占成交比重（主动占优），\n负值表示主动卖出资金占成交比重。\n该指标可判断该档位资金在全市场中的主导强度。';
+  '净流入率为该档位净流入金额除以全市场单边总成交额。按订单规模分类，正值表示该档买方金额较高，负值表示卖方金额较高。';
 const HERO_RATE_HINT =
   '逐笔资金净流入 = 全市场每只股票（主动买入 － 主动卖出）的累加。\n与主力资金不同，它不区分资金大小，\n反映全市场所有逐笔成交的主动买卖方向合力。\n下方百分比 = 逐笔净流入 ÷ 全市场单边总成交额，\n衡量全市场主动买卖的净偏向强度。';
 
@@ -163,25 +164,36 @@ export function CapitalFlowSummaryCard({ tradeDate, onTradeDateResolved, onDataR
   const [indices, setIndices] = useState<IndexQuoteItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [indexError, setIndexError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = <Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>;
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError('');
 
+    setData(null);
+    setIndices([]);
+    setIndexError(false);
     Promise.all([
       fetchMoneyFlow({ trade_date: tradeDate }),
-      fetchIndexQuote({ trade_date: tradeDate, ts_codes: [...INDEX_CODES] }),
+      fetchIndexQuote({ trade_date: tradeDate, ts_codes: [...INDEX_CODES] }).catch(() => {
+        if (!cancelled) setIndexError(true);
+        return [];
+      }),
     ])
       .then(([flowRes, indexRes]) => {
         if (cancelled) return;
         setData(flowRes ?? null);
         setIndices(indexRes ?? []);
         if (flowRes?.tradeDate) onTradeDateResolved?.(flowRes.tradeDate);
-        if (flowRes) onDataResolved?.(flowRes);
+        onDataResolved?.(flowRes ?? null);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : '加载大盘资金流数据失败');
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : '加载大盘资金流数据失败');
+        onDataResolved?.(null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -190,17 +202,24 @@ export function CapitalFlowSummaryCard({ tradeDate, onTradeDateResolved, onDataR
     return () => {
       cancelled = true;
     };
-    // onTradeDateResolved 是父级 useCallback 稳定引用，省略依赖避免重复请求
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tradeDate]);
+  }, [tradeDate, onDataResolved, onTradeDateResolved, attempt]);
 
   if (error) {
-    return <Alert severity="error">{error}</Alert>;
+    return (
+      <Alert severity="error" action={retry}>
+        {error}
+      </Alert>
+    );
   }
 
   return (
     <Card sx={{ p: 3 }}>
-      {loading || !data ? (
+      {indexError && (
+        <Alert severity="warning" action={retry}>
+          指数行情加载失败
+        </Alert>
+      )}
+      {loading ? (
         <Grid container spacing={2}>
           {Array.from({ length: 5 }, (_, i) => i).map((k) => (
             <Grid key={k} size={{ xs: 6, sm: 4, md: k === 0 ? 4 : 2 }}>
@@ -208,6 +227,10 @@ export function CapitalFlowSummaryCard({ tradeDate, onTradeDateResolved, onDataR
             </Grid>
           ))}
         </Grid>
+      ) : !data ? (
+        <Alert severity="info" action={retry}>
+          暂无大盘资金数据
+        </Alert>
       ) : (
         <>
           <Grid container spacing={2}>

@@ -50,6 +50,24 @@ const stocks: HeatmapItem[] = [
 ];
 
 describe('HeatmapSectorDetailDialog', () => {
+  it.each([
+    [-300_000, '-30.00万'],
+    [300_000, '+30.00万'],
+    [0, '0.00亿'],
+    [null, '—'],
+  ] as const)('净流入 %s 元与散点方向保持一致', (netAmount, text) => {
+    renderWithProviders(
+      <HeatmapSectorDetailDialog
+        open
+        onClose={vi.fn()}
+        sector={{ ...sector, netAmount }}
+        stocks={stocks}
+        stockFlows={[]}
+      />
+    );
+    expect(screen.getByText('净流入').parentElement).toHaveTextContent(text);
+  });
+
   it('从已加载个股明细派生成交额与涨跌家数', () => {
     renderWithProviders(
       <HeatmapSectorDetailDialog

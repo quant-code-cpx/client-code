@@ -1,7 +1,12 @@
 import type { BacktestRunListQuery, BacktestRunSortField } from 'src/api/backtest';
 
 import { useMemo, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
+
+import { parseTradeDate } from 'src/utils/format-time';
+import { parseListPage, parseListOption, parseListPageSize } from 'src/utils/list-params';
+
+import { RUN_STATUS_OPTIONS, RUN_LIST_PAGE_SIZES, RUN_STRATEGY_OPTIONS } from '../constants';
 
 // ----------------------------------------------------------------------
 
@@ -14,7 +19,6 @@ export type RunListFilter = {
   startDate: string;
   endDate: string;
   archived: RunArchiveFilter;
-  tagIds: string[];
 };
 
 export type RunListSort = {
@@ -41,9 +45,11 @@ const SORT_FIELDS = new Set<BacktestRunSortField>([
   'durationSeconds',
 ]);
 
-function safePositiveInt(value: string | null, fallback: number) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+const RUN_STATUSES = RUN_STATUS_OPTIONS.map((option) => option.value);
+const RUN_STRATEGIES = RUN_STRATEGY_OPTIONS.map((option) => option.value);
+
+function parseFilterDate(value: string | null) {
+  return parseTradeDate(value)?.format('YYYY-MM-DD') ?? '';
 }
 
 function parseArchiveFilter(value: string | null): RunArchiveFilter {
@@ -60,16 +66,19 @@ function parseSort(params: URLSearchParams): RunListSort {
 export function parseRunListState(params: URLSearchParams): BacktestRunListState {
   return {
     filter: {
-      status: params.get('status') ?? '',
-      strategyType: params.get('strategyType') ?? '',
-      keyword: params.get('keyword') ?? '',
-      startDate: params.get('start') ?? '',
-      endDate: params.get('end') ?? '',
+      status: parseListOption(params.get('status'), RUN_STATUSES, ''),
+      strategyType: parseListOption(params.get('strategyType'), RUN_STRATEGIES, ''),
+      keyword: params.get('keyword')?.trim().slice(0, 128) ?? '',
+      startDate: parseFilterDate(params.get('start')),
+      endDate: parseFilterDate(params.get('end')),
       archived: parseArchiveFilter(params.get('archived')),
-      tagIds: params.get('tagIds')?.split(',').filter(Boolean) ?? [],
     },
-    page: safePositiveInt(params.get('page'), 1) - 1,
-    pageSize: safePositiveInt(params.get('pageSize'), DEFAULT_RUN_LIST_PAGE_SIZE),
+    page: parseListPage(params.get('page'), 1, 1000) - 1,
+    pageSize: parseListPageSize(
+      params.get('pageSize'),
+      RUN_LIST_PAGE_SIZES,
+      DEFAULT_RUN_LIST_PAGE_SIZE
+    ),
     sort: parseSort(params),
     highlightRunId: params.get('highlight') ?? '',
   };
@@ -85,7 +94,6 @@ export function serializeRunListState(state: BacktestRunListState): URLSearchPar
   if (filter.startDate) params.set('start', filter.startDate);
   if (filter.endDate) params.set('end', filter.endDate);
   if (filter.archived !== 'active') params.set('archived', filter.archived);
-  if (filter.tagIds.length > 0) params.set('tagIds', filter.tagIds.join(','));
   if (state.page > 0) params.set('page', String(state.page + 1));
   if (state.pageSize !== DEFAULT_RUN_LIST_PAGE_SIZE) params.set('pageSize', String(state.pageSize));
   if (sort) {
@@ -105,10 +113,9 @@ export function toRunListQuery(state: BacktestRunListState): BacktestRunListQuer
     status: filter.status || undefined,
     strategyType: filter.strategyType || undefined,
     keyword: filter.keyword.trim() || undefined,
-    createdStart: filter.startDate || undefined,
-    createdEnd: filter.endDate || undefined,
+    createdStart: filter.startDate ? `${filter.startDate}T00:00:00.000+08:00` : undefined,
+    createdEnd: filter.endDate ? `${filter.endDate}T23:59:59.999+08:00` : undefined,
     archived: filter.archived === 'all' ? undefined : filter.archived === 'archived',
-    tagIds: filter.tagIds.length > 0 ? filter.tagIds : undefined,
     sort: sort?.field,
     order: sort?.order,
   };
@@ -121,7 +128,6 @@ export function countActiveRunFilters(filter: RunListFilter) {
     filter.keyword.trim(),
     filter.startDate || filter.endDate,
     filter.archived !== 'active' ? filter.archived : '',
-    filter.tagIds.length > 0 ? 'tags' : '',
   ].filter(Boolean).length;
 }
 
@@ -185,7 +191,6 @@ export function useBacktestRunListState() {
         startDate: '',
         endDate: '',
         archived: 'active',
-        tagIds: [],
       },
     });
   }, [commit, state]);

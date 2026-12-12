@@ -48,11 +48,12 @@ export function NotificationChannelEditorDialog({
   }, [channel, open]);
 
   const webhookRequired = type === 'WEBHOOK' && !channel;
+  const secretLength = Array.from(secret).length;
+  const secretInvalid = secretLength > 0 && (secretLength < 16 || secretLength > 512);
   const valid =
     name.trim().length > 0 &&
     (type === 'IN_APP' ||
-      !webhookRequired ||
-      (webhookUrl.trim().length > 0 && secret.length >= 16));
+      (!secretInvalid && (!webhookRequired || (webhookUrl.trim().length > 0 && secretLength > 0))));
 
   const handleSave = useCallback(async () => {
     if (!valid) return;
@@ -120,10 +121,9 @@ export function NotificationChannelEditorDialog({
           slotProps={{ select: { native: true } }}
           sx={{ mt: 1, '& select': { bgcolor: 'background.paper', color: 'text.primary' } }}
         >
-          {(Object.entries(NOTIFICATION_CHANNEL_TYPE_LABEL) as [
-            NotificationChannelType,
-            string,
-          ][]).map(([value, label]) => (
+          {(
+            Object.entries(NOTIFICATION_CHANNEL_TYPE_LABEL) as [NotificationChannelType, string][]
+          ).map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
@@ -163,15 +163,18 @@ export function NotificationChannelEditorDialog({
               label="签名 Secret"
               name="agent-notification-webhook-secret"
               value={secret}
+              error={secretInvalid}
               disabled={saving}
               placeholder={channel ? '不修改则留空' : '至少 16 个字符'}
               helperText={
-                channel
-                  ? '已保存的 Secret 不会回显；填入新值会替换。'
-                  : '用于 HMAC-SHA256 签名，不会再次显示。'
+                secretInvalid
+                  ? '签名密钥须为 16 至 512 个字符'
+                  : channel
+                    ? '已保存的 Secret 不会回显，填入新值会替换。'
+                    : '用于 HMAC-SHA256 签名，不会再次显示。'
               }
               onChange={(event) => setSecret(event.target.value)}
-              slotProps={{ htmlInput: { autoComplete: 'new-password', maxLength: 512 } }}
+              slotProps={{ htmlInput: { autoComplete: 'new-password' } }}
               sx={{ mt: 2 }}
             />
           </>

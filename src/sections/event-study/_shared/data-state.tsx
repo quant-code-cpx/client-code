@@ -1,13 +1,10 @@
 import type { ReactNode } from 'react';
 
-import Box from '@mui/material/Box';
-import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
-import Typography from '@mui/material/Typography';
 
-import { Iconify } from 'src/components/iconify';
+import { EmptyContent } from 'src/components/empty-content';
 
 // ----------------------------------------------------------------------
 
@@ -54,17 +51,7 @@ export function DataState({
   }
 
   if (empty) {
-    return (
-      <Box sx={{ py: 6, textAlign: 'center' }}>
-        <Stack spacing={1.5} alignItems="center">
-          <Iconify icon="solar:document-bold" width={48} sx={{ color: 'text.disabled' }} />
-          <Typography variant="body2" color="text.secondary">
-            {emptyText}
-          </Typography>
-          {emptyAction}
-        </Stack>
-      </Box>
-    );
+    return <EmptyContent title={emptyText} action={emptyAction} />;
   }
 
   return <>{children}</>;

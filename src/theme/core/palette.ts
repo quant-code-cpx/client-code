@@ -2,6 +2,8 @@ import type { PaletteColor, ColorSystemOptions, PaletteColorChannel } from '@mui
 
 import { varAlpha, createPaletteChannel } from 'minimal-shared/utils';
 
+import { getContrastRatio } from '@mui/material/styles';
+
 import { themeConfig } from '../theme-config';
 
 import type { ThemeColorScheme } from '../types';
@@ -30,6 +32,9 @@ export type CommonColorsExtend = {
 
 // Extended text colors
 export type TypeTextExtend = {
+  rise: string;
+  fall: string;
+  muted: string;
   disabledChannel: string;
 };
 
@@ -87,14 +92,38 @@ export const common = createPaletteChannel(themeConfig.palette.common);
 // Grey color
 export const grey = createPaletteChannel(themeConfig.palette.grey);
 
+// 文字颜色单独按卡片背景选择，图形仍使用 main，避免改变整套主题的图形语义。
+export function readableTextColors(
+  colors: { error: PaletteColorNoChannels; success: PaletteColorNoChannels },
+  paper: string,
+  foreground: { primary: string; secondary: string }
+) {
+  const readable = (candidate: string) => getContrastRatio(candidate, paper) >= 4.5;
+  const financial = (color: PaletteColorNoChannels) =>
+    [color.dark, color.darker, color.light, color.lighter].find(readable) ?? foreground.primary;
+  return {
+    rise: financial(colors.error),
+    fall: financial(colors.success),
+    muted: readable(foreground.secondary) ? foreground.secondary : foreground.primary,
+  };
+}
+
 // Text color
 export const text = {
   light: createPaletteChannel({
+    ...readableTextColors(themeConfig.palette, common.white, {
+      primary: grey[800],
+      secondary: grey[600],
+    }),
     primary: grey[800],
     secondary: grey[600],
     disabled: grey[500],
   }),
   dark: createPaletteChannel({
+    ...readableTextColors(themeConfig.palette, grey[800], {
+      primary: common.white,
+      secondary: grey[400],
+    }),
     primary: '#FFFFFF',
     secondary: grey[400],
     disabled: grey[600],

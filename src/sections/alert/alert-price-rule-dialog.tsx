@@ -3,7 +3,7 @@ import type { StockSearchItem } from 'src/api/stock';
 import type { PortfolioListItem } from 'src/api/portfolio';
 import type { PriceAlertRule, PriceAlertRuleType, CreatePriceRuleBody } from 'src/api/alert';
 
-import { useState, useEffect } from 'react';
+import { useId, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -31,6 +31,12 @@ import {
 } from 'src/components/stock-search-autocomplete';
 
 // ----------------------------------------------------------------------
+import { EVENT_TYPE_LIST, TRIGGER_WINDOW_OPTIONS } from './calendar/event-type-config';
+
+const EVENT_OPTIONS = [
+  ...EVENT_TYPE_LIST.map((event) => ({ value: 'EVENT_' + event.value, label: event.label })),
+  { value: 'EVENT_ANY', label: '全部事件类型' },
+];
 
 const RULE_TYPE_OPTIONS: Array<{ value: PriceAlertRuleType; label: string }> = [
   { value: 'PCT_CHANGE_UP', label: '涨幅超过（%）' },
@@ -72,6 +78,9 @@ export function AlertPriceRuleDialog({
 }: Props) {
   const isEdit = !!rule;
 
+  const watchlistLabelId = useId();
+  const portfolioLabelId = useId();
+  const ruleTypeLabelId = useId();
   const [sourceMode, setSourceMode] = useState<SourceMode>('stock');
   const [selectedStock, setSelectedStock] = useState<StockSearchItem | null>(null);
   const [watchlistId, setWatchlistId] = useState<number | ''>('');
@@ -87,19 +96,19 @@ export function AlertPriceRuleDialog({
 
   // 打开对话框时加载自选股组 & 组合列表
   useEffect(() => {
-    if (!open) return;
+    if (!open || isEdit) return;
     getWatchlists()
       .then(setWatchlists)
       .catch(() => {});
     listPortfolios()
       .then(setPortfolios)
       .catch(() => {});
-  }, [open]);
+  }, [open, isEdit]);
 
   useEffect(() => {
     if (open) {
       if (rule) {
-        setSelectedStock(stockItemFromCode(rule.tsCode));
+        setSelectedStock(rule.tsCode ? stockItemFromCode(rule.tsCode) : null);
         setRuleType(rule.ruleType);
         setThreshold(rule.threshold !== null ? String(rule.threshold) : '');
         setMemo(rule.memo ?? '');
@@ -126,6 +135,7 @@ export function AlertPriceRuleDialog({
     }
   }, [open, rule, defaultStock, defaultRuleType]);
 
+  const isEvent = ruleType.startsWith('EVENT_');
   const needsThreshold = !NO_THRESHOLD_TYPES.includes(ruleType);
 
   const handleSubmit = async () => {
@@ -146,6 +156,18 @@ export function AlertPriceRuleDialog({
       return;
     }
 
+    if (isEvent && !TRIGGER_WINDOW_OPTIONS.some((item) => item.value === Number(threshold))) {
+      setError('请选择提醒时间');
+      return;
+    }
+    if (
+      !isEvent &&
+      needsThreshold &&
+      (!Number.isFinite(Number(threshold)) || Number(threshold) <= 0)
+    ) {
+      setError('请输入大于 0 的阈值');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
@@ -168,7 +190,7 @@ export function AlertPriceRuleDialog({
           tsCode: sourceMode === 'stock' ? selectedStock!.tsCode : undefined,
           ruleType: body.ruleType,
           threshold: needsThreshold ? Number(threshold) : null,
-          memo: body.memo,
+          memo: memo.trim(),
         });
       } else {
         await alertApi.createPriceRule(body);
@@ -216,11 +238,20 @@ export function AlertPriceRuleDialog({
             />
           )}
 
-          {sourceMode === 'watchlist' && (
+          {isEdit && sourceMode !== 'stock' && (
+            <TextField
+              label={sourceMode === 'watchlist' ? '自选股组' : '组合'}
+              value={rule?.sourceName ?? (sourceMode === 'watchlist' ? watchlistId : portfolioId)}
+              slotProps={{ input: { readOnly: true } }}
+              helperText="如需更换监控来源，请新建规则。"
+            />
+          )}
+          {!isEdit && sourceMode === 'watchlist' && (
             <FormControl disabled={submitting} required>
-              <InputLabel>自选股组</InputLabel>
+              <InputLabel id={watchlistLabelId}>自选股组</InputLabel>
               <Select
                 value={watchlistId}
+                labelId={watchlistLabelId}
                 label="自选股组"
                 onChange={(e) => setWatchlistId(e.target.value as number)}
               >
@@ -233,11 +264,12 @@ export function AlertPriceRuleDialog({
             </FormControl>
           )}
 
-          {sourceMode === 'portfolio' && (
+          {!isEdit && sourceMode === 'portfolio' && (
             <FormControl disabled={submitting} required>
-              <InputLabel>组合</InputLabel>
+              <InputLabel id={portfolioLabelId}>组合</InputLabel>
               <Select
                 value={portfolioId}
+                labelId={portfolioLabelId}
                 label="组合"
                 onChange={(e) => setPortfolioId(e.target.value as string)}
               >
@@ -251,16 +283,17 @@ export function AlertPriceRuleDialog({
           )}
 
           <FormControl disabled={submitting}>
-            <InputLabel>规则类型</InputLabel>
+            <InputLabel id={ruleTypeLabelId}>规则类型</InputLabel>
             <Select
               value={ruleType}
+              labelId={ruleTypeLabelId}
               label="规则类型"
               onChange={(e) => {
                 setRuleType(e.target.value as PriceAlertRuleType);
-                setThreshold('');
+                if (!isEvent) setThreshold('');
               }}
             >
-              {RULE_TYPE_OPTIONS.map((opt) => (
+              {(isEvent ? EVENT_OPTIONS : RULE_TYPE_OPTIONS).map((opt) => (
                 <MenuItem key={opt.value} value={opt.value}>
                   {opt.label}
                 </MenuItem>
@@ -268,7 +301,23 @@ export function AlertPriceRuleDialog({
             </Select>
           </FormControl>
 
-          {needsThreshold && (
+          {isEvent && (
+            <TextField
+              select
+              label="提醒时间"
+              value={threshold}
+              disabled={submitting}
+              onChange={(event) => setThreshold(event.target.value)}
+            >
+              {TRIGGER_WINDOW_OPTIONS.map((item) => (
+                <MenuItem key={item.value} value={String(item.value)}>
+                  {item.label}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+
+          {!isEvent && needsThreshold && (
             <TextField
               label="阈值"
               required

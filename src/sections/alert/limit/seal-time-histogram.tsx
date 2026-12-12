@@ -81,7 +81,7 @@ export function AlertLimitSealTimeHistogram({ items }: Props) {
 
         {!hasFirstSealTime ? (
           <Typography variant="body2" sx={{ color: 'text.disabled', textAlign: 'center', py: 4 }}>
-            等待后端字段：firstSealTime
+            当前记录缺少首次封板时间
           </Typography>
         ) : (
           <Box sx={{ position: 'relative' }}>

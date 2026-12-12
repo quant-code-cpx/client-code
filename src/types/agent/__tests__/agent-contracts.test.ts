@@ -85,6 +85,8 @@ describe('Agent 公共契约', () => {
       'get_portfolio_analytics',
       'get_market_news',
       'get_stock_realtime_quote',
+      'list_portfolios',
+      'list_backtests',
       'save_research_report',
     ]);
   });

@@ -12,12 +12,9 @@ vi.mock('src/components/label', () => ({
 }));
 
 import { StrategyTable } from '../strategy-table';
+import { StrategyCard } from '../../strategy-card';
 
-function strategy(
-  id: string,
-  name: string,
-  patch: Partial<Strategy> = {}
-): Strategy {
+function strategy(id: string, name: string, patch: Partial<Strategy> = {}): Strategy {
   return {
     id,
     userId: 1,
@@ -41,7 +38,7 @@ const alpha = strategy('alpha', 'Alpha', {
   updatedAt: '2026-08-12T00:00:00.000Z',
   lastRunSummary: {
     runId: 'run-alpha',
-    runAt: '2026-08-12T00:00:00.000Z',
+    completedAt: '2026-08-12T00:00:00.000Z',
     totalReturn: 0.12,
     sharpeRatio: 1.5,
     maxDrawdown: -0.08,
@@ -54,7 +51,7 @@ const beta = strategy('beta', 'Beta', {
   updatedAt: '2026-08-11T00:00:00.000Z',
   lastRunSummary: {
     runId: 'run-beta',
-    runAt: '2026-08-11T00:00:00.000Z',
+    completedAt: '2026-08-11T00:00:00.000Z',
     totalReturn: -0.04,
     sharpeRatio: null,
     maxDrawdown: null,
@@ -73,10 +70,46 @@ function rowNames() {
     .map((row) => within(row).getAllByRole('cell')[1].textContent);
 }
 
+describe('StrategyCard', () => {
+  it('显示完成时间，未完成任务提示运行中', () => {
+    const props = {
+      onView: vi.fn(),
+      onRun: vi.fn(),
+      onEdit: vi.fn(),
+      onClone: vi.fn(),
+      onDelete: vi.fn(),
+      menuAnchorEl: null,
+      menuStrategyId: null,
+      onMenuOpen: vi.fn(),
+      onMenuClose: vi.fn(),
+    };
+    const first = renderWithProviders(<StrategyCard strategy={alpha} {...props} />);
+    expect(screen.getByTitle(/2026-08-1[12] /)).toBeInTheDocument();
+    first.unmount();
+    const pending = strategy('pending', '待完成', {
+      lastRunSummary: {
+        runId: 'pending',
+        status: 'RUNNING',
+        completedAt: null,
+        totalReturn: null,
+        maxDrawdown: null,
+        sharpeRatio: null,
+      },
+    });
+    renderWithProviders(<StrategyCard strategy={pending} {...props} />);
+    expect(screen.getByText('运行中')).toBeInTheDocument();
+  });
+});
+
 describe('StrategyTable', () => {
   it('默认按更新时间降序，null 指标保留占位并透传未知类型', () => {
     renderWithProviders(
-      <StrategyTable strategies={[gamma, alpha, beta]} onView={vi.fn()} onClone={vi.fn()} onDelete={vi.fn()} />
+      <StrategyTable
+        strategies={[gamma, alpha, beta]}
+        onView={vi.fn()}
+        onClone={vi.fn()}
+        onDelete={vi.fn()}
+      />
     );
 
     expect(rowNames()).toEqual(['Alpha', 'Beta', 'Gamma']);
@@ -89,7 +122,12 @@ describe('StrategyTable', () => {
 
   it('名称列首次降序、再次升序；收益降序时 null 始终在有值之后', async () => {
     const { user } = renderWithProviders(
-      <StrategyTable strategies={[gamma, alpha, beta]} onView={vi.fn()} onClone={vi.fn()} onDelete={vi.fn()} />
+      <StrategyTable
+        strategies={[gamma, alpha, beta]}
+        onView={vi.fn()}
+        onClone={vi.fn()}
+        onDelete={vi.fn()}
+      />
     );
 
     await user.click(screen.getByRole('button', { name: /名称/ }));

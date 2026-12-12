@@ -129,7 +129,9 @@ export function WalkForwardParamSpaceEditor({ availableParams, value, onChange }
                     label="搜索类型"
                     value={item.type}
                     onChange={(e) =>
-                      updateItem(param.key, { type: e.target.value as 'range' | 'enum' })
+                      e.target.value === 'range'
+                        ? toggleParam(param.key, true)
+                        : onChange({ ...value, [param.key]: { type: 'enum', values: [] } })
                     }
                   >
                     {PARAM_SEARCH_TYPE_OPTIONS.map((o) => (
@@ -173,17 +175,12 @@ export function WalkForwardParamSpaceEditor({ availableParams, value, onChange }
                       fullWidth
                       size="small"
                       label="枚举值 (逗号分隔)"
-                      value={(item.values ?? []).join(', ')}
+                      defaultValue={(item.values ?? []).join(', ')}
                       onChange={(e) => {
-                        const raw = e.target.value;
-                        const vals = raw
-                          .split(',')
-                          .map((s) => s.trim())
-                          .filter(Boolean)
-                          .map((s) => (Number.isNaN(Number(s)) ? s : Number(s)));
-                        updateItem(param.key, { values: vals });
+                        const values = e.target.value.split(/[,，]/).map((v) => Number(v.trim()));
+                        updateItem(param.key, { values });
                       }}
-                      helperText="数字或字符串，如: 5, 10, 20, 30"
+                      helperText="请输入正整数，用逗号分隔，如 5, 10, 20, 30"
                     />
                   </Box>
                 )}

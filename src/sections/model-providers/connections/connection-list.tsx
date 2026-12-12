@@ -62,7 +62,11 @@ export function ConnectionList({
             每个连接只保存一次 Base URL 与凭证，可承载多个模型部署
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<Iconify icon="mingcute:add-line" />} onClick={onCreate}>
+        <Button
+          variant="contained"
+          startIcon={<Iconify icon="mingcute:add-line" />}
+          onClick={onCreate}
+        >
           接入供应商
         </Button>
       </Box>
@@ -70,9 +74,11 @@ export function ConnectionList({
         <Table sx={{ minWidth: 980 }}>
           <TableHead>
             <TableRow>
-              {['连接', '协议', 'Base URL', '模型数', '最近测试', '凭证', '启用', '操作'].map((label) => (
-                <TableCell key={label}>{label}</TableCell>
-              ))}
+              {['连接', '协议', 'Base URL', '模型数', '最近测试', '凭证', '启用', '操作'].map(
+                (label) => (
+                  <TableCell key={label}>{label}</TableCell>
+                )
+              )}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -148,12 +154,19 @@ export function ConnectionList({
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      <ProbeStatus status={item.lastProbe?.status ?? null} durationMs={item.lastProbe?.durationMs} />
+                      <ProbeStatus
+                        status={item.lastProbe?.status ?? null}
+                        durationMs={item.lastProbe?.durationMs}
+                      />
                     </TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={0.5} alignItems="center">
                         <Iconify
-                          icon={item.apiKeyConfigured ? 'solar:lock-keyhole-bold' : 'solar:danger-triangle-bold'}
+                          icon={
+                            item.apiKeyConfigured
+                              ? 'solar:lock-keyhole-bold'
+                              : 'solar:danger-triangle-bold'
+                          }
                           color={item.apiKeyConfigured ? 'success.main' : 'warning.main'}
                           width={18}
                         />
@@ -173,17 +186,27 @@ export function ConnectionList({
                     <TableCell align="right">
                       <Stack direction="row" justifyContent="flex-end">
                         <Tooltip title="测试连接">
-                          <IconButton aria-label={`测试 ${item.displayName}`} onClick={() => onTest(item)}>
+                          <IconButton
+                            aria-label={`测试 ${item.displayName}`}
+                            onClick={() => onTest(item)}
+                          >
                             <Iconify icon="solar:test-tube-bold" width={18} />
                           </IconButton>
                         </Tooltip>
                         <Tooltip title="编辑">
-                          <IconButton aria-label={`编辑 ${item.displayName}`} onClick={() => onEdit(item)}>
+                          <IconButton
+                            aria-label={`编辑 ${item.displayName}`}
+                            onClick={() => onEdit(item)}
+                          >
                             <Iconify icon="solar:pen-bold" width={18} />
                           </IconButton>
                         </Tooltip>
                         <Tooltip title="删除">
-                          <IconButton color="error" aria-label={`删除 ${item.displayName}`} onClick={() => onDelete(item)}>
+                          <IconButton
+                            color="error"
+                            aria-label={`删除 ${item.displayName}`}
+                            onClick={() => onDelete(item)}
+                          >
                             <Iconify icon="solar:trash-bin-trash-bold" width={18} />
                           </IconButton>
                         </Tooltip>
@@ -199,7 +222,13 @@ export function ConnectionList({
   );
 }
 
-function ProbeStatus({ status, durationMs }: { status: string | null; durationMs?: number | null }) {
+function ProbeStatus({
+  status,
+  durationMs,
+}: {
+  status: string | null;
+  durationMs?: number | null;
+}) {
   if (!status) return <Label variant="outlined">未测试</Label>;
   const passed = status === 'PASSED';
   return (

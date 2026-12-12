@@ -5,6 +5,7 @@ import { useLocation } from 'react-router';
 import { act, screen, waitFor } from '@testing-library/react';
 
 import { newsApi } from 'src/api/news';
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { DashboardNewsHighlights } from '../dashboard-news-highlights';
@@ -263,14 +264,4 @@ function item(
     relatedArticleCount: 0,
     ...overrides,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
 }

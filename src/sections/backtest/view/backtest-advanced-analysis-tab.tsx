@@ -22,9 +22,13 @@ const ADVANCED_TABS: Array<{ value: AdvancedTab; label: string }> = [
 
 interface BacktestAdvancedAnalysisTabProps {
   runId: string;
+  strategyType?: string;
 }
 
-export function BacktestAdvancedAnalysisTab({ runId }: BacktestAdvancedAnalysisTabProps) {
+export function BacktestAdvancedAnalysisTab({
+  runId,
+  strategyType,
+}: BacktestAdvancedAnalysisTabProps) {
   const [activeTab, setActiveTab] = useState<AdvancedTab>('monte-carlo');
 
   return (
@@ -40,9 +44,11 @@ export function BacktestAdvancedAnalysisTab({ runId }: BacktestAdvancedAnalysisT
       </Tabs>
 
       {activeTab === 'monte-carlo' && <BacktestMonteCarloPanel runId={runId} />}
-      {activeTab === 'attribution' && <BacktestAttributionPanel runId={runId} />}
+      {activeTab === 'attribution' && <BacktestAttributionPanel key={runId} runId={runId} />}
       {activeTab === 'cost' && <BacktestCostSensitivityPanel runId={runId} />}
-      {activeTab === 'param' && <BacktestParamSensitivityPanel runId={runId} />}
+      {activeTab === 'param' && (
+        <BacktestParamSensitivityPanel key={runId} runId={runId} strategyType={strategyType} />
+      )}
     </Box>
   );
 }

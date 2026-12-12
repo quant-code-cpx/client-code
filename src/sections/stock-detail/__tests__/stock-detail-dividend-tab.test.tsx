@@ -16,12 +16,17 @@ beforeEach(() => {
 
 describe('StockDetailDividendTab', () => {
   it('不再请求已下线的分红接口，并明确展示能力降级', async () => {
-    financing.mockResolvedValue({ tsCode: '600519.SH', items: [] });
+    financing.mockResolvedValue({
+      tsCode: '600519.SH',
+      items: [],
+      available: false,
+      unavailableReason: 'ALLOTMENT_DATA_SOURCE_REMOVED',
+    });
 
     renderWithProviders(<StockDetailDividendTab tsCode="600519.SH" />);
 
-    expect(await screen.findByText(/分红与配股数据接口已下线/)).toBeInTheDocument();
-    expect(screen.getByText('暂无融资记录')).toBeInTheDocument();
+    expect(await screen.findByText(/配股数据源已下线/)).toBeInTheDocument();
+    expect(screen.queryByText('暂无融资记录')).toBeNull();
     expect(financing).toHaveBeenCalledWith('600519.SH');
   });
 

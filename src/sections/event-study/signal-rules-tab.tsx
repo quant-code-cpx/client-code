@@ -1,13 +1,12 @@
 import type { SignalRule, EventTypeItem } from 'src/api/event-study';
 
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState } from 'react';
 
 import Card from '@mui/material/Card';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
 import Tooltip from '@mui/material/Tooltip';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -15,27 +14,20 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
-import DialogTitle from '@mui/material/DialogTitle';
-import DialogContent from '@mui/material/DialogContent';
-import DialogActions from '@mui/material/DialogActions';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
-import DialogContentText from '@mui/material/DialogContentText';
 
-import {
-  getScanJob,
-  listSignalRules,
-  scanSignalsAsync,
-  deleteSignalRule,
-  updateSignalRule,
-} from 'src/api/event-study';
+import { listSignalRules, deleteSignalRule, updateSignalRule } from 'src/api/event-study';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
+import { ConfirmDialog } from 'src/components/confirm-dialog';
 
 import { useAuth } from 'src/auth/context';
 
 import { DataState } from './_shared/data-state';
+import { useSignalScan } from './use-signal-scan';
+import { useEventPage } from './_shared/use-event-page';
 import { ProgressSnackbar } from './_shared/progress-snackbar';
 import { EVENT_TYPE_LABELS, SIGNAL_TYPE_CONFIG } from './constants';
 import { SignalRuleWizardDialog } from './signal-rule-wizard-dialog';
@@ -50,149 +42,52 @@ export function SignalRulesTab({ eventTypes }: Props) {
   const { role } = useAuth();
   const isAdmin = role === 'SUPER_ADMIN';
 
-  const [rules, setRules] = useState<SignalRule[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
+  const { result, loading, error, page, pageSize, setPage, setPageSize, reload } = useEventPage(
+    listSignalRules,
+    {},
+    20,
+    '加载规则失败'
+  );
+  const rules = result?.items ?? [];
+  const scan = useSignalScan(reload);
+  const [actionError, setActionError] = useState('');
+  const [updating, setUpdating] = useState<number | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<SignalRule | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<number | null>(null);
-
-  const [scanState, setScanState] = useState<{
-    open: boolean;
-    title: string;
-    message: string;
-    progress: number;
-    indeterminate: boolean;
-  }>({ open: false, title: '', message: '', progress: 0, indeterminate: false });
-
-  const pollRef = useRef<number | null>(null);
-
-  const fetchRules = useCallback(async (p: number, ps: number) => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await listSignalRules({ page: p + 1, pageSize: ps });
-      const items = data.items ?? [];
-      setRules(items);
-      setTotal(data.total ?? 0);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载规则失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchRules(0, pageSize);
-    return () => {
-      if (pollRef.current != null) window.clearTimeout(pollRef.current);
-    };
-  }, [fetchRules, pageSize]);
-
-  const handlePageChange = (_: unknown, newPage: number) => {
-    setPage(newPage);
-    fetchRules(newPage, pageSize);
-  };
-
-  const handleRowsPerPageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const ps = Number(e.target.value);
-    setPageSize(ps);
-    setPage(0);
-  };
+  const [deleteTarget, setDeleteTarget] = useState<SignalRule | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const deletingRef = useRef(false);
 
   const handleToggleStatus = async (rule: SignalRule) => {
+    if (updating !== null) return;
     const newStatus = rule.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+    setUpdating(rule.id);
+    setActionError('');
     try {
       await updateSignalRule(rule.id, { status: newStatus });
-      await fetchRules(page, pageSize);
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更新状态失败');
+      setActionError(err instanceof Error ? err.message : '更新状态失败');
+    } finally {
+      setUpdating(null);
     }
   };
 
   const handleDelete = async () => {
-    if (deleteTarget === null) return;
+    if (!deleteTarget || deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError('');
     try {
-      await deleteSignalRule(deleteTarget);
+      await deleteSignalRule(deleteTarget.id);
       setDeleteTarget(null);
-      await fetchRules(page, pageSize);
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '删除失败');
-    }
-  };
-
-  const pollScanJob = (jobId: string) => {
-    const tick = async () => {
-      try {
-        const j = await getScanJob(jobId);
-        const processed = j.progress?.processed ?? 0;
-        const totalCount = j.progress?.total ?? 0;
-        const ratio = totalCount > 0 ? processed / totalCount : 0;
-        setScanState({
-          open: true,
-          title: '信号扫描中',
-          message: `已扫描 ${processed}/${totalCount}`,
-          progress: ratio,
-          indeterminate: false,
-        });
-        if (j.status === 'COMPLETED') {
-          setScanState({
-            open: true,
-            title: '扫描完成',
-            message: `共生成信号 ${j.signalsGenerated ?? 0} 条`,
-            progress: 1,
-            indeterminate: false,
-          });
-          fetchRules(page, pageSize);
-          return;
-        }
-        if (j.status === 'FAILED') {
-          setScanState({
-            open: true,
-            title: '扫描失败',
-            message: j.errorMessage ?? '未知错误',
-            progress: 0,
-            indeterminate: false,
-          });
-          return;
-        }
-        pollRef.current = window.setTimeout(tick, 1500);
-      } catch (e) {
-        setScanState({
-          open: true,
-          title: '扫描查询失败',
-          message: e instanceof Error ? e.message : '',
-          progress: 0,
-          indeterminate: false,
-        });
-      }
-    };
-    tick();
-  };
-
-  const handleScan = async () => {
-    setScanState({
-      open: true,
-      title: '正在提交扫描任务',
-      message: '',
-      progress: 0,
-      indeterminate: true,
-    });
-    try {
-      const job = await scanSignalsAsync();
-      pollScanJob(job.jobId);
-    } catch (err) {
-      setScanState({
-        open: true,
-        title: '扫描启动失败',
-        message: err instanceof Error ? err.message : '',
-        progress: 0,
-        indeterminate: false,
-      });
+      setDeleteError(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeleting(false);
+      deletingRef.current = false;
     }
   };
 
@@ -217,14 +112,36 @@ export function SignalRulesTab({ eventTypes }: Props) {
           <Button
             variant="outlined"
             startIcon={<Iconify icon="solar:restart-bold" />}
-            onClick={handleScan}
+            disabled={scan.busy}
+            onClick={scan.start}
           >
             手动扫描
           </Button>
         )}
       </Stack>
 
-      {error && <Alert severity="error">{error}</Alert>}
+      {actionError && (
+        <Alert severity="error" onClose={() => setActionError('')}>
+          {actionError}
+        </Alert>
+      )}
+      {scan.queryError && (
+        <Alert
+          severity="warning"
+          action={
+            <>
+              <Button color="inherit" onClick={scan.retry}>
+                重试查询
+              </Button>
+              <Button color="inherit" onClick={scan.stopTracking}>
+                停止跟踪
+              </Button>
+            </>
+          }
+        >
+          扫描查询失败，{scan.queryError}。停止跟踪不会取消后台任务。
+        </Alert>
+      )}
 
       <Alert severity="info">
         规则统计与规则回测能力尚未开放；创建、编辑、启停和信号扫描不受影响。
@@ -233,7 +150,9 @@ export function SignalRulesTab({ eventTypes }: Props) {
       <Card>
         <DataState
           loading={loading}
-          empty={!loading && rules.length === 0}
+          error={error}
+          onRetry={reload}
+          empty={rules.length === 0}
           emptyText="暂无信号规则"
           skeletonHeight={280}
         >
@@ -323,6 +242,7 @@ export function SignalRulesTab({ eventTypes }: Props) {
                               size="small"
                               aria-label={rule.status === 'ACTIVE' ? '暂停' : '启用'}
                               color={rule.status === 'ACTIVE' ? 'warning' : 'success'}
+                              disabled={updating !== null}
                               onClick={() => handleToggleStatus(rule)}
                             >
                               <Iconify
@@ -338,7 +258,11 @@ export function SignalRulesTab({ eventTypes }: Props) {
                               size="small"
                               aria-label="删除"
                               color="error"
-                              onClick={() => setDeleteTarget(rule.id)}
+                              disabled={updating === rule.id}
+                              onClick={() => {
+                                setDeleteError('');
+                                setDeleteTarget(rule);
+                              }}
                             >
                               <Iconify icon="solar:trash-bin-trash-bold" width={16} />
                             </IconButton>
@@ -354,12 +278,12 @@ export function SignalRulesTab({ eventTypes }: Props) {
 
           <TablePagination
             component="div"
-            count={total}
+            count={result?.total ?? 0}
             page={page}
             rowsPerPage={pageSize}
             rowsPerPageOptions={[10, 20, 50]}
-            onPageChange={handlePageChange}
-            onRowsPerPageChange={handleRowsPerPageChange}
+            onPageChange={(_, next) => setPage(next)}
+            onRowsPerPageChange={(event) => setPageSize(Number(event.target.value))}
             labelRowsPerPage="每页行数"
           />
         </DataState>
@@ -369,36 +293,30 @@ export function SignalRulesTab({ eventTypes }: Props) {
       <SignalRuleWizardDialog
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
-        onSaved={() => fetchRules(page, pageSize)}
+        onSaved={reload}
         editingRule={editingRule}
         eventTypes={eventTypes}
       />
 
       {/* 删除确认 */}
-      <Dialog open={deleteTarget !== null} onClose={() => setDeleteTarget(null)}>
-        <DialogTitle>确认删除</DialogTitle>
-        <DialogContent>
-          <DialogContentText>确定删除该信号规则吗？此操作不可撤销。</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button color="inherit" onClick={() => setDeleteTarget(null)}>
-            取消
-          </Button>
-          <Button color="error" variant="contained" onClick={handleDelete}>
-            删除
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* 扫描进度 */}
-      <ProgressSnackbar
-        open={scanState.open}
-        onClose={() => setScanState((s) => ({ ...s, open: false }))}
-        title={scanState.title}
-        message={scanState.message}
-        progress={scanState.progress}
-        indeterminate={scanState.indeterminate}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="确认删除"
+        confirmLabel="删除"
+        submitting={deleting}
+        onClose={() => {
+          if (!deletingRef.current) setDeleteTarget(null);
+        }}
+        onConfirm={handleDelete}
+        content={
+          <Stack spacing={2}>
+            <Typography>确定删除信号规则「{deleteTarget?.name}」吗？此操作不可撤销。</Typography>
+            {deleteError && <Alert severity="error">{deleteError}</Alert>}
+          </Stack>
+        }
       />
+
+      {scan.notice && <ProgressSnackbar open={scan.open} onClose={scan.dismiss} {...scan.notice} />}
     </Stack>
   );
 }

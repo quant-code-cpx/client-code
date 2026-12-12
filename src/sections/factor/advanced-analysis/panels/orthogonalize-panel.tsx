@@ -13,7 +13,6 @@ import Tooltip from '@mui/material/Tooltip';
 import MenuItem from '@mui/material/MenuItem';
 import Skeleton from '@mui/material/Skeleton';
 import InputLabel from '@mui/material/InputLabel';
-import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 import FormControl from '@mui/material/FormControl';
 
@@ -23,12 +22,11 @@ import { orthogonalizeFactors } from 'src/api/factor';
 
 import { DatePicker } from 'src/components/date-picker';
 
-import { defaultTradeDate } from '../utils';
 import { METHODOLOGY } from '../methodology';
-import { BE_PENDING_TOOLTIP } from '../constants';
 import { EmptyGuide } from '../shared/empty-guide';
 import { ResultCard } from '../shared/result-card';
 import { ResultActions } from '../shared/result-actions';
+import { defaultTradeDate } from '../../factor-trade-date';
 import { CorrelationTable } from '../shared/correlation-table';
 import { useAdvancedAnalysisRun } from '../use-advanced-analysis-run';
 
@@ -55,9 +53,9 @@ export function OrthogonalizePanel({
   prefillRequest,
 }: Props) {
   const [tradeDate, setTradeDate] = useState<dayjs.Dayjs>(() => defaultTradeDate());
-  const [method, setMethod] = useState<'regression' | 'symmetric' | 'gram-schmidt'>('regression');
+  const [method, setMethod] = useState<'regression' | 'symmetric'>('regression');
 
-  const { data, loading, error, run, lastRequest, elapsedMs } = useAdvancedAnalysisRun<
+  const { data, loading, error, run, elapsedMs } = useAdvancedAnalysisRun<
     OrthogonalizeRequest,
     OrthogonalizeResult
   >(orthogonalizeFactors, '正交化失败');
@@ -68,13 +66,13 @@ export function OrthogonalizePanel({
     if (prefillRequest.tradeDate) {
       setTradeDate(dayjs(prefillRequest.tradeDate, 'YYYYMMDD'));
     }
-    if (prefillRequest.method) {
+    if (prefillRequest.method === 'regression' || prefillRequest.method === 'symmetric') {
       setMethod(prefillRequest.method);
     }
   }, [prefillRequest]);
 
-  const canRun = factors.length >= 2;
-  const runDisabledReason = canRun ? '' : '请至少选择 2 个因子';
+  const canRun = factors.length >= 2 && factors.length <= 20 && tradeDate.isValid();
+  const runDisabledReason = canRun ? '' : '请选择 2 至 20 个因子和有效的分析日期';
 
   const handleRun = useCallback(async () => {
     const req: OrthogonalizeRequest = {
@@ -103,7 +101,7 @@ export function OrthogonalizePanel({
   const subtitle = useMemo(() => {
     if (!data) return null;
     const elapsed = elapsedMs ? `${(elapsedMs / 1000).toFixed(1)}s` : '';
-    return `方法：${data.method} · 交易日 ${fmtTradeDate(data.tradeDate)} · 因子数 ${data.factors.length}${elapsed ? ` · 耗时 ${elapsed}` : ''}`;
+    return `${data.method === 'regression' ? '回归正交' : '对称正交'} · 共同股票 ${data.factorValues.stockCount} 只 · 交易日 ${fmtTradeDate(data.tradeDate)} · 因子数 ${data.originalCorrelation.factors.length}${elapsed ? ` · 耗时 ${elapsed}` : ''}`;
   }, [data, elapsedMs]);
 
   return (
@@ -115,11 +113,7 @@ export function OrthogonalizePanel({
             spacing={1.5}
             sx={{ alignItems: { xs: 'stretch', sm: 'center' }, flexWrap: 'wrap' }}
           >
-            <DatePicker
-              label="分析日期"
-              value={tradeDate}
-              onChange={(v) => v && setTradeDate(v)}
-            />
+            <DatePicker label="分析日期" value={tradeDate} onChange={(v) => v && setTradeDate(v)} />
             <FormControl size="small" sx={{ width: { xs: '100%', sm: 180 } }}>
               <InputLabel>正交方法</InputLabel>
               <Select
@@ -129,13 +123,6 @@ export function OrthogonalizePanel({
               >
                 <MenuItem value="regression">回归正交</MenuItem>
                 <MenuItem value="symmetric">对称正交</MenuItem>
-                <Tooltip title={BE_PENDING_TOOLTIP} placement="right">
-                  <span>
-                    <MenuItem value="gram-schmidt" disabled>
-                      Gram-Schmidt（待后端 BE-1）
-                    </MenuItem>
-                  </span>
-                </Tooltip>
               </Select>
             </FormControl>
             <Box sx={{ flexGrow: 1, display: { xs: 'none', sm: 'block' } }} />
@@ -147,15 +134,18 @@ export function OrthogonalizePanel({
               }}
             >
               <Tooltip title={runDisabledReason} placement="top">
-                <Box component="span" sx={{ display: 'inline-flex', width: { xs: '100%', sm: 'auto' } }}>
+                <Box
+                  component="span"
+                  sx={{ display: 'inline-flex', width: { xs: '100%', sm: 'auto' } }}
+                >
                   <Button
                     variant="contained"
                     onClick={handleRun}
                     disabled={!canRun || loading}
                     sx={{ width: { xs: '100%', sm: 'auto' } }}
                   >
-                  {loading ? '运行中…' : '执行正交化'}
-                </Button>
+                    {loading ? '运行中…' : '执行正交化'}
+                  </Button>
                 </Box>
               </Tooltip>
             </Box>
@@ -196,71 +186,24 @@ export function OrthogonalizePanel({
                     nextActions={[
                       {
                         key: 'commit-factors',
-                        label: '保留下来的因子覆盖共享上下文',
-                        onClick: () => onFactorsCommit(data.factors),
+                        label: '将原始因子用于后续分析',
+                        onClick: () => onFactorsCommit(data.originalCorrelation.factors),
                       },
                     ]}
                   />
                 }
               >
-                <CorrelationTable factors={data.factors} matrix={data.correlationBefore} />
+                <CorrelationTable {...data.originalCorrelation} />
               </ResultCard>
             </Box>
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <ResultCard
-                title="正交化后 · 相关性矩阵"
-                pendingNotice={
-                  data.residualVarianceRatio
-                    ? undefined
-                    : '残差方差占比图待后端 BE-1 上线（响应字段 residualVarianceRatio）'
-                }
-              >
-                <CorrelationTable factors={data.factors} matrix={data.correlationAfter} />
+              <ResultCard title="正交化后 · 相关性矩阵">
+                <CorrelationTable {...data.orthogonalCorrelation} />
               </ResultCard>
             </Box>
           </Stack>
-
-          {data.residualVarianceRatio && (
-            <ResultCard title="残差方差占比">
-              <Stack spacing={1}>
-                {data.factors.map((f, i) => {
-                  const ratio = data.residualVarianceRatio?.[i] ?? 0;
-                  return (
-                    <Stack key={f} direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-                      <Typography variant="body2" sx={{ minWidth: 140 }}>
-                        {f}
-                      </Typography>
-                      <Box
-                        sx={{
-                          flexGrow: 1,
-                          height: 8,
-                          borderRadius: 1,
-                          bgcolor: 'background.neutral',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <Box
-                          sx={{
-                            width: `${(ratio * 100).toFixed(1)}%`,
-                            height: '100%',
-                            bgcolor: 'primary.main',
-                          }}
-                        />
-                      </Box>
-                      <Typography variant="caption" sx={{ minWidth: 60, textAlign: 'right' }}>
-                        {(ratio * 100).toFixed(1)}%
-                      </Typography>
-                    </Stack>
-                  );
-                })}
-              </Stack>
-            </ResultCard>
-          )}
         </Stack>
       )}
-
-      {/* keep last request reference for type-checker */}
-      {!lastRequest && null}
     </Box>
   );
 }

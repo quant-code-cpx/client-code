@@ -14,6 +14,7 @@ import IconButton from '@mui/material/IconButton';
 import MenuItem, { menuItemClasses } from '@mui/material/MenuItem';
 
 import { fDate } from 'src/utils/format-time';
+import { formatQuota } from 'src/utils/format-quota';
 
 import { useAuth } from 'src/auth';
 import { CONFIG } from 'src/config-global';
@@ -22,8 +23,6 @@ import { ROLE_LABEL, STATUS_LABEL } from 'src/api/user-manage';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
-
-import { formatQuota, isLockedUser } from './user-manage-utils';
 
 // ----------------------------------------------------------------------
 
@@ -75,7 +74,6 @@ export function UserManageTableRow({
   const canAct = canManage(row.role);
   const isSuperAdmin = hasMinRole('SUPER_ADMIN');
   const isSelf = userProfile?.id === row.id;
-  const locked = isLockedUser(row);
   const deleted = row.status === 'DELETED';
   const canRestore = deleted && isSuperAdmin && CONFIG.userManageFeatures.restore;
   const canOpenActions = canAct && (!deleted || canRestore);
@@ -85,7 +83,7 @@ export function UserManageTableRow({
       ? '不允许操作超级管理员账号'
       : deleted
         ? '只有超级管理员可以恢复已删除用户'
-      : '当前账号无权操作该用户';
+        : '当前账号无权操作该用户';
 
   return (
     <>
@@ -119,18 +117,7 @@ export function UserManageTableRow({
         </TableCell>
 
         <TableCell>
-          <Stack direction="row" spacing={0.75} alignItems="center">
-            <Label color={locked ? 'warning' : (STATUS_COLOR[row.status] ?? 'default')}>
-              {locked ? '已锁定' : STATUS_LABEL[row.status]}
-            </Label>
-            {locked && row.lockedUntil && (
-              <Tooltip title={`锁定至 ${fDate(row.lockedUntil, 'YYYY-MM-DD HH:mm')}`}>
-                <Box component="span" sx={{ lineHeight: 0, color: 'warning.main' }}>
-                  <Iconify icon="solar:lock-keyhole-bold" width={16} />
-                </Box>
-              </Tooltip>
-            )}
-          </Stack>
+          <Label color={STATUS_COLOR[row.status] ?? 'default'}>{STATUS_LABEL[row.status]}</Label>
         </TableCell>
 
         <TableCell sx={{ color: 'text.secondary' }}>{row.email ?? '—'}</TableCell>
@@ -224,13 +211,6 @@ export function UserManageTableRow({
                 }
               />
               {row.status === 'ACTIVE' ? '禁用账号' : '启用账号'}
-            </MenuItem>
-          )}
-
-          {!deleted && locked && (
-            <MenuItem disabled aria-label="解锁账号（未开放）">
-              <Iconify icon="solar:lock-keyhole-unlocked-bold" />
-              解锁账号（未开放）
             </MenuItem>
           )}
 

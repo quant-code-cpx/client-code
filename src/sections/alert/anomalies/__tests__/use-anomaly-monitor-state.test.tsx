@@ -1,6 +1,6 @@
 import type { AnomalyListResponse } from 'src/api/alert';
 
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useSearchParams } from 'react-router-dom';
 import { act, waitFor, renderHook } from '@testing-library/react';
 
 import { alertApi } from 'src/api/alert';
@@ -43,6 +43,34 @@ describe('useAnomalyMonitorState', () => {
     socketHandlers.clear();
     vi.mocked(alertApi.getAnomalies).mockResolvedValue(emptyResponse);
   });
+
+  it.each(['', '-1', '1.5', 'NaN', 'Infinity', '9007199254740991'])(
+    '拒绝异常页码 %s 与未定义排序并清理 URL',
+    async (page) => {
+      const { result } = renderHook(
+        () => ({ state: useAnomalyMonitorState(), query: useSearchParams()[0] }),
+        {
+          wrapper: wrapper(
+            `/alert/anomalies?page=${page}&pageSize=50.5&sortBy=unknown&sortOrder=foo&tradeDate=2026-02-30`
+          ),
+        }
+      );
+      await waitFor(() => expect(result.current.state.loading).toBe(false));
+      expect(result.current.state.filter).toMatchObject({
+        pageIndex: 0,
+        pageSize: 20,
+        sortBy: 'strength',
+        sortOrder: 'desc',
+        tradeDate: '',
+      });
+      expect(result.current.query.toString()).toBe('');
+      expect(alertApi.getAnomalies).toHaveBeenCalledTimes(1);
+      expect(alertApi.getAnomalies).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 1, pageSize: 20, sortBy: 'strength', sortOrder: 'desc' }),
+        expect.any(AbortSignal)
+      );
+    }
+  );
 
   it('从 URL 恢复合法筛选并映射为后端 Body', async () => {
     renderHook(() => useAnomalyMonitorState(), {
@@ -93,6 +121,18 @@ describe('useAnomalyMonitorState', () => {
     });
   });
 
+  it('组合范围作为查询条件发送给服务端分页', async () => {
+    const { result } = renderHook(() => useAnomalyMonitorState(), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setFilter({ scope: 'PORTFOLIO' }));
+    await waitFor(() =>
+      expect(alertApi.getAnomalies).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scope: 'PORTFOLIO', page: 1 }),
+        expect.any(AbortSignal)
+      )
+    );
+  });
+
   it('请求失败保留错误；refetch 可恢复为空结果', async () => {
     vi.mocked(alertApi.getAnomalies)
       .mockRejectedValueOnce(new Error('异动服务超时'))
@@ -139,9 +179,6 @@ describe('useAnomalyMonitorState', () => {
     });
 
     unmount();
-    expect(socket.off).toHaveBeenCalledWith(
-      'market-anomaly-scan-completed',
-      expect.any(Function)
-    );
+    expect(socket.off).toHaveBeenCalledWith('market-anomaly-scan-completed', expect.any(Function));
   });
 });

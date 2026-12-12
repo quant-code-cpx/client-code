@@ -1,4 +1,4 @@
-import type { EventType, SignalType, MarketCapBucket } from 'src/api/event-study';
+import type { EventType, SignalType } from 'src/api/event-study';
 
 // ----------------------------------------------------------------------
 
@@ -87,7 +87,7 @@ export const EVENT_TABLE_COLUMNS: Record<
     { field: 'name', headerName: '名称', width: 100 },
     { field: 'annDate', headerName: '公告日期', width: 120 },
     { field: 'endDate', headerName: '报告期', width: 120 },
-    { field: 'reportType', headerName: '报告类型', width: 120 },
+    { field: 'actualDate', headerName: '实际披露日', width: 120 },
   ],
 };
 
@@ -104,37 +104,12 @@ export const CONDITION_OPERATORS = [
 export const BENCHMARK_OPTIONS = [
   { value: '000300.SH', label: '沪深300' },
   { value: '000001.SH', label: '上证指数' },
-  { value: '399001.SZ', label: '深证成指' },
+  { value: '000905.SH', label: '中证500' },
+  { value: '000852.SH', label: '中证1000' },
   { value: '399006.SZ', label: '创业板指' },
 ];
 
 // ── v2 重构新增 ─────────────────────────────────────────────────────
-
-/** 市值档位选项 */
-export const MARKET_CAP_BUCKETS: Array<{ value: MarketCapBucket; label: string; hint: string }> = [
-  { value: 'small', label: '小盘', hint: '< 50 亿' },
-  { value: 'mid', label: '中盘', hint: '50 - 500 亿' },
-  { value: 'large', label: '大盘', hint: '> 500 亿' },
-];
-
-/** 行业候选清单（与后端 calendar / segment 维度一致；亦可改为后端字典） */
-export const INDUSTRY_OPTIONS = [
-  '半导体',
-  '银行',
-  '医药生物',
-  '电力设备',
-  '食品饮料',
-  '机械',
-  '电子',
-  '通信',
-  '计算机',
-  '军工',
-  '新能源',
-  '汽车',
-  '建材',
-  '钢铁',
-  '化工',
-];
 
 /** 按字段类型动态过滤可用运算符 */
 export const OPERATORS_BY_FIELD_TYPE: Record<
@@ -158,6 +133,7 @@ export const OPERATORS_BY_FIELD_TYPE: Record<
   ],
   string: [
     { value: 'eq', label: '=' },
+    { value: 'in', label: '属于' },
     { value: 'contains', label: '包含' },
   ],
 };

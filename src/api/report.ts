@@ -1,4 +1,7 @@
 import { apiClient } from './client';
+import { normalizeReportDetail } from './report-detail';
+
+export { ReportFormatError } from './report-detail';
 
 // ── Enums ─────────────────────────────────────────────────────
 
@@ -54,6 +57,15 @@ export type Report = {
   notesUpdatedAt?: string | null;
 };
 
+/** 只有经过内容校验和版本适配的详情才能进入查看器。 */
+export type ReportDetail = Omit<Report, 'type' | 'data'> &
+  (
+    | { type: 'BACKTEST'; data: BacktestReportData | null }
+    | { type: 'STOCK'; data: StockReportData | null }
+    | { type: 'PORTFOLIO'; data: PortfolioReportData | null }
+    | { type: 'STRATEGY_RESEARCH'; data: StrategyResearchReportData | null }
+  );
+
 export type ReportListItem = {
   id: string;
   type: ReportType;
@@ -100,7 +112,7 @@ export type BacktestReportData = {
   };
   navCurve: { date: string; nav: number }[];
   drawdownCurve: { date: string; drawdown: number }[];
-  monthlyReturns: { month: string; return: number }[];
+  monthlyReturns: { month: string; return: number | null }[];
   trades: {
     date: string;
     tsCode: string;
@@ -189,6 +201,7 @@ export type PortfolioReportData = {
     initialCash: number | null;
     totalMarketValue: number | null;
     totalCost: number | null;
+    totalPnl: number | null;
     unrealizedPnl: number | null;
     holdingCount: number;
     createdAt: string;
@@ -333,14 +346,10 @@ export type CreateStrategyResearchReportParams = {
 
 export type ListReportsParams = {
   type?: ReportType;
-  page?: number;
-  pageSize?: number;
-  // v2 optional server-side filters; UI degrades to client-side filtering when absent
   keyword?: string;
   statuses?: ReportStatus[];
-  from?: string;
-  to?: string;
-  groupBy?: 'paramsHash';
+  page?: number;
+  pageSize?: number;
 };
 
 export type ListReportsResult = {
@@ -374,7 +383,14 @@ export function createStrategyResearchReport(params: CreateStrategyResearchRepor
 
 /** 查询报告列表 */
 export function listReports(params: ListReportsParams) {
-  return apiClient.post<ListReportsResult>('/api/report/list', params);
+  const { type, keyword, statuses, page, pageSize } = params;
+  return apiClient.post<ListReportsResult>('/api/report/list', {
+    type,
+    ...(keyword?.trim() ? { keyword: keyword.trim() } : {}),
+    ...(statuses?.length ? { statuses } : {}),
+    page,
+    pageSize,
+  });
 }
 
 /** 获取报告详情 */
@@ -384,269 +400,11 @@ export function getReportDetail(params: { reportId: string }) {
     .then((report) => normalizeReportDetail(report));
 }
 
-type BackendBacktestReportData = {
-  strategy: {
-    name: string;
-    params: Record<string, unknown>;
-    startDate: string;
-    endDate: string;
-    benchmark: string;
-    initialCapital: number;
-  };
-  metrics: {
-    totalReturn: number | null;
-    annualizedReturn: number | null;
-    benchmarkReturn: number | null;
-    excessReturn: number | null;
-    maxDrawdown: number | null;
-    sharpeRatio: number | null;
-    sortinoRatio: number | null;
-    calmarRatio: number | null;
-    winRate: number | null;
-    tradeCount: number | null;
-    volatility: number | null;
-    alpha: number | null;
-    beta: number | null;
-  };
-  navCurve: { dates: string[]; navValues: number[]; benchmarkValues: number[] };
-  drawdownCurve: { dates: string[]; values: number[] };
-  monthlyReturns: Array<{ year: number; month: number; return: number }>;
-  trades: Array<{
-    date: string;
-    tsCode: string;
-    side: 'BUY' | 'SELL';
-    price: number;
-    quantity: number;
-    amount: number;
-  }>;
-  endPositions: Array<{
-    tsCode: string;
-    quantity: number;
-    weight: number | null;
-    unrealizedPnl: number | null;
-  }>;
-};
-
-type BackendPortfolioReportData = {
-  overview: {
-    id: string;
-    name: string;
-    description: string | null;
-    totalMarketValue: number;
-    totalCost: number;
-    totalPnl: number;
-    createdAt: string;
-  };
-  holdings: Array<{
-    tsCode: string;
-    name: string | null;
-    quantity: number;
-    costPrice: number;
-    currentPrice: number | null;
-    marketValue: number | null;
-    weight: number | null;
-    pnl: number | null;
-    pnlPct: number | null;
-  }>;
-  industryDistribution: Array<{ industry: string; weight: number; count: number }>;
-};
-
-type BackendStockReportData = {
-  overview: {
-    tsCode: string;
-    name: string | null;
-    industry: string | null;
-    listDate: string | null;
-    area: string | null;
-  };
-  priceHistory: {
-    dates: string[];
-    opens: number[];
-    highs: number[];
-    lows: number[];
-    closes: number[];
-    volumes: number[];
-  };
-  financialSummary: {
-    periods: string[];
-    roe: Array<number | null>;
-    netProfitMargin: Array<number | null>;
-    revenueYoyGrowth: Array<number | null>;
-  } | null;
-  top10Holders: Array<{
-    holderName: string | null;
-    holdAmount: number | null;
-    holdRatio: number | null;
-  }>;
-  dividends: Array<{
-    endDate: string | null;
-    divProc: string | null;
-    cashDivTax: number | null;
-    stkDiv: number | null;
-  }>;
-};
-
-function finiteNumberOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function normalizeReportDetail(report: Report): Report {
-  if (!report.data) return report;
-
-  if (report.type === 'BACKTEST') {
-    if (Array.isArray(report.data.navCurve)) return report;
-    const raw = report.data as unknown as BackendBacktestReportData;
-    const dates = raw.navCurve?.dates ?? [];
-    const drawdownDates = raw.drawdownCurve?.dates ?? [];
-    const normalized: BacktestReportData = {
-      strategy: {
-        name: raw.strategy?.name ?? '未命名策略',
-        description: null,
-        params: raw.strategy?.params ?? {},
-      },
-      metrics: {
-        totalReturn: raw.metrics?.totalReturn ?? null,
-        annualReturn: raw.metrics?.annualizedReturn ?? null,
-        sharpe: raw.metrics?.sharpeRatio ?? null,
-        maxDrawdown: raw.metrics?.maxDrawdown ?? null,
-        winRate: raw.metrics?.winRate ?? null,
-        profitLossRatio: null,
-        tradeCount: raw.metrics?.tradeCount ?? null,
-        calmarRatio: raw.metrics?.calmarRatio ?? null,
-        sortinoRatio: raw.metrics?.sortinoRatio ?? null,
-        volatility: raw.metrics?.volatility ?? null,
-        informationRatio: null,
-        beta: raw.metrics?.beta ?? null,
-        alpha: raw.metrics?.alpha ?? null,
-        benchmarkReturn: raw.metrics?.benchmarkReturn ?? null,
-      },
-      navCurve: dates.flatMap((date, index) => {
-        const nav = raw.navCurve?.navValues[index];
-        return Number.isFinite(nav) ? [{ date, nav }] : [];
-      }),
-      drawdownCurve: drawdownDates.flatMap((date, index) => {
-        const drawdown = raw.drawdownCurve?.values[index];
-        return Number.isFinite(drawdown) ? [{ date, drawdown }] : [];
-      }),
-      monthlyReturns: (raw.monthlyReturns ?? []).map((item) => ({
-        month: `${item.year}-${String(item.month).padStart(2, '0')}`,
-        return: item.return,
-      })),
-      trades: (raw.trades ?? []).map((item) => ({
-        date: item.date,
-        tsCode: item.tsCode,
-        name: null,
-        direction: item.side,
-        price: item.price,
-        quantity: item.quantity,
-        amount: item.amount,
-        pnl: null,
-      })),
-      endPositions: (raw.endPositions ?? []).map((item) => ({
-        tsCode: item.tsCode,
-        name: null,
-        quantity: item.quantity,
-        avgCost: null,
-        marketValue: null,
-        weight: item.weight,
-      })),
-    };
-
-    return { ...report, data: normalized as unknown as Record<string, unknown> };
-  }
-
-  if (report.type === 'PORTFOLIO') {
-    if (
-      report.data.overview &&
-      typeof report.data.overview === 'object' &&
-      'initialCash' in report.data.overview
-    ) {
-      return report;
-    }
-    const raw = report.data as unknown as BackendPortfolioReportData;
-    const normalized: PortfolioReportData = {
-      overview: {
-        name: raw.overview?.name ?? '未命名组合',
-        description: raw.overview?.description ?? null,
-        initialCash: null,
-        totalMarketValue: raw.overview?.totalMarketValue ?? null,
-        totalCost: raw.overview?.totalCost ?? null,
-        unrealizedPnl: raw.overview?.totalPnl ?? null,
-        holdingCount: raw.holdings?.length ?? 0,
-        createdAt: raw.overview?.createdAt ?? '',
-      },
-      holdings: (raw.holdings ?? []).map((item) => ({
-        tsCode: item.tsCode,
-        name: item.name ?? item.tsCode,
-        quantity: item.quantity,
-        avgCost: item.costPrice,
-        currentPrice: item.currentPrice,
-        marketValue: item.marketValue,
-        pnlPct: item.pnlPct,
-        weight: item.weight,
-        industry: null,
-      })),
-      industryDistribution: (raw.industryDistribution ?? []).map((item) => ({
-        industry: item.industry,
-        stockCount: item.count,
-        totalMarketValue: null,
-        weight: item.weight,
-      })),
-    };
-
-    return { ...report, data: normalized as unknown as Record<string, unknown> };
-  }
-
-  if (report.type === 'STOCK') {
-    if (Array.isArray(report.data.priceHistory)) return report;
-
-    const raw = report.data as unknown as BackendStockReportData;
-    const priceHistory = raw.priceHistory;
-    const financialSummary = raw.financialSummary;
-    const normalized: StockReportData = {
-      overview: {
-        tsCode: raw.overview?.tsCode ?? '',
-        name: raw.overview?.name ?? null,
-        industry: raw.overview?.industry ?? null,
-        listDate: raw.overview?.listDate ?? null,
-        area: raw.overview?.area ?? null,
-      },
-      priceHistory: (priceHistory?.dates ?? []).map((date, index) => ({
-        date,
-        open: finiteNumberOrNull(priceHistory?.opens[index]),
-        high: finiteNumberOrNull(priceHistory?.highs[index]),
-        low: finiteNumberOrNull(priceHistory?.lows[index]),
-        close: finiteNumberOrNull(priceHistory?.closes[index]),
-        volume: finiteNumberOrNull(priceHistory?.volumes[index]),
-      })),
-      financialSummary: (financialSummary?.periods ?? []).map((period, index) => ({
-        period,
-        roe: finiteNumberOrNull(financialSummary?.roe[index]),
-        netProfitMargin: finiteNumberOrNull(financialSummary?.netProfitMargin[index]),
-        revenueYoyGrowth: finiteNumberOrNull(financialSummary?.revenueYoyGrowth[index]),
-      })),
-      top10Holders: (raw.top10Holders ?? []).map((holder) => ({
-        holderName: holder.holderName ?? null,
-        holdAmount: finiteNumberOrNull(holder.holdAmount),
-        holdRatio: finiteNumberOrNull(holder.holdRatio),
-      })),
-      dividends: (raw.dividends ?? []).map((dividend) => ({
-        endDate: dividend.endDate ?? null,
-        divProc: dividend.divProc ?? null,
-        cashDivTax: finiteNumberOrNull(dividend.cashDivTax),
-        stkDiv: finiteNumberOrNull(dividend.stkDiv),
-      })),
-    };
-
-    return { ...report, data: normalized as unknown as Record<string, unknown> };
-  }
-
-  return report;
-}
-
 /** 删除报告 */
-export function deleteReport(params: { reportId: string }) {
-  return apiClient.post<{ deleted: true }>('/api/report/delete', params);
+export async function deleteReport(params: { reportId: string }) {
+  const result = await apiClient.post<{ deleted: true } | null>('/api/report/delete', params);
+  if (result?.deleted !== true) throw new Error('服务端未确认删除，请刷新列表核实');
+  return result;
 }
 
 // ── Scheduled Reports ─────────────────────────────────────────
@@ -731,14 +489,18 @@ export type ReportScheduleListResult = {
 /** 查询定时报告列表 */
 export async function listSchedules(
   params: { page?: number; pageSize?: number } = {}
-): Promise<ReportSchedule[]> {
+): Promise<ReportScheduleListResult> {
   const result = await apiClient.post<ReportSchedule[] | ReportScheduleListResult>(
     '/api/report/schedules/list',
     params
   );
 
-  if (Array.isArray(result)) return result;
-  if (result && Array.isArray(result.items)) return result.items;
+  const page = params.page ?? 1;
+  const pageSize = params.pageSize ?? 20;
+  if (Array.isArray(result)) return { items: result, total: result.length, page, pageSize };
+  if (result && Array.isArray(result.items) && Number.isInteger(result.total)) {
+    return { ...result, page: result.page ?? page, pageSize: result.pageSize ?? pageSize };
+  }
 
   throw new Error('定时报告列表响应格式错误');
 }

@@ -1,60 +1,72 @@
 import { apiClient } from './client';
 
-// ----------------------------------------------------------------------
-// 机构行为分析
-// ----------------------------------------------------------------------
-
-export type FundHoldingItem = {
-  fundCode: string;
-  fundName: string;
-  tsCode: string;
-  stockName: string;
-  /** 持仓市值（万元） */
-  marketValue: number;
-  /** 占基金净值比例 */
-  navPercent: number;
-  /** 持股数量（万股） */
-  holdVolume: number;
-  /** 报告期 YYYYMMDD */
-  endDate: string;
+type InstitutionalHolder = {
+  ts_code: string;
+  fund_name?: string | null;
+  mkv?: number | null;
+  amount?: number | null;
+  stk_mkv_ratio?: number | null;
+  stk_float_ratio?: number | null;
 };
 
 export type InstitutionalSummary = {
+  symbol: string;
+  end_date: string;
+  fund_count: number;
+  total_mkv?: number | null;
+  total_amount?: number | null;
+  avg_stk_float_ratio?: number | null;
+  holders: InstitutionalHolder[];
+};
+
+export type FundHoldingItem = {
+  fundCode: string;
+  fundName: string | null;
   tsCode: string;
-  stockName: string;
-  /** 持有该股的基金数量 */
-  fundCount: number;
-  /** 总持仓市值（万元） */
-  totalMarketValue: number;
-  /** 较上期基金数变动 */
-  fundCountChange: number;
-  /** 较上期持仓市值变动 */
-  mvChange: number;
+  /** 持仓市值（万元） */
+  marketValue: number | null;
+  /** 占基金净值比例（百分点） */
+  navPercent: number | null;
+  /** 持股数量（万股） */
+  holdVolume: number | null;
   endDate: string;
 };
 
 export type EtfFlowItem = {
-  tsCode: string;
-  fundName: string;
-  tradeDate: string;
-  /** 份额（万份） */
-  shares: number;
-  /** 份额变动（万份） */
-  sharesChange: number;
-  /** 净值 */
-  nav: number;
-  /** 估算资金流入（万元）= sharesChange * nav */
-  estimatedFlow: number;
+  ts_code: string;
+  fund_name?: string | null;
+  trade_date: string;
+  fd_share?: number | null;
+  share_delta?: number | null;
+  flow_direction: 'inflow' | 'outflow' | 'flat';
 };
 
-export function fetchInstitutionalHoldings(tsCode: string, query?: { end_date?: string }) {
-  return apiClient.post<FundHoldingItem[]>('/api/fund/holdings', { ts_code: tsCode, ...query });
-}
-
-export function fetchInstitutionalSummary(query?: { end_date?: string; top_n?: number }) {
+export function fetchInstitutionalSummary(query?: {
+  symbol?: string;
+  end_date?: string;
+  limit?: number;
+}) {
   return apiClient.post<InstitutionalSummary[]>('/api/fund/institutional-summary', query ?? {});
 }
 
-export function fetchEtfFlow(query?: { days?: number; top_n?: number }) {
+export async function fetchInstitutionalHoldings(
+  tsCode: string,
+  query?: { end_date?: string }
+): Promise<FundHoldingItem[]> {
+  const summaries = await fetchInstitutionalSummary({ ...query, symbol: tsCode });
+  const summary = summaries.find((item) => item.symbol === tsCode);
+  if (!summary) return [];
+  return summary.holders.map((holder) => ({
+    fundCode: holder.ts_code,
+    fundName: holder.fund_name ?? null,
+    tsCode,
+    marketValue: holder.mkv == null ? null : holder.mkv / 10000,
+    holdVolume: holder.amount == null ? null : holder.amount / 10000,
+    navPercent: holder.stk_mkv_ratio ?? null,
+    endDate: summary.end_date,
+  }));
+}
+
+export function fetchEtfFlow(query?: { days?: number; ts_code?: string; start_date?: string }) {
   return apiClient.post<EtfFlowItem[]>('/api/fund/etf-flow', query ?? {});
 }

@@ -12,6 +12,7 @@ import { Iconify } from 'src/components/iconify';
 
 type Props = {
   status: LatestSignalResponse['status'];
+  historical?: boolean;
   lastRunAt?: string | null;
   lastRunError?: string | null;
   onRetry?: () => void;
@@ -39,7 +40,13 @@ const STATUS_META: Record<
   },
 };
 
-export function SignalStatusBanner({ status, lastRunAt, lastRunError, onRetry }: Props) {
+export function SignalStatusBanner({
+  status,
+  historical,
+  lastRunAt,
+  lastRunError,
+  onRetry,
+}: Props) {
   if (!status || status === 'ok') return null;
   const meta = STATUS_META[status];
   if (!meta) return null;
@@ -62,7 +69,9 @@ export function SignalStatusBanner({ status, lastRunAt, lastRunError, onRetry }:
       }
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-        <Typography variant="subtitle2">{meta.title}</Typography>
+        <Typography variant="subtitle2">
+          {historical && status === 'stale' ? '正在查看历史信号，数据生成已超过两天' : meta.title}
+        </Typography>
         <Typography variant="caption" color="text.secondary">
           上次跑批：{lastRunLabel}
           {lastRunError ? ` · 错误：${lastRunError}` : ''}

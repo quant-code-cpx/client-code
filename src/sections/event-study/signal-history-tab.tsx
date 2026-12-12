@@ -1,13 +1,8 @@
 import type { Dayjs } from 'dayjs';
 import type { StockSearchItem } from 'src/api/stock';
-import type {
-  SignalRule,
-  SignalType,
-  SignalHistoryItem,
-  SignalHistoryResult,
-} from 'src/api/event-study';
+import type { SignalRule, SignalType, SignalHistoryItem } from 'src/api/event-study';
 
-import { useState, Fragment, useEffect, useCallback } from 'react';
+import { useId, useState, Fragment } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -31,6 +26,8 @@ import FormControl from '@mui/material/FormControl';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
 
+import { useListRequest } from 'src/hooks/use-list-request';
+
 import { fmtTradeDate } from 'src/utils/format-time';
 
 import { querySignals, listSignalRules } from 'src/api/event-study';
@@ -41,9 +38,21 @@ import { DatePicker } from 'src/components/date-picker';
 import { StockSearchAutocomplete } from 'src/components/stock-search-autocomplete';
 
 import { DataState } from './_shared/data-state';
+import { useEventPage } from './_shared/use-event-page';
 import { EVENT_TYPE_LABELS, SIGNAL_TYPE_CONFIG } from './constants';
 
 // ----------------------------------------------------------------------
+
+async function loadRuleOptions(signal: AbortSignal) {
+  const collected: SignalRule[] = [];
+  for (let page = 1; ; page += 1) {
+    signal.throwIfAborted();
+    const data = await listSignalRules({ page, pageSize: 100 }, signal);
+    collected.push(...data.items);
+    if (collected.length >= data.total) return collected;
+    if (!data.items.length) throw new Error('规则列表加载不完整');
+  }
+}
 
 export function SignalHistoryTab() {
   const [selectedStock, setSelectedStock] = useState<StockSearchItem | null>(null);
@@ -52,65 +61,26 @@ export function SignalHistoryTab() {
   const [startDate, setStartDate] = useState<Dayjs | null>(null);
   const [endDate, setEndDate] = useState<Dayjs | null>(null);
 
-  const [rules, setRules] = useState<SignalRule[]>([]);
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(50);
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<SignalHistoryResult | null>(null);
-  const [error, setError] = useState('');
+  const ruleLabel = useId();
+  const signalLabel = useId();
+  const {
+    data: rules,
+    error: rulesError,
+    reload: reloadRules,
+  } = useListRequest(loadRuleOptions, { errorMessage: '规则列表加载失败' });
+  const { result, loading, error, page, pageSize, setPage, setPageSize, submit, reload } =
+    useEventPage(querySignals, {});
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
-  // 加载规则下拉
-  useEffect(() => {
-    listSignalRules({ page: 1, pageSize: 200 })
-      .then((d) => setRules(d.items ?? []))
-      .catch(() => undefined);
-  }, []);
-
-  const fetchSignals = useCallback(
-    async (p: number, ps: number) => {
-      setLoading(true);
-      setError('');
-      try {
-        const data = await querySignals({
-          page: p + 1,
-          pageSize: ps,
-          tsCode: selectedStock?.tsCode || undefined,
-          ruleId: ruleId === '' ? undefined : ruleId,
-          signalType: signalType === '' ? undefined : signalType,
-          startDate: startDate ? startDate.format('YYYYMMDD') : undefined,
-          endDate: endDate ? endDate.format('YYYYMMDD') : undefined,
-        });
-        setResult(data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : '查询失败');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [selectedStock, ruleId, signalType, startDate, endDate]
-  );
-
-  useEffect(() => {
-    fetchSignals(0, pageSize);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const handleQuery = () => {
-    setPage(0);
-    fetchSignals(0, pageSize);
-  };
-
-  const handlePageChange = (_: unknown, newPage: number) => {
-    setPage(newPage);
-    fetchSignals(newPage, pageSize);
-  };
-
-  const handleRowsPerPageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const ps = Number(e.target.value);
-    setPageSize(ps);
-    setPage(0);
-    fetchSignals(0, ps);
+    setExpanded(new Set());
+    submit({
+      tsCode: selectedStock?.tsCode || undefined,
+      ruleId: ruleId === '' ? undefined : ruleId,
+      signalType: signalType || undefined,
+      startDate: startDate?.format('YYYYMMDD'),
+      endDate: endDate?.format('YYYYMMDD'),
+    });
   };
 
   const toggleExpand = (id: number) => {
@@ -153,8 +123,9 @@ export function SignalHistoryTab() {
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <FormControl fullWidth size="small">
-              <InputLabel>所属规则</InputLabel>
+              <InputLabel id={ruleLabel}>所属规则</InputLabel>
               <Select
+                labelId={ruleLabel}
                 value={ruleId === '' ? '' : String(ruleId)}
                 label="所属规则"
                 onChange={(e) => {
@@ -163,7 +134,7 @@ export function SignalHistoryTab() {
                 }}
               >
                 <MenuItem value="">不限</MenuItem>
-                {rules.map((r) => (
+                {rules?.map((r) => (
                   <MenuItem key={r.id} value={String(r.id)}>
                     {r.name}
                   </MenuItem>
@@ -173,8 +144,9 @@ export function SignalHistoryTab() {
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 2 }}>
             <FormControl fullWidth size="small">
-              <InputLabel>信号类型</InputLabel>
+              <InputLabel id={signalLabel}>信号类型</InputLabel>
               <Select
+                labelId={signalLabel}
                 value={signalType}
                 label="信号类型"
                 onChange={(e) => setSignalType(e.target.value as SignalType | '')}
@@ -216,12 +188,25 @@ export function SignalHistoryTab() {
         </Grid>
       </Card>
 
-      {error && <Alert severity="error">{error}</Alert>}
+      {rulesError && (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" onClick={reloadRules}>
+              重试加载规则
+            </Button>
+          }
+        >
+          {rulesError}
+        </Alert>
+      )}
 
       <Card>
         <DataState
           loading={loading}
-          empty={!loading && (result?.items.length ?? 0) === 0}
+          error={error}
+          onRetry={reload}
+          empty={result?.items.length === 0}
           emptyText="暂无信号历史"
         >
           <TableContainer>
@@ -313,8 +298,8 @@ export function SignalHistoryTab() {
             page={page}
             rowsPerPage={pageSize}
             rowsPerPageOptions={[20, 50, 100]}
-            onPageChange={handlePageChange}
-            onRowsPerPageChange={handleRowsPerPageChange}
+            onPageChange={(_, next) => setPage(next)}
+            onRowsPerPageChange={(event) => setPageSize(Number(event.target.value))}
             labelRowsPerPage="每页行数"
           />
         </DataState>

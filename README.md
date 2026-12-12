@@ -25,6 +25,12 @@ yarn build
 
 ---
 
+## 本地测试与演示数据
+
+- 运行 `yarn test:ui` 打开 Vitest 界面。
+- 用 `yarn mock:generate notification unreadCount ./response.json` 离线更新指定的 MSW 样本。输入文件应包含完整接口响应。先核对内容和脱敏情况，再将样本纳入源码。
+- 需要采集时，在本地环境提供有效的演示账号访问令牌 `MOCK_ACCESS_TOKEN`，运行 `yarn mock:capture`。脚本连接本机 3000 端口，结果保存在 `out/mock-capture/`，审核后再逐项导入。旧命令 `yarn mock:generate:fetch` 仍可调用采集器。
+
 ## 已实现功能模块
 
 | 模块             | 路由                      | 说明                               |

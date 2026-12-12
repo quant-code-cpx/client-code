@@ -1,7 +1,4 @@
-import type {
-  SyncLogItem,
-  OperationsFreshnessItem,
-} from 'src/api/tushare-sync';
+import type { SyncLogItem, OperationsFreshnessItem } from 'src/api/tushare-sync';
 
 export type SyncLogNavigationHandler = (filters?: {
   task?: string;
@@ -25,9 +22,21 @@ export const SYNC_FRESHNESS_STATUS_META = {
 export const SYNC_RUNTIME_META = {
   IDLE: { label: '当前空闲', color: 'success' as const, icon: 'solar:check-circle-bold' as const },
   QUEUED: { label: '任务排队中', color: 'warning' as const, icon: 'solar:history-bold' as const },
-  RUNNING: { label: '正在同步', color: 'info' as const, icon: 'solar:refresh-circle-bold' as const },
-  STALE: { label: '运行态失联', color: 'error' as const, icon: 'solar:danger-triangle-bold' as const },
-  UNKNOWN: { label: '状态未知', color: 'default' as const, icon: 'solar:question-circle-bold' as const },
+  RUNNING: {
+    label: '正在同步',
+    color: 'info' as const,
+    icon: 'solar:refresh-circle-bold' as const,
+  },
+  STALE: {
+    label: '运行态失联',
+    color: 'error' as const,
+    icon: 'solar:danger-triangle-bold' as const,
+  },
+  UNKNOWN: {
+    label: '状态未知',
+    color: 'default' as const,
+    icon: 'solar:question-circle-bold' as const,
+  },
 };
 
 export const EXACT_DATE_TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss';
@@ -67,9 +76,7 @@ export function formatSyncTradeDate(value: string | null): string {
 
 export function formatSyncDuration(milliseconds: number): string {
   const minutes = Math.ceil(milliseconds / 60000);
-  return minutes < 60
-    ? `${minutes} 分钟`
-    : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`;
+  return minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`;
 }
 
 export function resolveSyncDatasetLabel(dataset: string, fallback?: string): string {
@@ -82,16 +89,14 @@ export function formatSyncAttentionDetail(
   freshnessItem?: OperationsFreshnessItem
 ): string {
   if (freshnessItem?.status === 'LATE') {
-    const lagText =
-      lagTradingDays === null ? '数据未按期更新' : `落后 ${lagTradingDays} 个交易日`;
+    const lagText = lagTradingDays === null ? '数据未按期更新' : `落后 ${lagTradingDays} 个交易日`;
     return `${lagText} · 当前至 ${formatSyncTradeDate(freshnessItem.dataThrough)}`;
   }
   if (freshnessItem?.status === 'FAILED') return '最近一次同步失败，请查看日志定位原因';
   if (freshnessItem?.status === 'EMPTY') return '尚无可用数据，请检查同步计划';
   if (freshnessItem?.status === 'SYNCING') return '同步任务正在执行，可查看实时进度';
   return (
-    fallback.replace(/\b(?:LATE|FAILED|EMPTY|SYNCING|UNKNOWN)\b/g, '').trim() ||
-    '需要检查数据状态'
+    fallback.replace(/\b(?:LATE|FAILED|EMPTY|SYNCING|UNKNOWN)\b/g, '').trim() || '需要检查数据状态'
   );
 }
 

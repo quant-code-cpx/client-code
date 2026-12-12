@@ -60,7 +60,7 @@ describe('回测表单可访问名称', () => {
     const strategy: ComparisonStrategyFormItem = {
       label: '策略',
       strategyType: 'SCREENING_ROTATION',
-      strategyConfig: DEFAULT_SCREENING_CONFIG as unknown as Record<string, unknown>,
+      strategyConfig: DEFAULT_SCREENING_CONFIG,
       rebalanceFrequency: 'MONTHLY',
     };
 

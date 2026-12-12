@@ -76,7 +76,71 @@ describe('agentApi', () => {
     );
 
     const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(init.signal).toBe(controller.signal);
+    expect(init.signal?.aborted).toBe(false);
+  });
+
+  it('显式取消透传给 fetch，区别于可重试超时', async () => {
+    const controller = new AbortController();
+    mockFetch.mockImplementationOnce(
+      (_url, init) =>
+        new Promise((_ok, fail) =>
+          init.signal.addEventListener('abort', () => fail(init.signal.reason))
+        )
+    );
+    const pending = agentApi.listModels(controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ kind: 'ABORTED', retryable: false });
+    expect(mockFetch.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it.each(['headers', 'body'])('挂起的 %s 受到默认超时保护', async (stage) => {
+    vi.useFakeTimers();
+    const cancel = vi.fn();
+    try {
+      mockFetch.mockImplementationOnce((_url, init) =>
+        stage === 'headers'
+          ? new Promise((_ok, fail) =>
+              init.signal.addEventListener('abort', () => fail(init.signal.reason))
+            )
+          : new Response(new ReadableStream({ cancel }), {
+              headers: { 'content-type': 'application/json' },
+            })
+      );
+      const expectation = expect(agentApi.listModels()).rejects.toMatchObject({
+        kind: 'HTTP',
+        status: 408,
+        retryable: true,
+      });
+      await vi.advanceTimersByTimeAsync(30000);
+      await expectation;
+      if (stage === 'body') expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([200, 500])('分块中文正文按 UTF-8 字节限额取消流 %s', async (status) => {
+    const cancel = vi.fn();
+    const block = new TextEncoder().encode('中'.repeat(12000));
+    let pulls = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        pulls++;
+        controller.enqueue(block);
+        if (pulls === 150) controller.close();
+      },
+      cancel,
+    });
+    mockFetch.mockResolvedValueOnce(
+      new Response(stream, { status, headers: { 'content-type': 'application/json' } })
+    );
+    const error =
+      status === 200
+        ? { kind: 'PROTOCOL', message: 'Agent API 响应超过大小限制' }
+        : { kind: 'HTTP', status: 500 };
+    await expect(agentApi.listModels()).rejects.toMatchObject(error);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(pulls).toBeLessThan(status === 200 ? 120 : 5);
   });
 
   it('posts models list through the canonical Agent facade', async () => {

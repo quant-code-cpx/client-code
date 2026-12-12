@@ -32,6 +32,7 @@ type CompletedPayload = {
   jobId: string;
   runId?: string;
   completedAt?: string;
+  result?: { runId: string; completedAt?: string };
 };
 
 type FailedPayload = {
@@ -77,7 +78,7 @@ export function useBacktestRunWs({ items, onPatch, onRefresh, disabled }: UseBac
     const runIdByJobId = new Map<string, string>();
 
     const handleProgress = (payload: ProgressPayload) => {
-      const runId = payload.runId ?? runIdByJobId.get(payload.jobId);
+      const runId = runIdByJobId.get(payload.jobId);
       if (!runId) return;
       onPatch(runId, {
         progress: payload.progress,
@@ -86,18 +87,18 @@ export function useBacktestRunWs({ items, onPatch, onRefresh, disabled }: UseBac
     };
 
     const handleCompleted = (payload: CompletedPayload) => {
-      const runId = payload.runId ?? runIdByJobId.get(payload.jobId);
+      const runId = runIdByJobId.get(payload.jobId);
       if (!runId) return;
       onPatch(runId, {
         status: 'COMPLETED',
         progress: 100,
-        completedAt: payload.completedAt ?? new Date().toISOString(),
+        completedAt: payload.result?.completedAt ?? payload.completedAt ?? null,
       });
       onRefresh();
     };
 
     const handleFailed = (payload: FailedPayload) => {
-      const runId = payload.runId ?? runIdByJobId.get(payload.jobId);
+      const runId = runIdByJobId.get(payload.jobId);
       if (!runId) return;
       onPatch(runId, {
         status: 'FAILED',
@@ -111,6 +112,13 @@ export function useBacktestRunWs({ items, onPatch, onRefresh, disabled }: UseBac
     socket.on('backtest_progress', handleProgress);
     socket.on('backtest_completed', handleCompleted);
     socket.on('backtest_failed', handleFailed);
+    let hasConnected = socket.connected;
+    const handleConnect = () => {
+      subscribedJobIds.forEach((jobId) => socket.emit('subscribe_backtest', { jobId }));
+      if (hasConnected) onRefresh();
+      hasConnected = true;
+    };
+    socket.on('connect', handleConnect);
     socket.connect();
 
     Promise.allSettled(
@@ -127,14 +135,15 @@ export function useBacktestRunWs({ items, onPatch, onRefresh, disabled }: UseBac
         const { runId, jobId } = result.value;
         runIdByJobId.set(jobId, runId);
         subscribedJobIds.add(jobId);
-        socket.emit('subscribe_backtest', { jobId });
+        if (socket.connected) socket.emit('subscribe_backtest', { jobId });
       });
     });
 
     return () => {
       cancelled = true;
+      socket.off('connect', handleConnect);
       subscribedJobIds.forEach((jobId) => {
-        socket.emit('unsubscribe_backtest', { jobId });
+        if (socket.connected) socket.emit('unsubscribe_backtest', { jobId });
       });
       socket.off('backtest_progress', handleProgress);
       socket.off('backtest_completed', handleCompleted);

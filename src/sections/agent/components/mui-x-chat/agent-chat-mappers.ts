@@ -48,14 +48,23 @@ export function toChatConversations(
   });
 }
 
+// 消息实体由 reducer 不可变更新，未变化的历史记录沿用同一 Chat 投影。
+const projections = new WeakMap<AgentMessageEntity, ChatMessage>();
 export function toChatMessages(messages: AgentMessageEntity[]): ChatMessage[] {
-  return messages.map((message) => ({
-    id: message.messageId,
-    conversationId: message.conversationId,
-    role: message.role === 'USER' ? 'user' : message.role === 'ASSISTANT' ? 'assistant' : 'system',
-    parts: [{ type: 'text', text: message.contentText ?? '' }],
-    createdAt: message.createdAt,
-    updatedAt: message.completedAt ?? undefined,
-    status: toChatMessageStatus(message),
-  }));
+  return messages.map((message) => {
+    const cached = projections.get(message);
+    if (cached) return cached;
+    const projected: ChatMessage = {
+      id: message.messageId,
+      conversationId: message.conversationId,
+      role:
+        message.role === 'USER' ? 'user' : message.role === 'ASSISTANT' ? 'assistant' : 'system',
+      parts: [{ type: 'text', text: message.contentText ?? '' }],
+      createdAt: message.createdAt,
+      updatedAt: message.completedAt ?? undefined,
+      status: toChatMessageStatus(message),
+    };
+    projections.set(message, projected);
+    return projected;
+  });
 }

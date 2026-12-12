@@ -62,8 +62,10 @@ export function WatchlistStockTable({
   onRemove,
   onReorder,
 }: WatchlistStockTableProps) {
-  const allSelected = stocks.length > 0 && selectedIds.length === stocks.length;
-  const indeterminate = selectedIds.length > 0 && selectedIds.length < stocks.length;
+  const selected = new Set(selectedIds);
+  const selectedCount = stocks.filter((stock) => selected.has(stock.id)).length;
+  const allSelected = stocks.length > 0 && selectedCount === stocks.length;
+  const indeterminate = selectedCount > 0 && !allSelected;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -100,6 +102,7 @@ export function WatchlistStockTable({
                 <TableCell sx={{ width: 36, px: 1 }} />
                 <TableCell padding="checkbox" sx={{ width: 80 }}>
                   <Checkbox
+                    slotProps={{ input: { 'aria-label': '全选当前自选股' } }}
                     checked={allSelected}
                     indeterminate={indeterminate}
                     onChange={(e) => onSelectAll(e.target.checked)}
@@ -134,7 +137,7 @@ export function WatchlistStockTable({
                       <WatchlistStockTableRow
                         key={stock.id}
                         row={stock}
-                        selected={selectedIds.includes(stock.id)}
+                        selected={selected.has(stock.id)}
                         dragDisabled={dragDisabled}
                         onSelect={onSelect}
                         onEdit={onEdit}

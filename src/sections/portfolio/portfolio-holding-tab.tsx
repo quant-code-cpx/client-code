@@ -22,6 +22,7 @@ import { Iconify } from 'src/components/iconify';
 
 import { HoldingAddDialog } from './holding-add-dialog';
 import { HoldingEditDialog } from './holding-edit-dialog';
+import { usePortfolioMutation } from './use-portfolio-mutation';
 import { PortfolioTradeDialog } from './portfolio-trade-dialog';
 import { PortfolioHoldingTable } from './portfolio-holding-table';
 import { PortfolioRebalanceDialog } from './portfolio-rebalance-dialog';
@@ -31,14 +32,20 @@ import { PortfolioRebalanceDialog } from './portfolio-rebalance-dialog';
 interface PortfolioHoldingTabProps {
   portfolioId: string;
   holdings: HoldingDetailItem[];
+  totalAssets?: number;
   onRefresh: () => void;
 }
 
 export function PortfolioHoldingTab({
   portfolioId,
   holdings,
+  totalAssets,
   onRefresh,
 }: PortfolioHoldingTabProps) {
+  const submitAdd = usePortfolioMutation();
+  const submitEdit = usePortfolioMutation();
+  const submitDelete = usePortfolioMutation();
+  const [deleteError, setDeleteError] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [addSubmitting, setAddSubmitting] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
@@ -54,7 +61,7 @@ export function PortfolioHoldingTab({
   const handleAdd = async (data: AddHoldingInput) => {
     setAddSubmitting(true);
     try {
-      await addHolding({ ...data, idempotencyKey: createHoldingMutationIdempotencyKey('add') });
+      await submitAdd(data, () => createHoldingMutationIdempotencyKey('add'), addHolding);
       setAddOpen(false);
       onRefresh();
     } finally {
@@ -65,10 +72,7 @@ export function PortfolioHoldingTab({
   const handleEdit = async (data: UpdateHoldingInput) => {
     setEditSubmitting(true);
     try {
-      await updateHolding({
-        ...data,
-        idempotencyKey: createHoldingMutationIdempotencyKey('update'),
-      });
+      await submitEdit(data, () => createHoldingMutationIdempotencyKey('update'), updateHolding);
       setEditHolding(null);
       onRefresh();
     } finally {
@@ -78,14 +82,22 @@ export function PortfolioHoldingTab({
 
   const handleDelete = async () => {
     if (!deleteHolding) return;
+    if (!deleteHolding.id) {
+      setDeleteError('持仓标识缺失，请刷新组合后重试');
+      return;
+    }
+    setDeleteError('');
     setDeleteSubmitting(true);
     try {
-      await removeHolding({
-        holdingId: deleteHolding.id,
-        idempotencyKey: createHoldingMutationIdempotencyKey('remove'),
-      });
+      await submitDelete(
+        { holdingId: deleteHolding.id },
+        () => createHoldingMutationIdempotencyKey('remove'),
+        removeHolding
+      );
       setDeleteHolding(null);
       onRefresh();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : '移除持仓失败，请重试');
     } finally {
       setDeleteSubmitting(false);
     }
@@ -123,7 +135,10 @@ export function PortfolioHoldingTab({
       <PortfolioHoldingTable
         holdings={holdings}
         onEdit={(h) => setEditHolding(h)}
-        onDelete={(h) => setDeleteHolding(h)}
+        onDelete={(h) => {
+          setDeleteError('');
+          setDeleteHolding(h);
+        }}
       />
 
       <HoldingAddDialog
@@ -158,6 +173,7 @@ export function PortfolioHoldingTab({
       >
         <DialogTitle>确认删除</DialogTitle>
         <DialogContent>
+          {deleteError && <Alert severity="error">{deleteError}</Alert>}
           <DialogContentText>
             确定要删除 <strong>{deleteHolding?.stockName}</strong> 的持仓吗？
           </DialogContentText>
@@ -184,6 +200,7 @@ export function PortfolioHoldingTab({
 
       <PortfolioRebalanceDialog
         open={rebalanceOpen}
+        totalAssets={totalAssets}
         onClose={() => setRebalanceOpen(false)}
         portfolioId={portfolioId}
         holdings={holdings}

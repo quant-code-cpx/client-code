@@ -2,7 +2,7 @@ import type { AgentState, AgentMessageProjectionState } from './agent-state.type
 
 const EMPTY_IDS: string[] = [];
 
-export function selectConversationList(state: AgentState) {
+export function selectConversationList(state: Pick<AgentState, 'conversations'>) {
   return state.conversations.orderedIds
     .map((id) => state.conversations.byId[id])
     .filter((item) => item !== undefined);
@@ -14,7 +14,10 @@ export function selectCurrentConversation(state: AgentState) {
     : null;
 }
 
-export function selectOrderedMessages(state: AgentState, conversationId: string | null) {
+export function selectOrderedMessages(
+  state: Pick<AgentState, 'messages'>,
+  conversationId: string | null
+) {
   if (!conversationId) return [];
   const ids = state.messages.orderedIdsByConversation[conversationId] ?? EMPTY_IDS;
   return ids.map((id) => state.messages.byId[id]).filter((item) => item !== undefined);
@@ -46,10 +49,11 @@ export function selectIsHistoricalBranchView(
   );
 
   if (displayedVersion?.status === 'COMPLETED') return true;
-  if (displayedVersion?.status !== 'FAILED' && displayedVersion?.status !== 'CANCELLED') return false;
+  if (displayedVersion?.status !== 'FAILED' && displayedVersion?.status !== 'CANCELLED')
+    return false;
 
   return Boolean(
     displayedGroup?.activeMessageId &&
-    displayedGroup.activeMessageId !== projection.displayLeafMessageId
+      displayedGroup.activeMessageId !== projection.displayLeafMessageId
   );
 }

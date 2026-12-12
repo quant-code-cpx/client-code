@@ -3,6 +3,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { execFileSync } from 'node:child_process';
 
+import { resolveDiffBase, changedCoverage } from './coverage-diff-base.mjs';
+
 const MIN_CHANGED_LINE_COVERAGE = 70;
 const LCOV_PATH = path.resolve('coverage/lcov.info');
 
@@ -11,25 +13,32 @@ if (!fs.existsSync(LCOV_PATH)) {
   process.exit(1);
 }
 
-const base = resolveDiffBase();
+const base = resolveDiffBase(process.env, isGitRevision);
 const diff = readDiff(base);
 const changedLines = parseChangedLines(diff);
 const coverage = readLineCoverage(LCOV_PATH);
-const rows = [];
-
-for (const [file, lines] of changedLines) {
-  const lineHits = coverage.get(file);
-  if (!lineHits) continue;
-
-  const executableLines = [...lines].filter((line) => lineHits.has(line));
-  if (executableLines.length === 0) continue;
-
-  const covered = executableLines.filter((line) => (lineHits.get(line) ?? 0) > 0).length;
-  rows.push({ file, covered, total: executableLines.length });
+const untracked =
+  base === 'HEAD'
+    ? execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', 'src'], {
+        encoding: 'utf8',
+      })
+        .split('\0')
+        .filter(Boolean)
+        .map(normalizePath)
+    : [];
+const { rows, missing } = changedCoverage(coverage, changedLines, untracked);
+if (missing.length > 0) {
+  console.warn('以下变更文件没有 LCOV 记录，请重新生成覆盖率并检查排除规则：');
+  for (const file of missing) console.warn('  ' + file);
 }
 
 const covered = rows.reduce((sum, row) => sum + row.covered, 0);
 const total = rows.reduce((sum, row) => sum + row.total, 0);
+
+if (total === 0 && missing.length) {
+  console.error('缺少可核验的覆盖率记录，无法计算变更行覆盖率。');
+  process.exit(1);
+}
 
 if (total === 0) {
   console.log(`Changed-line coverage：无新增或修改的可执行行（base: ${base}）。`);
@@ -37,27 +46,17 @@ if (total === 0) {
 }
 
 for (const row of rows.sort((left, right) => left.file.localeCompare(right.file))) {
-  console.log(`${formatPercent(row.covered, row.total)}  ${row.file} (${row.covered}/${row.total})`);
+  console.log(
+    `${formatPercent(row.covered, row.total)}  ${row.file} (${row.covered}/${row.total})`
+  );
 }
 
 const percent = (covered / total) * 100;
-console.log(`Changed-line coverage：${percent.toFixed(2)}% (${covered}/${total})，要求 ≥ ${MIN_CHANGED_LINE_COVERAGE}%`);
+console.log(
+  `Changed-line coverage：${percent.toFixed(2)}% (${covered}/${total})，要求 ≥ ${MIN_CHANGED_LINE_COVERAGE}%`
+);
 
 if (percent < MIN_CHANGED_LINE_COVERAGE) process.exit(1);
-
-function resolveDiffBase() {
-  if (process.env.COVERAGE_DIFF_BASE) return process.env.COVERAGE_DIFF_BASE;
-
-  if (process.env.GITHUB_BASE_REF) {
-    const remoteBase = `origin/${process.env.GITHUB_BASE_REF}`;
-    if (isGitRevision(remoteBase)) return remoteBase;
-  }
-
-  const before = process.env.GITHUB_EVENT_BEFORE;
-  if (before && !/^0+$/.test(before) && isGitRevision(before)) return before;
-
-  return 'HEAD';
-}
 
 function isGitRevision(revision) {
   try {
@@ -77,16 +76,8 @@ function readDiff(diffBase) {
         : `${diffBase}..HEAD`;
   return execFileSync(
     'git',
-    [
-      'diff',
-      '--unified=0',
-      '--no-ext-diff',
-      '--diff-filter=ACMRT',
-      range,
-      '--',
-      'src',
-    ],
-    { encoding: 'utf8' }
+    ['diff', '--unified=0', '--no-ext-diff', '--diff-filter=ACMRT', range, '--', 'src'],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
   );
 }
 
@@ -106,6 +97,7 @@ function parseChangedLines(diffText) {
 
     const start = Number(match[1]);
     const count = match[2] === undefined ? 1 : Number(match[2]);
+    if (count === 0) continue;
     const lines = result.get(currentFile) ?? new Set();
     for (let offset = 0; offset < count; offset += 1) lines.add(start + offset);
     result.set(currentFile, lines);

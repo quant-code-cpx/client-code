@@ -1,4 +1,4 @@
-import type { TradingSignalItem, SignalForwardWindow } from 'src/api/signal';
+import type { TradingSignalItem } from 'src/api/signal';
 
 import { useState } from 'react';
 import { varAlpha } from 'minimal-shared/utils';
@@ -25,7 +25,6 @@ import { SignalReturnText } from './signal-return-text';
 type Props = {
   signal: TradingSignalItem;
   tradeDate: string;
-  forwardWindow: SignalForwardWindow;
   alertThreshold?: number;
 };
 
@@ -35,12 +34,7 @@ const ACTION_META = {
   HOLD: { label: '持有', color: 'default' as const },
 };
 
-export function SignalHistoryRow({
-  signal,
-  tradeDate,
-  forwardWindow,
-  alertThreshold = 0.6,
-}: Props) {
+export function SignalHistoryRow({ signal, tradeDate, alertThreshold = 0.6 }: Props) {
   const [open, setOpen] = useState(false);
   const hasReason = Boolean(signal.reason?.length);
   const repeated = signal.isFirstOccurrence === false;
@@ -130,19 +124,10 @@ export function SignalHistoryRow({
           )}
         </TableCell>
         <TableCell align="right">
-          <SignalReturnText value={signal.forwardReturn?.d1} />
+          <SignalReturnText value={signal.forwardReturn} />
         </TableCell>
         <TableCell align="right">
-          <SignalReturnText
-            value={signal.forwardReturn?.d5}
-            sx={forwardWindow === 5 ? { fontWeight: 700 } : undefined}
-          />
-        </TableCell>
-        <TableCell align="right">
-          <SignalReturnText value={signal.forwardReturn?.d20} />
-        </TableCell>
-        <TableCell align="right">
-          <SignalReturnText value={getExcessReturn(signal, forwardWindow)} />
+          <SignalReturnText value={signal.excessReturn} />
         </TableCell>
         <TableCell align="right">
           <Tooltip title={`打开 ${signal.stockName} 个股详情`}>
@@ -161,7 +146,7 @@ export function SignalHistoryRow({
 
       {hasReason && (
         <TableRow>
-          <TableCell colSpan={11} sx={{ py: 0, borderBottom: 0 }}>
+          <TableCell colSpan={9} sx={{ py: 0, borderBottom: 0 }}>
             <Collapse in={open} timeout="auto" unmountOnExit>
               <Box sx={{ py: 1.5, pl: 2, color: 'text.secondary' }}>
                 <Typography variant="caption" sx={{ display: 'block', mb: 1 }}>
@@ -198,10 +183,4 @@ const numericSx = {
 function formatWeight(value: number | null | undefined) {
   if (value === null || value === undefined) return '—';
   return `${(value * 100).toFixed(1)}%`;
-}
-
-function getExcessReturn(signal: TradingSignalItem, window: SignalForwardWindow) {
-  if (window === 1) return signal.excessReturn?.d1;
-  if (window === 20) return signal.excessReturn?.d20;
-  return signal.excessReturn?.d5;
 }

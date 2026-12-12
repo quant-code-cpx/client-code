@@ -16,9 +16,15 @@ vi.mock('src/layouts/dashboard', () => ({
 }));
 vi.mock('src/components/iconify', () => ({ Iconify: () => null }));
 vi.mock('src/components/date-picker', () => ({ DatePicker: () => null }));
-vi.mock('src/sections/market-overview/market-quick-links', () => ({ MarketQuickLinks: () => null }));
-vi.mock('src/sections/market-overview/market-volume-chart', () => ({ MarketVolumeChart: () => null }));
-vi.mock('src/sections/market-overview/market-sector-panel', () => ({ MarketSectorPanel: () => null }));
+vi.mock('src/sections/market-overview/market-quick-links', () => ({
+  MarketQuickLinks: () => null,
+}));
+vi.mock('src/sections/market-overview/market-volume-chart', () => ({
+  MarketVolumeChart: () => null,
+}));
+vi.mock('src/sections/market-overview/market-sector-panel', () => ({
+  MarketSectorPanel: () => null,
+}));
 vi.mock('src/sections/market-overview/market-hsgt-mini-card', () => ({
   MarketHsgtMiniCard: () => null,
 }));

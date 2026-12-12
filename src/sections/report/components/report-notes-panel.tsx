@@ -47,7 +47,6 @@ export function ReportNotesPanel({ report }: Props) {
           },
         }}
       />
-
     </Card>
   );
 }

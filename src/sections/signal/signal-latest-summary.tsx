@@ -168,7 +168,11 @@ export function SignalLatestSummary({ data, onJumpToAction }: Props) {
                     ? ` · 市值 ${fCurrency(data.portfolioMarketValue, { maximumFractionDigits: 0 })}`
                     : ''
                 }`
-              : '未关联'
+              : data.portfolioId
+                ? '已关联'
+                : data.portfolioId === null
+                  ? '未关联'
+                  : '—'
           }
         />
         <MetaItem label="基准" value={data.benchmarkName ?? data.benchmarkTsCode ?? '—'} />

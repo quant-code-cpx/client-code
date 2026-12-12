@@ -9,7 +9,7 @@ import { SyncPlanTab } from '../sync-plan-tab';
 const syncState = vi.hoisted(() => ({ isSyncing: false }));
 
 vi.mock('src/contexts/sync-notification-context', () => ({
-  useSyncNotification: () => ({
+  useSyncState: () => ({
     isSyncing: syncState.isSyncing,
     lastSyncError: null,
     lastSyncResult: null,
@@ -96,7 +96,9 @@ describe('SyncPlanTab', () => {
     ];
 
     expect(
-      controls.slice(0, 2).every((control) => control.classList.contains('MuiToggleButton-sizeSmall'))
+      controls
+        .slice(0, 2)
+        .every((control) => control.classList.contains('MuiToggleButton-sizeSmall'))
     ).toBe(true);
     expect(
       controls.slice(2).every((control) => control.classList.contains('MuiButton-sizeSmall'))
@@ -210,7 +212,9 @@ describe('SyncPlanTab', () => {
       row.textContent?.includes('task')
     );
     expect(sortedTaskRows.indexOf(aRow)).toBeLessThan(sortedTaskRows.indexOf(sortedBRow));
-    expect(within(screen.getByText('B task').closest('tr')!).getByRole('checkbox')).not.toBeChecked();
+    expect(
+      within(screen.getByText('B task').closest('tr')!).getByRole('checkbox')
+    ).not.toBeChecked();
     expect(
       screen.getByText(
         (_, element) => element?.tagName === 'P' && element.textContent === '已选 1 / 2 个任务'

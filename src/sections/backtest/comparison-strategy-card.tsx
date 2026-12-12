@@ -1,7 +1,6 @@
-import { useCallback } from 'react';
-
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Select from '@mui/material/Select';
 import Tooltip from '@mui/material/Tooltip';
 import MenuItem from '@mui/material/MenuItem';
@@ -14,17 +13,30 @@ import FormControl from '@mui/material/FormControl';
 
 import { Iconify } from 'src/components/iconify';
 
-import { BacktestStrategyConfigPanel } from './backtest-strategy-config-panel';
-import { STRATEGY_TYPE_OPTIONS, REBALANCE_FREQUENCY_OPTIONS } from './constants';
+import { BacktestStockAutocomplete } from './backtest-stock-autocomplete';
+import { isStrategyTemplateId, restoreComparisonStrategy } from './utils/strategy-config';
+import {
+  MaCrossPanel,
+  CustomPoolPanel,
+  FactorRankingPanel,
+  ScreeningRotationPanel,
+} from './backtest-strategy-template-panels';
+import {
+  RANKING_FACTORS,
+  STRATEGY_TYPE_LABEL,
+  STRATEGY_TYPE_OPTIONS,
+  DEFAULT_STRATEGY_CONFIGS,
+  REBALANCE_FREQUENCY_OPTIONS,
+} from './constants';
 
-import type { BacktestRunForm, ComparisonStrategyFormItem } from './types';
+import type { StrategyTemplateId, ComparisonStrategyFormItem } from './types';
 
 // ----------------------------------------------------------------------
 
 type Props = {
   index: number;
   item: ComparisonStrategyFormItem;
-  onChange: (patch: Partial<ComparisonStrategyFormItem>) => void;
+  onChange: (next: ComparisonStrategyFormItem) => void;
   onRemove: () => void;
   canRemove: boolean;
 };
@@ -32,38 +44,76 @@ type Props = {
 export function ComparisonStrategyCard({ index, item, onChange, onRemove, canRemove }: Props) {
   const fieldIdPrefix = `comparison-strategy-${index}`;
 
-  // Adapt to BacktestStrategyConfigPanel's interface
-  const fakeForm: BacktestRunForm = {
-    name: '',
-    startDate: '',
-    endDate: '',
-    initialCapital: 1000000,
-    benchmarkTsCode: '000300.SH',
-    universe: 'HS300',
-    customUniverseTsCodes: [],
-    rebalanceFrequency: item.rebalanceFrequency,
-    priceMode: 'NEXT_OPEN',
-    enableTradeConstraints: false,
-    enableT1Restriction: true,
-    partialFillEnabled: true,
-    commissionRate: 0.0003,
-    stampDutyRate: 0.0005,
-    minCommission: 5,
-    slippageBps: 5,
-    maxPositions: 20,
-    maxWeightPerStock: 0.1,
-    minDaysListed: 60,
-    strategyConfig: item.strategyConfig,
+  const selectStrategy = (type: StrategyTemplateId) => {
+    if (item.strategyType === type) return;
+    onChange({ ...item, ...restoreComparisonStrategy(type, DEFAULT_STRATEGY_CONFIGS[type]) });
   };
 
-  const handleConfigChange = useCallback(
-    (updates: Partial<BacktestRunForm>) => {
-      if (updates.strategyConfig !== undefined) {
-        onChange({ strategyConfig: updates.strategyConfig });
+  const renderConfig = () => {
+    switch (item.strategyType) {
+      case 'MA_CROSS_SINGLE':
+        return (
+          <MaCrossPanel
+            config={item.strategyConfig}
+            fieldIdPrefix={fieldIdPrefix}
+            onChange={(strategyConfig) => onChange({ ...item, strategyConfig })}
+          />
+        );
+      case 'SCREENING_ROTATION':
+        return (
+          <ScreeningRotationPanel
+            config={item.strategyConfig}
+            fieldIdPrefix={fieldIdPrefix}
+            onChange={(strategyConfig) => onChange({ ...item, strategyConfig })}
+          />
+        );
+      case 'FACTOR_RANKING':
+        return (
+          <FactorRankingPanel
+            config={item.strategyConfig}
+            factorOptions={RANKING_FACTORS}
+            onChange={(strategyConfig) => onChange({ ...item, strategyConfig })}
+          />
+        );
+      case 'FACTOR_SCREENING_ROTATION':
+        return <Alert severity="info">已保留历史因子选股条件。如需修改，请返回因子市场。</Alert>;
+      case 'CUSTOM_POOL_REBALANCE': {
+        const { strategyConfig: config } = item;
+        return (
+          <>
+            <BacktestStockAutocomplete
+              label={`策略 ${index + 1} 股票池标的`}
+              value={config.tsCodes}
+              maxItems={Math.max(100, config.tsCodes.length)}
+              helperText="最多 100 只，实际交易范围为策略标的与通用股票池的交集。"
+              onChange={(tsCodes) =>
+                onChange({
+                  ...item,
+                  strategyConfig: {
+                    ...config,
+                    tsCodes,
+                    customWeights: config.customWeights.filter((entry) =>
+                      tsCodes.includes(entry.tsCode)
+                    ),
+                  },
+                })
+              }
+            />
+            {config.tsCodes.length > 0 && (
+              <CustomPoolPanel
+                showPoolHint={false}
+                config={config}
+                availableTsCodes={config.tsCodes}
+                onChange={(strategyConfig) => onChange({ ...item, strategyConfig })}
+              />
+            )}
+          </>
+        );
       }
-    },
-    [onChange]
-  );
+      default:
+        return <Alert severity="error">策略类型不受支持，请重新选择。</Alert>;
+    }
+  };
 
   return (
     <Card variant="outlined">
@@ -94,7 +144,7 @@ export function ComparisonStrategyCard({ index, item, onChange, onRemove, canRem
             size="small"
             label="策略标签 (可选)"
             value={item.label}
-            onChange={(e) => onChange({ label: e.target.value })}
+            onChange={(e) => onChange({ ...item, label: e.target.value })}
             placeholder={`策略 ${index + 1}…`}
           />
 
@@ -107,8 +157,15 @@ export function ComparisonStrategyCard({ index, item, onChange, onRemove, canRem
                 labelId={`${fieldIdPrefix}-type-label`}
                 label="策略类型"
                 value={item.strategyType}
-                onChange={(e) => onChange({ strategyType: e.target.value, strategyConfig: {} })}
+                onChange={(e) => {
+                  if (isStrategyTemplateId(e.target.value)) selectStrategy(e.target.value);
+                }}
               >
+                {item.strategyType === 'FACTOR_SCREENING_ROTATION' && (
+                  <MenuItem value={item.strategyType}>
+                    {STRATEGY_TYPE_LABEL[item.strategyType]}
+                  </MenuItem>
+                )}
                 {STRATEGY_TYPE_OPTIONS.filter((o) => o.value !== '').map((o) => (
                   <MenuItem key={o.value} value={o.value}>
                     {o.label}
@@ -125,7 +182,7 @@ export function ComparisonStrategyCard({ index, item, onChange, onRemove, canRem
                 labelId={`${fieldIdPrefix}-rebalance-label`}
                 label="调仓频率"
                 value={item.rebalanceFrequency}
-                onChange={(e) => onChange({ rebalanceFrequency: e.target.value })}
+                onChange={(e) => onChange({ ...item, rebalanceFrequency: e.target.value })}
               >
                 {REBALANCE_FREQUENCY_OPTIONS.map((o) => (
                   <MenuItem key={o.value} value={o.value}>
@@ -136,12 +193,7 @@ export function ComparisonStrategyCard({ index, item, onChange, onRemove, canRem
             </FormControl>
           </Box>
 
-          <BacktestStrategyConfigPanel
-            selectedTemplateId={item.strategyType}
-            form={fakeForm}
-            fieldIdPrefix={fieldIdPrefix}
-            onChange={handleConfigChange}
-          />
+          {renderConfig()}
         </Box>
       </CardContent>
     </Card>

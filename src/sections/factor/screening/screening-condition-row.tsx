@@ -124,7 +124,8 @@ export function ScreeningConditionRow({
             <TextField
               {...p}
               label="因子"
-              error={Boolean(errFor('factor'))}
+              placeholder="选择因子开始"
+              error={errors.some((e) => e.field === 'factor' && !e.warning)}
               helperText={errFor('factor')}
             />
           )}

@@ -63,6 +63,33 @@ const block: KlineBlock = {
 };
 
 describe('StockKline', () => {
+  it('没有完整 OHLC 时仍展示有用的原始值，缺失字段使用占位符', () => {
+    const series = normalizeKlineSeries({ ...block, bars: [{ ...block.bars[0], open: null }] });
+    renderWithProviders(<StockKline series={series} />);
+    expect(screen.queryByTestId('chart-candlestick')).not.toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(table.closest('details')).toHaveAttribute('open');
+    expect(table).toHaveTextContent('2026-07-18');
+    expect(table).toHaveTextContent('—');
+    expect(table).toHaveTextContent('11');
+  });
+
+  it('空序列不宣称已降级为表格', () => {
+    renderWithProviders(<StockKline series={normalizeKlineSeries({ ...block, bars: [] })} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('暂无 K 线数据');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['DAILY', '日线'],
+    ['WEEKLY', '周线'],
+    ['MONTHLY', '月线'],
+  ] as const)('标题和图表名称均包含 %s 对应的周期及复权方式', (frequency, label) => {
+    const series = normalizeKlineSeries({ ...block, frequency });
+    renderWithProviders(<StockKline series={series} />);
+    expect(screen.getByText(new RegExp(label + '.*不复权'))).toBeInTheDocument();
+    expect(screen.getByRole('img')).toHaveAccessibleName(new RegExp(label + '.*不复权'));
+  });
   it('按交易日升序、去重，并保留缺失值 warning', () => {
     const series = normalizeKlineSeries(block);
 

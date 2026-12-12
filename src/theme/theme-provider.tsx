@@ -21,10 +21,7 @@ function ThemeColorMeta() {
       // theme.palette gives light-mode resolved values (actual hex, not CSS vars)
       // theme.colorSchemes.dark.palette gives dark-mode resolved values
 
-      const schemes = (theme as any).colorSchemes;
-      const darkBg =
-        (schemes?.dark?.palette?.background?.default as string | undefined) ??
-        theme.palette.grey[900];
+      const darkBg = theme.colorSchemes.dark?.palette.background.default ?? theme.palette.grey[900];
       const lightBg = theme.palette.background.default;
       const color = isDark ? darkBg : lightBg;
       const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');

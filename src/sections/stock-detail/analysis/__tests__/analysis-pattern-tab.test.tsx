@@ -33,7 +33,12 @@ vi.mock('src/sections/pattern/components', () => ({
     lookbackYears: 5,
     excludeSelf: true,
   },
-  enrichPatternTemplate: (raw: { id: string; name: string; description: string; length: number }) => ({
+  enrichPatternTemplate: (raw: {
+    id: string;
+    name: string;
+    description: string;
+    length: number;
+  }) => ({
     ...raw,
     type: 'reversal_bottom',
     expectedSignal: 'bullish',
@@ -88,7 +93,11 @@ vi.mock('src/sections/pattern/components', () => ({
     loading: boolean;
     error: string;
     result: { candidateCount: number } | null;
-  }) => <div>{loading ? '结果搜索中' : error || (result ? `候选 ${result.candidateCount}` : '尚未搜索')}</div>,
+  }) => (
+    <div>
+      {loading ? '结果搜索中' : error || (result ? `候选 ${result.candidateCount}` : '尚未搜索')}
+    </div>
+  ),
 }));
 
 const templateRaw = {

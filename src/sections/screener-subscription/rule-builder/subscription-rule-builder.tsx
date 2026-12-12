@@ -126,11 +126,9 @@ export function SubscriptionRuleBuilder({
       const result = await validateSubscriptionRule({
         ...(editingId ? { id: editingId } : {}),
         ruleSpec,
-        triggerSpec: state.triggerSpec,
-        catalogVersion,
       });
-      if (result.valid === false) {
-        setValidationErrors(['规则校验未通过，请检查条件与指标版本。']);
+      if (typeof result?.hasDuplicate !== 'boolean') {
+        setValidationErrors(['未获取到规则校验结果，请重试。']);
         return false;
       }
       if (result.hasDuplicate) {
@@ -213,11 +211,11 @@ export function SubscriptionRuleBuilder({
         justifyContent="space-between"
       >
         <Box>
-          <Typography variant="h4" sx={{ mb: 0.5 }}>
+          <Typography component="h1" variant="h4" sx={{ mb: 0.5 }}>
             {editingId ? '编辑条件订阅' : '新建条件订阅'}
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            指标规则工作台 · 保存前使用同一后端评估器预览实际数据日期和命中证据
+            保存前请先预览数据日期和命中证据。
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
@@ -227,7 +225,9 @@ export function SubscriptionRuleBuilder({
           <Button
             variant="contained"
             onClick={handleSave}
-            disabled={saving || catalogLoading || Boolean(catalogError)}
+            disabled={
+              saving || catalogLoading || Boolean(catalogError) || state.universe.type !== 'ALL_A'
+            }
           >
             {saving ? '保存中…' : editingId ? '保存规则' : '创建订阅'}
           </Button>
@@ -243,7 +243,7 @@ export function SubscriptionRuleBuilder({
             </Button>
           }
         >
-          指标目录接口待联调：{catalogError}。规则工作台不会用本地 mock 替代后端目录。
+          指标目录加载失败，请重试。
         </Alert>
       ) : null}
 
@@ -278,7 +278,7 @@ export function SubscriptionRuleBuilder({
       <SubscriptionRulePreviewPanel
         preview={preview}
         loading={previewLoading}
-        disabled={catalogLoading || Boolean(catalogError)}
+        disabled={catalogLoading || Boolean(catalogError) || state.universe.type !== 'ALL_A'}
         onPreview={handlePreview}
       />
     </Stack>

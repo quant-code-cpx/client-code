@@ -29,6 +29,20 @@ function LocationProbe() {
 }
 
 describe('PortfolioCard accessibility', () => {
+  it('空组合只显示真实初始资金和零持仓，不将本金用作当前市值', () => {
+    renderWithProviders(
+      <PortfolioCard
+        portfolio={{ ...portfolio, holdingCount: 0 }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    expect(screen.getByText('初始资金')).toBeInTheDocument();
+    expect(screen.getAllByText(/100,000/)).toHaveLength(1);
+    expect(screen.getByText('0 只')).toBeInTheDocument();
+    expect(screen.queryByText(/总市值|今日盈亏|累计收益|等待净值曲线/)).not.toBeInTheDocument();
+  });
+
   it('uses links for the main content and detail action', async () => {
     const { user } = renderWithProviders(
       <>

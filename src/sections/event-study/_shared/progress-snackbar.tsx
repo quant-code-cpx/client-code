@@ -61,12 +61,15 @@ export function ProgressSnackbar({
             {message}
           </Typography>
         ) : null}
-        <LinearProgress
-          variant={indeterminate ? 'indeterminate' : 'determinate'}
-          value={value}
-          sx={{ mt: 1.5, borderRadius: 1 }}
-        />
-        {!indeterminate ? (
+        {(indeterminate || progress != null) && (
+          <LinearProgress
+            aria-label={title}
+            variant={indeterminate ? 'indeterminate' : 'determinate'}
+            value={value}
+            sx={{ mt: 1.5, borderRadius: 1 }}
+          />
+        )}
+        {!indeterminate && progress != null ? (
           <Typography
             variant="caption"
             color="text.secondary"

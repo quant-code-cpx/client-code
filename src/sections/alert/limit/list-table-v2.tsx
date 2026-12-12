@@ -22,6 +22,7 @@ import TableSortLabel from '@mui/material/TableSortLabel';
 import { useRouter } from 'src/routes/hooks';
 
 import { fNumber, fPercent } from 'src/utils/format-number';
+import { compareNullableNumber } from 'src/utils/compare-nullable-number';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -41,7 +42,7 @@ import {
 
 // ----------------------------------------------------------------------
 
-type SortKey = 'streak' | 'pctChg' | 'sealAmount' | 'sealRatio';
+type SortKey = 'streak' | 'pctChg' | 'sealAmount';
 
 type Props = {
   items: LimitListItem[];
@@ -53,21 +54,6 @@ const ROW_HEIGHT = 52;
 const VIRTUAL_THRESHOLD = 100;
 const VIRTUAL_HEIGHT = 600;
 
-function compareBy(a: LimitListItem, b: LimitListItem, key: SortKey): number {
-  switch (key) {
-    case 'streak':
-      return getStreakDays(a) - getStreakDays(b);
-    case 'pctChg':
-      return (a.pctChg ?? 0) - (b.pctChg ?? 0);
-    case 'sealAmount':
-      return (a.sealAmount ?? 0) - (b.sealAmount ?? 0);
-    case 'sealRatio':
-      return (a.sealRatio ?? 0) - (b.sealRatio ?? 0);
-    default:
-      return 0;
-  }
-}
-
 export function AlertLimitListTableV2({ items, onSelect, onCreateAlert }: Props) {
   const theme = useTheme();
   const router = useRouter();
@@ -77,8 +63,9 @@ export function AlertLimitListTableV2({ items, onSelect, onCreateAlert }: Props)
   const sorted = useMemo(() => {
     const list = [...items];
     list.sort((a, b) => {
-      const diff = compareBy(a, b, sortBy);
-      return order === 'desc' ? -diff : diff;
+      const left = sortBy === 'streak' ? getStreakDays(a) : a[sortBy];
+      const right = sortBy === 'streak' ? getStreakDays(b) : b[sortBy];
+      return compareNullableNumber(left, right, order);
     });
     return list;
   }, [items, sortBy, order]);
@@ -162,7 +149,9 @@ export function AlertLimitListTableV2({ items, onSelect, onCreateAlert }: Props)
                     hover
                     role={onSelect ? 'button' : undefined}
                     tabIndex={onSelect ? 0 : undefined}
-                    aria-label={onSelect ? `查看 ${row.stockName} 封板详情` : undefined}
+                    aria-label={
+                      onSelect ? `查看 ${row.stockName ?? row.tsCode} 封板详情` : undefined
+                    }
                     sx={{
                       cursor: onSelect ? 'pointer' : 'default',
                       height: ROW_HEIGHT,
@@ -190,7 +179,7 @@ export function AlertLimitListTableV2({ items, onSelect, onCreateAlert }: Props)
                     }}
                   >
                     <TableCell>
-                      <Typography variant="subtitle2">{row.stockName}</Typography>
+                      <Typography variant="subtitle2">{row.stockName ?? '—'}</Typography>
                       <Stack direction="row" spacing={0.5} alignItems="center">
                         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                           {row.tsCode}
@@ -264,12 +253,12 @@ export function AlertLimitListTableV2({ items, onSelect, onCreateAlert }: Props)
                         <Typography variant="body2" sx={{ fontFeatureSettings: '"tnum"' }}>
                           {row.sealAmount != null ? fNumber(Math.round(row.sealAmount)) : '—'}
                         </Typography>
-                        {row.sealRatio != null ? (
+                        {row.fdPercent != null ? (
                           <Typography
                             variant="caption"
                             sx={{ color: 'text.secondary', fontFeatureSettings: '"tnum"' }}
                           >
-                            占流通 {fPercent(row.sealRatio * 100)}
+                            占流通 {fPercent(row.fdPercent)}
                           </Typography>
                         ) : null}
                       </Box>

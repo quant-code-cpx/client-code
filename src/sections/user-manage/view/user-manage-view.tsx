@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ButtonProps } from '@mui/material/Button';
 import type {
-  UserStatus,
   CreateUserDto,
   UserManageItem,
   UserSortableField,
@@ -60,11 +59,8 @@ export function UserManageView() {
   const filterAccount = searchParams.get('account') ?? '';
   const filterStatus = parseStatusFilter(searchParams.get('status'));
   const filterRole = parseRole(searchParams.get('role'));
-  const createdFrom = searchParams.get('createdFrom') ?? '';
-  const createdTo = searchParams.get('createdTo') ?? '';
-  const includeDeleted = searchParams.get('includeDeleted') === '1';
   const sortBy = parseSortBy(searchParams.get('sortBy'));
-  const sortOrder = parseSortOrder(searchParams.get('sortOrder'));
+  const sortOrder = sortBy ? parseSortOrder(searchParams.get('sortOrder')) : '';
 
   const [total, setTotal] = useState(0);
   const [rows, setRows] = useState<UserManageItem[]>([]);
@@ -117,32 +113,26 @@ export function UserManageView() {
     [setSearchParams]
   );
 
+  useEffect(() => {
+    const obsolete = ['createdFrom', 'createdTo', 'includeDeleted', 'lockedOnly'];
+    if (searchParams.get('status') === 'LOCKED') obsolete.push('status');
+    if (!sortBy) obsolete.push('sortBy', 'sortOrder');
+    if (obsolete.some((key) => searchParams.has(key))) {
+      setQueryPatch(Object.fromEntries(obsolete.map((key) => [key, null])), false);
+    }
+  }, [searchParams, setQueryPatch, sortBy]);
+
   const listQuery = useMemo(
     () => ({
       page: page + 1,
       pageSize,
       account: filterAccount.trim() || undefined,
-      status: filterStatus && filterStatus !== 'LOCKED' ? (filterStatus as UserStatus) : undefined,
+      status: filterStatus || undefined,
       role: filterRole || undefined,
-      lockedOnly: filterStatus === 'LOCKED' || undefined,
-      includeDeleted: includeDeleted || undefined,
-      createdFrom: createdFrom || undefined,
-      createdTo: createdTo || undefined,
       sortBy: sortBy || undefined,
       sortOrder: sortOrder || undefined,
     }),
-    [
-      page,
-      sortBy,
-      pageSize,
-      sortOrder,
-      filterRole,
-      createdTo,
-      createdFrom,
-      filterStatus,
-      filterAccount,
-      includeDeleted,
-    ]
+    [page, sortBy, pageSize, sortOrder, filterRole, filterStatus, filterAccount]
   );
 
   const fetchList = useCallback(async () => {
@@ -161,6 +151,8 @@ export function UserManageView() {
       setTotal(result.total ?? 0);
     } catch (err) {
       if (ctrl.signal.aborted) return;
+      setRows([]);
+      setTotal(0);
       setListError(err instanceof Error ? err.message : '获取用户列表失败');
     } finally {
       if (!ctrl.signal.aborted) setLoading(false);
@@ -180,7 +172,7 @@ export function UserManageView() {
   }, [rows]);
 
   const selectableRows = rows.filter((row) => canManage(row.role) && row.status !== 'DELETED');
-  const selectedRows = rows.filter((row) => selectedIds.has(row.id));
+  const selectedRows = selectableRows.filter((row) => selectedIds.has(row.id));
   const allSelected =
     selectableRows.length > 0 && selectableRows.every((row) => selectedIds.has(row.id));
   const someSelected = selectableRows.some((row) => selectedIds.has(row.id));
@@ -399,10 +391,8 @@ export function UserManageView() {
           setEditRow(null);
           setFormOpen(true);
         }}
-        onApplyStatus={(status) => setQueryPatch({ status })}
-        onTabChange={(value) =>
-          setQueryPatch({ tab: value === 1 ? 'audit' : null }, false)
-        }
+        onApplyStatus={(status) => setQueryPatch({ status, role: null, account: null, tab: null })}
+        onTabChange={(value) => setQueryPatch({ tab: value === 1 ? 'audit' : null }, false)}
       />
 
       {currentTab === 0 && (
@@ -416,9 +406,6 @@ export function UserManageView() {
           filterAccount={filterAccount}
           filterStatus={filterStatus}
           filterRole={filterRole}
-          createdFrom={createdFrom}
-          createdTo={createdTo}
-          includeDeleted={includeDeleted}
           sortBy={sortBy}
           sortOrder={sortOrder}
           selectedIds={selectedIds}
@@ -429,7 +416,6 @@ export function UserManageView() {
           bulkResult={bulkResult}
           onQueryPatch={setQueryPatch}
           onRetry={() => void fetchList()}
-          onDismissError={() => setListError('')}
           onClearSelection={() => setSelectedIds(new Set())}
           onBulkStatus={handleBulkStatus}
           onSelectAll={handleSelectAll}

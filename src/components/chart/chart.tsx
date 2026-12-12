@@ -2,7 +2,7 @@ import type ApexCharts from 'apexcharts';
 
 import { useIsClient } from 'minimal-shared/hooks';
 import { mergeClasses } from 'minimal-shared/utils';
-import { useRef, useMemo, useState, useEffect } from 'react';
+import { useRef, useMemo, useState, useEffect, useLayoutEffect } from 'react';
 
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -172,13 +172,18 @@ function purgeStaleCharts(ApexCtor: unknown, chartId: string | undefined): void 
 
 // ----------------------------------------------------------------------
 
-function sanitizeApexValue<T>(value: T): T {
+function sanitizeApexValue<T>(value: T, latest?: () => unknown): T {
   if (value == null) {
     return value;
   }
 
   if (typeof value === 'function') {
-    return value;
+    if (!latest) return value;
+    // 保留图表实例与事件绑定，通过配置路径读取最近一次 React 提交的回调。
+    return function forward(this: unknown, ...args: unknown[]) {
+      const callback = latest();
+      return typeof callback === 'function' ? Reflect.apply(callback, this, args) : undefined;
+    } as T;
   }
 
   if (value instanceof Date) {
@@ -186,14 +191,19 @@ function sanitizeApexValue<T>(value: T): T {
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeApexValue(item)) as T;
+    return value.map((item, i) =>
+      sanitizeApexValue(item, latest && (() => (latest() as unknown[] | undefined)?.[i]))
+    ) as T;
   }
 
   if (typeof value === 'object') {
     const plain: Record<string, unknown> = {};
 
     for (const [key, nestedValue] of Object.entries(value as Record<string, unknown>)) {
-      plain[key] = sanitizeApexValue(nestedValue);
+      plain[key] = sanitizeApexValue(
+        nestedValue,
+        latest && (() => (latest() as Record<string, unknown> | undefined)?.[key])
+      );
     }
 
     return plain as T;
@@ -224,6 +234,11 @@ function stableSerialize(value: unknown): string {
 export function Chart({ type, series, options, slotProps, className, sx, ...other }: ChartProps) {
   const isClient = useIsClient();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const latestOptions = useRef(options);
+  useLayoutEffect(() => {
+    latestOptions.current = options;
+  }, [options]);
+
   const chartRef = useRef<ApexCharts | null>(null);
   const frameRef = useRef<number | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -249,9 +264,9 @@ export function Chart({ type, series, options, slotProps, className, sx, ...othe
     let isDisposed = false;
     let instance: ApexCharts | null = null;
     // Clone only when the semantic chart configuration changes, rather than on
-    // every parent render. renderSignature intentionally captures all inputs.
+    // every parent render. Callbacks independently resolve their latest implementation.
     const config = {
-      options: sanitizeApexValue(options ?? {}),
+      options: sanitizeApexValue(options ?? {}, () => latestOptions.current),
       series: sanitizeApexValue(series ?? []),
       type,
     };
@@ -306,11 +321,10 @@ export function Chart({ type, series, options, slotProps, className, sx, ...othe
         }
 
         const measuredHeight = Math.round(containerEl.getBoundingClientRect().height);
-        const measuredWidth = Math.round(containerEl.getBoundingClientRect().width);
         const resolvedHeight =
           config.options?.chart?.height ?? (measuredHeight > 0 ? measuredHeight : undefined);
-        const resolvedWidth =
-          config.options?.chart?.width ?? (measuredWidth > 0 ? measuredWidth : '100%');
+        // ApexCharts 仅在百分比宽度下会按父容器的新宽度重新测量。
+        const resolvedWidth = config.options?.chart?.width ?? '100%';
 
         const chart = new ApexChartsCtor(containerEl, {
           ...(config.options ?? {}),
@@ -377,7 +391,7 @@ export function Chart({ type, series, options, slotProps, className, sx, ...othe
 
       containerEl.innerHTML = '';
     };
-    // renderSignature covers type/options/series while avoiding remounts for
+    // renderSignature covers structural inputs while avoiding remounts for
     // referentially-new but semantically-identical configuration objects.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isClient, renderAttempt, renderSignature]);

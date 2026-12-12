@@ -113,6 +113,53 @@ describe('DeploymentEditorDrawer', () => {
     ).toBe(true);
   });
 
+  it('退出预算模式并降低最大输出时显式清除旧预算', async () => {
+    const connection = { ...CONNECTION, adapterKind: 'anthropic-messages' as const };
+    const deployment = {
+      ...DEPLOYMENT,
+      adapterKind: connection.adapterKind,
+      reasoningMode: 'TOKEN_BUDGET' as const,
+      reasoningBudgetTokens: 4096,
+    };
+    vi.mocked(ModelProviderApi.updateModelDeployment).mockResolvedValue({
+      ...deployment,
+      reasoningMode: 'AUTO',
+      reasoningBudgetTokens: null,
+      maxOutputTokens: 2048,
+    });
+    renderWithProviders(
+      <DeploymentEditorDrawer
+        open
+        deployment={deployment}
+        connections={[connection]}
+        adapters={[
+          { ...ADAPTER, kind: connection.adapterKind, reasoningModes: ['AUTO', 'TOKEN_BUDGET'] },
+        ]}
+        onClose={vi.fn()}
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    expect(await screen.findByRole('spinbutton', { name: '推理 Token 预算' })).toHaveValue(4096);
+    fireEvent.change(screen.getByRole('combobox', { name: '控制模式' }), {
+      target: { value: 'AUTO' },
+    });
+    expect(screen.queryByRole('spinbutton', { name: '推理 Token 预算' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('运行与路由参数'));
+    fireEvent.change(screen.getByRole('spinbutton', { name: '最大输出' }), {
+      target: { value: '2048' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存并生效' }));
+    await waitFor(() =>
+      expect(ModelProviderApi.updateModelDeployment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reasoningMode: 'AUTO',
+          reasoningBudgetTokens: null,
+          maxOutputTokens: 2048,
+        })
+      )
+    );
+  });
+
   it('默认推理档位为空时收缩标签并显示独立占位项', async () => {
     renderDrawer({ deployment: DEPLOYMENT });
 

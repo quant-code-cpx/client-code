@@ -62,7 +62,21 @@ export function StockRulePanel({
       />
       {Object.entries(filters).map(([id, value]) => {
         const metric = metrics.find((item) => stockMetricFilterKey(item) === id || item.id === id);
-        if (!metric) return null;
+        if (!metric)
+          return (
+            <ConditionFrame
+              key={id}
+              onRemove={() => {
+                const next = { ...filters };
+                delete next[normalizeMetricId(id)];
+                onChange(next);
+              }}
+            >
+              <Typography variant="body2" color="warning.main">
+                指标目录中找不到 {id}，请删除或重新选择。
+              </Typography>
+            </ConditionFrame>
+          );
         return (
           <StockConditionRow
             key={id}
@@ -119,7 +133,17 @@ export function FactorRulePanel({
       />
       {conditions.map((condition, index) => {
         const metric = metrics.find((item) => item.id === condition.factorId);
-        if (!metric) return null;
+        if (!metric)
+          return (
+            <ConditionFrame
+              key={condition.factorId}
+              onRemove={() => onChange(conditions.filter((_, i) => i !== index))}
+            >
+              <Typography variant="body2" color="warning.main">
+                指标目录中找不到 {condition.factorId}，请删除或重新选择。
+              </Typography>
+            </ConditionFrame>
+          );
         const isRange = condition.operator === 'BETWEEN';
         const value = Array.isArray(condition.value)
           ? condition.value
@@ -247,7 +271,17 @@ export function SignalRulePanel({
       />
       {conditions.map((condition, index) => {
         const metric = metrics.find((item) => item.id === condition.metricId);
-        if (!metric) return null;
+        if (!metric)
+          return (
+            <ConditionFrame
+              key={condition.metricId}
+              onRemove={() => onChange(conditions.filter((_, i) => i !== index))}
+            >
+              <Typography variant="body2" color="warning.main">
+                指标目录中找不到 {condition.metricId}，请删除或重新选择。
+              </Typography>
+            </ConditionFrame>
+          );
         const events = metric.operators.filter(
           (operator): operator is SignalConditionSpec['eventType'] => operator in signalEventLabels
         );

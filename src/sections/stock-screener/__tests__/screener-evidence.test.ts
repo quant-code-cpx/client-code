@@ -1,5 +1,11 @@
 import type { StockScreenerItem } from 'src/api/screener';
 
+import { createElement } from 'react';
+import { screen } from '@testing-library/react';
+
+import { renderWithProviders } from 'src/test/test-utils';
+
+import { ScreenerEvidenceCard } from '../screener-evidence-card';
 import { buildFilterSummaries, buildScreenerEvidence } from '../screener-evidence';
 
 const item: StockScreenerItem = {
@@ -36,6 +42,30 @@ const item: StockScreenerItem = {
 };
 
 describe('选股证据适配', () => {
+  it('负市净率保留负号，不显示亏损', () => {
+    renderWithProviders(
+      createElement(ScreenerEvidenceCard, {
+        item: { ...item, pb: -0.8, peTtm: 10 },
+        executedFilters: {},
+      })
+    );
+    expect(screen.getByText('PB').nextElementSibling).toHaveTextContent('-0.8');
+    expect(screen.queryByText('亏损')).toBeNull();
+  });
+
+  it('筛选标签准确表达 RSI6 周期与 BOLL、DIF 组合边界', () => {
+    expect(
+      buildScreenerEvidence(item, { rsiSignal: 'oversold', maTrend: 'bullish' }).map(
+        (entry) => entry.target
+      )
+    ).toEqual(['超卖 (RSI6 < 20)', '收盘价高于 BOLL 中轨且 DIF 为正']);
+    expect(
+      buildScreenerEvidence(item, { rsiSignal: 'overbought', maTrend: 'bearish' }).map(
+        (entry) => entry.target
+      )
+    ).toEqual(['超买 (RSI6 > 80)', '收盘价低于 BOLL 中轨且 DIF 为负']);
+  });
+
   it('只用 StockScreenerItem 已有实际字段，并将缺失技术值标记为服务端校验', () => {
     const evidence = buildScreenerEvidence(item, {
       minTurnoverRate: 2,

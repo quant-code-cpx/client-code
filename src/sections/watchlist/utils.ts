@@ -2,6 +2,14 @@ import type { WatchlistStock } from 'src/api/watchlist';
 
 // ----------------------------------------------------------------------
 
+export function isQuoteMissing({ quote }: WatchlistStock): boolean {
+  return quote?.close == null || quote.quoteStatus === 'MISSING';
+}
+
+export function isQuoteStale(stock: WatchlistStock): boolean {
+  return !isQuoteMissing(stock) && stock.quote?.quoteStatus === 'STALE';
+}
+
 export type TargetDistance = {
   /** 距离目标的百分比；正数=尚未到达（仍需上涨），负数=已超过 */
   pct: number;
@@ -17,7 +25,15 @@ export type TargetDistance = {
 export function computeTargetDistance(stock: WatchlistStock): TargetDistance | null {
   const close = stock.quote?.close ?? null;
   const target = stock.targetPrice;
-  if (close == null || target == null || target === 0) return null;
+  if (
+    isQuoteStale(stock) ||
+    isQuoteMissing(stock) ||
+    close == null ||
+    close <= 0 ||
+    target == null ||
+    target <= 0
+  )
+    return null;
   const pct = ((target - close) / close) * 100;
   return { pct, hit: close >= target };
 }

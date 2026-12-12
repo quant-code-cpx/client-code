@@ -90,7 +90,10 @@ describe('AlertPriceRulesView', () => {
   it('展示 loading 后的 empty 状态', async () => {
     let resolveRules!: (value: PriceAlertRule[]) => void;
     vi.mocked(alertApi.getPriceRules).mockImplementationOnce(
-      () => new Promise((resolve) => { resolveRules = resolve; })
+      () =>
+        new Promise((resolve) => {
+          resolveRules = resolve;
+        })
     );
     const { container } = renderWithProviders(<AlertPriceRulesView />);
 
@@ -166,6 +169,34 @@ describe('AlertPriceRulesView', () => {
       memo: '突破新高',
     });
     await waitFor(() => expect(alertApi.getPriceRules).toHaveBeenCalledTimes(2));
+  });
+
+  it('事件提醒保留组合来源，编辑提前天数并可清空备注', async () => {
+    vi.mocked(alertApi.getPriceRules).mockResolvedValue([
+      {
+        ...activeRule,
+        tsCode: null,
+        portfolioId: 'p1',
+        sourceName: '价值组合',
+        ruleType: 'EVENT_FORECAST',
+        threshold: 3,
+      },
+    ]);
+    const { user } = renderWithProviders(<AlertPriceRulesView />);
+    expect(await screen.findByText('提前 3 天')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '编辑' }));
+    expect(screen.getByDisplayValue('价值组合')).toHaveAttribute('readonly');
+    expect(screen.getByText('业绩预告')).toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: '提醒时间' }));
+    await user.click(screen.getByRole('option', { name: '事件当日' }));
+    await user.clear(screen.getByRole('textbox', { name: '备注（可选）' }));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(alertApi.updatePriceRule).toHaveBeenCalledWith(1, {
+      tsCode: undefined,
+      ruleType: 'EVENT_FORECAST',
+      threshold: 0,
+      memo: '',
+    });
   });
 
   it('编辑规则预填值并提交 update Body', async () => {

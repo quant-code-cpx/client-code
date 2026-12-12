@@ -1,12 +1,9 @@
+import type { StrategyTypeValue } from 'src/api/backtest';
+
 // Backtest section local types (form state, UI state)
 // API types are imported from src/api/backtest.ts
 
-export type StrategyTemplateId =
-  | 'MA_CROSS_SINGLE'
-  | 'SCREENING_ROTATION'
-  | 'FACTOR_RANKING'
-  | 'CUSTOM_POOL_REBALANCE'
-  | 'FACTOR_SCREENING_ROTATION';
+export type StrategyTemplateId = StrategyTypeValue;
 
 export type BacktestRunForm = {
   name: string;
@@ -44,7 +41,6 @@ export type ScreeningRotationConfig = {
   rankBy: string;
   rankOrder: 'asc' | 'desc';
   topN: number;
-  minDaysListed?: number;
 };
 
 // Factor ranking strategy config
@@ -52,7 +48,6 @@ export type FactorRankingConfig = {
   factorName: string;
   rankOrder: 'asc' | 'desc';
   topN: number;
-  minDaysListed?: number;
   optionalFilters?: {
     minTotalMv?: number;
     minTurnoverRate?: number;
@@ -72,7 +67,7 @@ export type StrategyConfigByTemplate = {
   SCREENING_ROTATION: ScreeningRotationConfig;
   FACTOR_RANKING: FactorRankingConfig;
   CUSTOM_POOL_REBALANCE: CustomPoolConfig;
-  FACTOR_SCREENING_ROTATION: ScreeningRotationConfig;
+  FACTOR_SCREENING_ROTATION: Record<string, unknown> & { conditions: unknown[] };
 };
 
 export type StrategyConfig = StrategyConfigByTemplate[StrategyTemplateId];
@@ -86,12 +81,18 @@ export type ParamSearchSpaceItemLocal = {
   values?: (string | number | boolean)[];
 };
 
-export type CreateWalkForwardFormState = {
+export type WalkForwardTemplate = 'MA_CROSS_SINGLE' | 'SCREENING_ROTATION' | 'FACTOR_RANKING';
+
+export type WalkForwardStrategy = {
+  [K in WalkForwardTemplate]: {
+    baseStrategyType: K;
+    baseStrategyConfig: StrategyConfigByTemplate[K];
+  };
+}[WalkForwardTemplate];
+
+export type CreateWalkForwardFormState = WalkForwardStrategy & {
   name: string;
   mode: 'WF' | 'ROLLING';
-  windowMode: 'ROLLING' | 'ANCHORED' | 'EXPANDING';
-  baseStrategyType: string;
-  baseStrategyConfig: Record<string, unknown>;
   paramSearchSpace: Record<string, ParamSearchSpaceItemLocal>;
   fullStartDate: string;
   fullEndDate: string;
@@ -103,32 +104,18 @@ export type CreateWalkForwardFormState = {
   universe: string;
   initialCapital: number;
   rebalanceFrequency: string;
-  purgeDays: number;
-  embargoDays: number;
-  minOosTrades: number;
-};
-
-export type CreateRollingFormState = {
-  name: string;
-  strategyType: string;
-  strategyConfig: Record<string, unknown>;
-  rollingParamSpace: Record<string, ParamSearchSpaceItemLocal>;
-  startDate: string;
-  endDate: string;
-  lookbackDays: number;
-  holdingPeriodDays: number;
-  optimizeMetric: string;
-  benchmarkTsCode: string;
-  universe: string;
-  initialCapital: number;
-  rebalanceFrequency: string;
 };
 
 // Comparison create form state
-export type ComparisonStrategyFormItem = {
+export type ComparisonStrategyFields = {
+  [T in StrategyTemplateId]: {
+    strategyType: T;
+    strategyConfig: StrategyConfigByTemplate[T];
+  };
+}[StrategyTemplateId];
+
+export type ComparisonStrategyFormItem = ComparisonStrategyFields & {
   label: string;
-  strategyType: string;
-  strategyConfig: Record<string, unknown>;
   rebalanceFrequency: string;
 };
 
@@ -139,5 +126,6 @@ export type CreateComparisonFormState = {
   endDate: string;
   benchmarkTsCode: string;
   universe: string;
+  customUniverseTsCodes: string[];
   initialCapital: number;
 };

@@ -50,6 +50,7 @@ describe('WatchlistStockTableRow', () => {
       </table>
     );
 
+    expect(screen.getByRole('checkbox', { name: '选择自选股 000001.SZ' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '平安银行' })).toHaveAttribute(
       'href',
       '/stock/detail?code=000001.SZ'

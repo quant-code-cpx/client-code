@@ -62,9 +62,9 @@ export function WalkForwardWindowTable({ windows, onWindowClick }: Props) {
               <TableCell>状态</TableCell>
               <TableCell>IS 区间</TableCell>
               <TableCell>OOS 区间</TableCell>
-              <TableCell align="right">IS 年化收益</TableCell>
+              <TableCell align="right">IS 区间收益</TableCell>
               <TableCell align="right">IS 夏普</TableCell>
-              <TableCell align="right">OOS 年化收益</TableCell>
+              <TableCell align="right">OOS 区间收益</TableCell>
               <TableCell align="right">OOS 夏普</TableCell>
               <TableCell align="right">OOS 最大回撤</TableCell>
               <TableCell align="right">OOS 成交</TableCell>

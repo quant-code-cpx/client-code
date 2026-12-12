@@ -36,7 +36,7 @@ export function createShadowColor(colorChannel: string): string {
   return `0 8px 16px 0 ${varAlpha(colorChannel, 0.24)}`;
 }
 
-function createCustomShadows(colorChannel: string): CustomShadows {
+export function createBaseShadows(colorChannel: string): CustomShadows {
   return {
     z1: `0 1px 2px 0 ${varAlpha(colorChannel, 0.16)}`,
     z4: `0 4px 8px 0 ${varAlpha(colorChannel, 0.16)}`,
@@ -49,7 +49,12 @@ function createCustomShadows(colorChannel: string): CustomShadows {
     dialog: `-40px 40px 80px -8px ${varAlpha(common.blackChannel, 0.24)}`,
     card: `0 0 2px 0 ${varAlpha(colorChannel, 0.2)}, 0 12px 24px -4px ${varAlpha(colorChannel, 0.12)}`,
     dropdown: `0 0 2px 0 ${varAlpha(colorChannel, 0.24)}, -20px 20px 40px -4px ${varAlpha(colorChannel, 0.24)}`,
-    /********/
+  };
+}
+
+function createCustomShadows(colorChannel: string): CustomShadows {
+  return {
+    ...createBaseShadows(colorChannel),
     primary: createShadowColor(primary.mainChannel),
     secondary: createShadowColor(secondary.mainChannel),
     info: createShadowColor(info.mainChannel),

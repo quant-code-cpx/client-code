@@ -109,33 +109,36 @@ export function CalendarStatsRow({ events, loading, onCardClick }: Props) {
               borderColor: 'divider',
             }}
           >
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                <Box
-                  sx={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 1.5,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    bgcolor: varAlpha(channel, 0.12),
-                    color,
-                  }}
+            <Stack direction="row" spacing={1.5} alignItems="center">
+              <Box
+                sx={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 1.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  bgcolor: varAlpha(channel, 0.12),
+                  color,
+                }}
+              >
+                <Iconify icon={card.icon as never} width={24} />
+              </Box>
+              <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+                <Typography variant="caption" color="text.secondary">
+                  {card.label}
+                </Typography>
+                <Typography
+                  variant="h5"
+                  sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
                 >
-                  <Iconify icon={card.icon as never} width={24} />
-                </Box>
-                <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-                  <Typography variant="caption" color="text.secondary">
-                    {card.label}
-                  </Typography>
-                  <Typography variant="h5" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                    {loading ? '—' : fNumber(card.value)}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {card.caption}
-                  </Typography>
-                </Stack>
+                  {loading ? '—' : fNumber(card.value)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {card.caption}
+                </Typography>
               </Stack>
+            </Stack>
           </CardActionArea>
         );
       })}

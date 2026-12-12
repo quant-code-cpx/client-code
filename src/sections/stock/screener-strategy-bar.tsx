@@ -56,13 +56,29 @@ export function ScreenerStrategyBar({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
-        <Typography variant="caption" sx={{ color: 'text.secondary', width: 72, flexShrink: 0, pt: 0.75 }}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={1}
+        alignItems={{ xs: 'stretch', sm: 'flex-start' }}
+      >
+        <Typography
+          variant="caption"
+          sx={{ color: 'text.secondary', width: 72, flexShrink: 0, pt: 0.75 }}
+        >
           系统预设
         </Typography>
         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ minWidth: 0 }}>
           {presets.map((preset) => (
-            <Tooltip key={preset.id} title={preset.description} arrow describeChild>
+            <Tooltip
+              key={preset.id}
+              title={
+                preset.id === 'oversold_rebound'
+                  ? 'RSI6 < 20 超卖 + KDJ 金叉 + PE TTM ≥ 0'
+                  : preset.description
+              }
+              arrow
+              describeChild
+            >
               <Chip
                 label={preset.name}
                 size="small"
@@ -76,11 +92,25 @@ export function ScreenerStrategyBar({
         </Stack>
       </Stack>
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
-        <Typography variant="caption" sx={{ color: 'text.secondary', width: 72, flexShrink: 0, pt: 0.75 }}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={1}
+        alignItems={{ xs: 'stretch', sm: 'flex-start' }}
+      >
+        <Typography
+          variant="caption"
+          sx={{ color: 'text.secondary', width: 72, flexShrink: 0, pt: 0.75 }}
+        >
           我的策略
         </Typography>
-        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap alignItems="center" sx={{ minWidth: 0 }}>
+        <Stack
+          direction="row"
+          spacing={0.75}
+          flexWrap="wrap"
+          useFlexGap
+          alignItems="center"
+          sx={{ minWidth: 0 }}
+        >
           {strategies.map((strategy) => (
             <Stack key={strategy.id} direction="row" alignItems="center" spacing={0.25}>
               <Tooltip title={strategy.description ?? ''} arrow describeChild>
@@ -125,7 +155,10 @@ export function ScreenerStrategyBar({
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={handleMenuClose}>
         {menuStrategy ? (
-          <Typography variant="caption" sx={{ px: 2, py: 0.5, color: 'text.secondary', display: 'block' }}>
+          <Typography
+            variant="caption"
+            sx={{ px: 2, py: 0.5, color: 'text.secondary', display: 'block' }}
+          >
             {menuStrategy.name}
           </Typography>
         ) : null}

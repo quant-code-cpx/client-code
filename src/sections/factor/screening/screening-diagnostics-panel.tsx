@@ -72,7 +72,7 @@ export function ScreeningDiagnosticsPanel({ result }: Props) {
                   ...theme.applyStyles('dark', { color: 'warning.light' }),
                 })}
               >
-                客户端聚合（后端 BE-9 上线后切换）
+                根据当前页股票统计
               </Typography>
             )}
           </Stack>

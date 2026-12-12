@@ -18,6 +18,7 @@ import TableHead from '@mui/material/TableHead';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
+import TablePagination from '@mui/material/TablePagination';
 
 import { fDateTime } from 'src/utils/format-time';
 
@@ -37,6 +38,9 @@ const FREQ_LABELS: Record<string, string> = {
 };
 
 export function ReportScheduleList() {
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  const [total, setTotal] = useState(0);
   const [items, setItems] = useState<ReportSchedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -45,14 +49,17 @@ export function ReportScheduleList() {
     setLoading(true);
     setError('');
     try {
-      const result = await listSchedules();
-      setItems(result);
+      const result = await listSchedules({ page: page + 1, pageSize });
+      setItems(result.items);
+      setTotal(result.total);
+      if (page && result.total <= page * pageSize)
+        setPage(Math.max(0, Math.ceil(result.total / pageSize) - 1));
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载定时报告失败');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, pageSize]);
 
   useEffect(() => {
     fetchData();
@@ -70,7 +77,7 @@ export function ReportScheduleList() {
 
   if (error) {
     return (
-      <Alert severity="error" sx={{ m: 3 }}>
+      <Alert severity="error" sx={{ m: 3 }} action={<Button onClick={fetchData}>重试</Button>}>
         {error}
       </Alert>
     );
@@ -91,7 +98,7 @@ export function ReportScheduleList() {
       </Box>
 
       <Alert severity="info" sx={{ mx: 2, mb: 2 }}>
-        后端当前仅保留待实现的定时任务列表；新建、编辑、启停、删除和立即运行均未开放。
+        此页仅供查看，暂不支持新建、编辑、启停、删除或立即运行定时报告。
       </Alert>
 
       <TableContainer>
@@ -112,7 +119,7 @@ export function ReportScheduleList() {
             {items.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={8} align="center" sx={{ py: 6 }}>
-                  <Typography color="text.secondary">定时任务列表待后端实现</Typography>
+                  <Typography color="text.secondary">暂无定时报告</Typography>
                 </TableCell>
               </TableRow>
             ) : (
@@ -120,7 +127,7 @@ export function ReportScheduleList() {
                 <TableRow key={row.id}>
                   <TableCell>{row.title}</TableCell>
                   <TableCell>
-                    <Label color={(REPORT_TYPE_COLORS[row.type] ?? 'default') as any}>
+                    <Label color={REPORT_TYPE_COLORS[row.type] ?? 'default'}>
                       {REPORT_TYPE_LABELS[row.type] ?? row.type}
                     </Label>
                   </TableCell>
@@ -172,6 +179,20 @@ export function ReportScheduleList() {
           </TableBody>
         </Table>
       </TableContainer>
+      <TablePagination
+        component="div"
+        count={total}
+        page={page}
+        rowsPerPage={pageSize}
+        rowsPerPageOptions={[10, 20, 50]}
+        labelRowsPerPage="每页"
+        getItemAriaLabel={(type) => (type === 'next' ? '下一页' : '上一页')}
+        onPageChange={(_, next) => setPage(next)}
+        onRowsPerPageChange={(event) => {
+          setPageSize(Number(event.target.value));
+          setPage(0);
+        }}
+      />
     </Card>
   );
 }

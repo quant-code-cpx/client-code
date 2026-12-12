@@ -1,3 +1,4 @@
+import { deleteReport } from '../report';
 import { ApiError, apiClient, tokenStorage, setAuthCallbacks, authenticatedFetch } from '../client';
 
 // ----------------------------------------------------------------------
@@ -141,12 +142,38 @@ describe('apiClient.post', () => {
     expect(result).toEqual({ value: 7 });
   });
 
-  it('returns null for non-JSON response', async () => {
-    mockFetch.mockResolvedValueOnce(textResp(200));
+  it.each([
+    [
+      'HTML',
+      () => new Response('<html>proxy</html>', { headers: { 'content-type': 'text/html' } }),
+      'INVALID_RESPONSE',
+    ],
+    [
+      'JSON 语法错误',
+      () => new Response('{', { headers: { 'content-type': 'application/json' } }),
+      'INVALID_RESPONSE',
+    ],
+    ['缺少 data', () => jsonResp({ code: 0 }), 'INVALID_RESPONSE'],
+    ['错误码缺少 data', () => jsonResp({ code: 9001, message: '没有删除权限' }), 9001],
+    ['错误码含 data', () => jsonResp({ code: 9001, message: '没有删除权限', data: null }), 9001],
+  ] as const)('删除报告拒绝 HTTP 200 的 %s', async (_name, response, code) => {
+    mockFetch.mockResolvedValueOnce(response());
+    await expect(deleteReport({ reportId: 'report' })).rejects.toMatchObject({ status: 200, code });
+  });
 
-    const result = await apiClient.post('/api/test');
-
-    expect(result).toBeNull();
+  it('保留 data:null，仅显式声明的接口接受 204', async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResp({ code: 0, data: null }))
+      .mockResolvedValueOnce(textResp(204))
+      .mockResolvedValueOnce(textResp(204));
+    await expect(apiClient.post('/api/test')).resolves.toBeNull();
+    await expect(apiClient.post('/api/test')).rejects.toMatchObject({
+      status: 204,
+      code: 'INVALID_RESPONSE',
+    });
+    await expect(
+      apiClient.post<void>('/api/test', {}, undefined, { allowNoContent: true })
+    ).resolves.toBeUndefined();
   });
 
   it('throws error with message from server on non-ok response', async () => {
@@ -263,6 +290,60 @@ describe('apiClient.post', () => {
     expect(mockFetch.mock.calls.some(([url]) => apiPath(url) === '/api/auth/refresh')).toBe(false);
   });
 
+  it('切换会话后不再重试旧的 POST', async () => {
+    tokenStorage.set('first');
+    mockFetch
+      .mockResolvedValueOnce(jsonResp({}, 401))
+      .mockResolvedValueOnce(jsonResp({ data: 'wrong' }));
+    const pending = apiClient.post('/api/test', { note: 'old' });
+    tokenStorage.clear();
+    tokenStorage.set('second');
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(tokenStorage.get()).toBe('second');
+  });
+
+  it('旧刷新失败不能结束新会话', async () => {
+    tokenStorage.set('first');
+    let fail!: () => void;
+    mockFetch.mockResolvedValueOnce(jsonResp({}, 401)).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('network'));
+        })
+    );
+    const pending = apiClient.post('/api/test');
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    tokenStorage.clear();
+    tokenStorage.set('second');
+    fail();
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(tokenStorage.get()).toBe('second');
+  });
+
+  it.each([200, 500])('响应头已返回但仍在读正文时支持中断 %s', async (status) => {
+    const controller = new AbortController();
+    let bodySignal!: AbortSignal;
+    let finish!: () => void;
+    mockFetch.mockImplementationOnce((_url, options) => ({
+      ...jsonResp({}, status),
+      json: () =>
+        new Promise((resolve, reject) => {
+          bodySignal = options.signal;
+          finish = () => resolve({ data: 'too late' });
+          bodySignal.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError'))
+          );
+        }),
+    }));
+    const pending = apiClient.post('/api/test', {}, controller.signal);
+    await vi.waitFor(() => expect(bodySignal).toBeDefined());
+    controller.abort();
+    finish();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(bodySignal.aborted).toBe(true);
+  });
+
   it('does not let a stale refresh overwrite a newer token', async () => {
     tokenStorage.set('old-token');
     let resolveRefresh: ((response: ReturnType<typeof jsonResp>) => void) | undefined;
@@ -348,9 +429,7 @@ describe('apiClient.post', () => {
     setAuthCallbacks({ onUnauthorized: vi.fn() });
     tokenStorage.set('expired-token');
 
-    mockFetch
-      .mockResolvedValueOnce(jsonResp({}, 401))
-      .mockResolvedValueOnce(jsonResp({}, 401)); // refresh fails
+    mockFetch.mockResolvedValueOnce(jsonResp({}, 401)).mockResolvedValueOnce(jsonResp({}, 401)); // refresh fails
 
     await expect(apiClient.post('/api/protected')).rejects.toThrow();
 
@@ -401,9 +480,7 @@ describe('apiClient.post', () => {
       }
       if (apiPath(url) === '/api/b') {
         requestBCount += 1;
-        return requestBCount === 1
-          ? late401
-          : Promise.resolve(jsonResp({ data: 'result-b' }));
+        return requestBCount === 1 ? late401 : Promise.resolve(jsonResp({ data: 'result-b' }));
       }
       if (apiPath(url) === '/api/auth/refresh') {
         return Promise.resolve(jsonResp({ data: { accessToken: 'fresh-token' } }));
@@ -433,10 +510,7 @@ describe('apiClient.post', () => {
       return Promise.resolve(jsonResp({}, apiPath(url) === '/api/auth/logout' ? 200 : 401));
     });
 
-    const results = await Promise.allSettled([
-      apiClient.post('/api/a'),
-      apiClient.post('/api/b'),
-    ]);
+    const results = await Promise.allSettled([apiClient.post('/api/a'), apiClient.post('/api/b')]);
 
     expect(results.every((result) => result.status === 'rejected')).toBe(true);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
@@ -466,17 +540,21 @@ describe('apiClient.post', () => {
       mockFetch.mock.calls.filter(([url]) => apiPath(url) === '/api/auth/refresh')
     ).toHaveLength(1);
 
-    const replayHeaders = mockFetch.mock.calls.slice(-2).map(([, init]) => new Headers(init.headers));
-    expect(replayHeaders.every((headers) => headers.get('Authorization') === 'Bearer shared-token')).toBe(
-      true
-    );
+    const replayHeaders = mockFetch.mock.calls
+      .slice(-2)
+      .map(([, init]) => new Headers(init.headers));
+    expect(
+      replayHeaders.every((headers) => headers.get('Authorization') === 'Bearer shared-token')
+    ).toBe(true);
   });
 
   it('returns raw responses without parsing their body', async () => {
     const rawResponse = textResp(200);
     mockFetch.mockResolvedValueOnce(rawResponse);
 
-    const result = await authenticatedFetch('/api/raw', { headers: { Accept: 'text/event-stream' } });
+    const result = await authenticatedFetch('/api/raw', {
+      headers: { Accept: 'text/event-stream' },
+    });
 
     expect(result).toBe(rawResponse);
     expect(mockFetch).toHaveBeenCalledTimes(1);

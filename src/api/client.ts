@@ -1,3 +1,5 @@
+import { hasJsonBody } from './json-body';
+
 // ----------------------------------------------------------------------
 // 统一 API 客户端
 // API_BASE_URL: 开发环境留空（Vite 代理处理），生产环境通过 VITE_API_URL 配置。
@@ -36,7 +38,7 @@ export const tokenStorage = {
 // ---------- Auth 回调（由 AuthProvider 注册，避免循环依赖） ----------
 
 type AuthCallbacks = {
-  onTokenRefreshed?: (token: string) => void;
+  onTokenRefreshed?: (token: string, mustChangePassword?: boolean) => void;
   onUnauthorized?: () => void;
 };
 
@@ -49,6 +51,7 @@ export function setAuthCallbacks(callbacks: AuthCallbacks): void {
 // ---------- Token 单飞刷新 ----------
 
 let refreshPromise: Promise<string> | null = null;
+let refreshSessionEpoch = -1;
 
 interface ApiWrapper<T> {
   code: number | string;
@@ -91,7 +94,12 @@ export class ApiError extends Error {
   }
 }
 
+type JsonRequestOptions<T> = ApiRequestOptions & {
+  decodeResponse?: (response: Response, signal?: AbortSignal) => Promise<T>;
+};
+
 export type ApiRequestOptions = {
+  allowNoContent?: boolean;
   retryOnUnauthorized?: boolean;
   timeoutMs?: number;
 };
@@ -109,7 +117,10 @@ type TimeoutSignal = {
   cleanup: () => void;
 };
 
-function createTimeoutSignal(signal: AbortSignal | undefined, timeoutMs: number | undefined): TimeoutSignal {
+function createTimeoutSignal(
+  signal: AbortSignal | undefined,
+  timeoutMs: number | undefined
+): TimeoutSignal {
   if (!timeoutMs || timeoutMs <= 0) {
     return { signal, didTimeout: () => false, cleanup: () => {} };
   }
@@ -153,7 +164,9 @@ function mergeHeaders(input: RequestInfo | URL, init: RequestInit, token: string
 }
 
 async function refreshAccessToken(): Promise<string> {
-  if (refreshPromise) return refreshPromise;
+  const session = tokenStorage.getSessionEpoch();
+  if (refreshPromise && session === refreshSessionEpoch) return refreshPromise;
+  refreshSessionEpoch = session;
 
   refreshPromise = (async () => {
     const refreshStartEpoch = tokenEpoch;
@@ -168,21 +181,27 @@ async function refreshAccessToken(): Promise<string> {
 
       if (!response.ok) throw new Error('Refresh failed');
 
-      const json = (await response.json()) as ApiWrapper<{ accessToken: string }> & {
+      const json = (await response.json()) as ApiWrapper<{
+        accessToken: string;
+        mustChangePassword?: boolean;
+      }> & {
         accessToken?: string;
+        mustChangePassword?: boolean;
       };
       const token = json.data?.accessToken ?? json.accessToken;
       if (!token) throw new Error('Refresh response missing access token');
       if (tokenEpoch !== refreshStartEpoch) throw new TokenStateChangedError();
 
       tokenStorage.set(token);
-      authCallbacks.onTokenRefreshed?.(token);
+      const required = json.data?.mustChangePassword ?? json.mustChangePassword;
+      if (required) authCallbacks.onTokenRefreshed?.(token, true);
+      else authCallbacks.onTokenRefreshed?.(token);
       return token;
     } finally {
       timeout.cleanup();
     }
   })().finally(() => {
-    refreshPromise = null;
+    if (session === refreshSessionEpoch) refreshPromise = null;
   });
 
   return refreshPromise;
@@ -213,6 +232,8 @@ export async function authenticatedFetch(
 ): Promise<Response> {
   const resolvedInput = resolveApiInput(input);
   const requestToken = tokenStorage.get();
+  const session = tokenStorage.getSessionEpoch();
+  const sessionChanged = () => session !== tokenStorage.getSessionEpoch();
   const replayableInput = (): RequestInfo | URL =>
     resolvedInput instanceof Request ? resolvedInput.clone() : resolvedInput;
   const requestInit: RequestInit = {
@@ -222,7 +243,8 @@ export async function authenticatedFetch(
   };
   const response = await fetch(replayableInput(), requestInit);
 
-  if (response.status !== 401 || options.retryOnUnauthorized === false) return response;
+  if (response.status !== 401 || options.retryOnUnauthorized === false || sessionChanged())
+    return response;
   void response.body?.cancel().catch(() => {});
 
   let refreshedToken: string | null;
@@ -233,7 +255,8 @@ export async function authenticatedFetch(
     try {
       refreshedToken = await refreshAccessToken();
     } catch (error) {
-      if (error instanceof TokenStateChangedError) {
+      if (sessionChanged()) return response;
+      if (error instanceof TokenStateChangedError || tokenStorage.get() !== requestToken) {
         refreshedToken = tokenStorage.get();
       } else {
         expireSession();
@@ -243,7 +266,7 @@ export async function authenticatedFetch(
   }
 
   // 用户已在请求期间主动登出时，不得把旧请求的 401 转换为刷新会话。
-  if (!refreshedToken) {
+  if (!refreshedToken || sessionChanged()) {
     return response;
   }
 
@@ -251,7 +274,7 @@ export async function authenticatedFetch(
     ...requestInit,
     headers: mergeHeaders(input, init, refreshedToken),
   });
-  if (retryResponse.status === 401) {
+  if (retryResponse.status === 401 && !sessionChanged() && tokenStorage.get() === refreshedToken) {
     void retryResponse.body?.cancel().catch(() => {});
     expireSession();
     throw new Error('登录已过期，请重新登录');
@@ -283,37 +306,62 @@ function toApiError(response: Response, body: unknown): ApiError {
   });
 }
 
-async function parseResponse<T>(response: Response): Promise<T> {
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('application/json')) return null as T;
-
-  const json = (await response.json()) as ApiWrapper<T> & ApiErrorBody;
-  if (json !== null && typeof json === 'object' && 'data' in json) {
-    if ('code' in json && json.code !== 0 && json.code !== '0') throw toApiError(response, json);
-    return json.data;
+async function parseResponse<T>(response: Response, allowNoContent = false): Promise<T> {
+  const protocolError = () =>
+    new ApiError('服务器响应格式异常，请稍后重试', {
+      status: response.status,
+      code: 'INVALID_RESPONSE',
+    });
+  if (response.status === 204 && allowNoContent) return undefined as T;
+  if (!hasJsonBody(response)) {
+    void response.body?.cancel().catch(() => {});
+    throw protocolError();
   }
-  return json as T;
+
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) throw protocolError();
+    throw error;
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) throw protocolError();
+  if ('code' in json && json.code !== 0 && json.code !== '0') throw toApiError(response, json);
+  if (!('data' in json)) throw protocolError();
+  return json.data as T;
 }
 
 async function request<T>(
   url: string,
   options: RequestInit = {},
-  requestOptions: ApiRequestOptions = {}
+  requestOptions: JsonRequestOptions<T> = {}
 ): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set('Content-Type', 'application/json');
+  headers.set('Accept', 'application/json');
   const timeout = createTimeoutSignal(
     options.signal ?? undefined,
     requestOptions.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   );
 
-  let response: Response;
   try {
-    response = await authenticatedFetch(
+    const response = await authenticatedFetch(
       url,
       { ...options, headers, signal: timeout.signal },
       { retryOnUnauthorized: requestOptions.retryOnUnauthorized }
     );
+    if (requestOptions.decodeResponse)
+      return await requestOptions.decodeResponse(response, timeout.signal);
+    if (!response.ok) {
+      const errorBody = await response.json().catch((error: unknown) => {
+        if (timeout.signal?.aborted) throw error;
+        return {};
+      });
+      throw toApiError(response, errorBody);
+    }
+
+    // fetch 在收到响应头时就会完成，读取 JSON 正文期间仍须保留取消与超时保护。
+    return await parseResponse<T>(response, requestOptions.allowNoContent);
   } catch (error) {
     if (timeout.didTimeout()) {
       throw new ApiError('请求超时，请稍后重试', { status: 408, code: 'REQUEST_TIMEOUT' });
@@ -322,13 +370,6 @@ async function request<T>(
   } finally {
     timeout.cleanup();
   }
-
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
-    throw toApiError(response, errorBody);
-  }
-
-  return parseResponse<T>(response);
 }
 
 // ---------- 对外暴露的 API 方法 ----------
@@ -338,7 +379,7 @@ export const apiClient = {
     url: string,
     body?: unknown,
     signal?: AbortSignal,
-    requestOptions?: ApiRequestOptions
+    requestOptions?: JsonRequestOptions<T>
   ): Promise<T> =>
     request<T>(
       url,
@@ -350,14 +391,14 @@ export const apiClient = {
       requestOptions
     ),
 
-  get: <T>(url: string, signal?: AbortSignal, requestOptions?: ApiRequestOptions): Promise<T> =>
+  get: <T>(url: string, signal?: AbortSignal, requestOptions?: JsonRequestOptions<T>): Promise<T> =>
     request<T>(url, { method: 'GET', signal }, requestOptions),
 
   put: <T>(
     url: string,
     body?: unknown,
     signal?: AbortSignal,
-    requestOptions?: ApiRequestOptions
+    requestOptions?: JsonRequestOptions<T>
   ): Promise<T> =>
     request<T>(
       url,
@@ -373,7 +414,7 @@ export const apiClient = {
     url: string,
     body?: unknown,
     signal?: AbortSignal,
-    requestOptions?: ApiRequestOptions
+    requestOptions?: JsonRequestOptions<T>
   ): Promise<T> =>
     request<T>(
       url,
@@ -385,6 +426,9 @@ export const apiClient = {
       requestOptions
     ),
 
-  delete: <T>(url: string, signal?: AbortSignal, requestOptions?: ApiRequestOptions): Promise<T> =>
-    request<T>(url, { method: 'DELETE', signal }, requestOptions),
+  delete: <T>(
+    url: string,
+    signal?: AbortSignal,
+    requestOptions?: JsonRequestOptions<T>
+  ): Promise<T> => request<T>(url, { method: 'DELETE', signal }, requestOptions),
 };

@@ -198,9 +198,7 @@ export function StrategyReportViewer({ data }: StrategyReportViewerProps) {
               <MetricCard
                 label="夏普比率"
                 value={
-                  backtestPerformance.sharpe == null
-                    ? '—'
-                    : backtestPerformance.sharpe.toFixed(2)
+                  backtestPerformance.sharpe == null ? '—' : backtestPerformance.sharpe.toFixed(2)
                 }
               />
             </Grid>

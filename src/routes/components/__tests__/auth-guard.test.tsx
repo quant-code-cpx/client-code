@@ -2,7 +2,7 @@ import type { AuthContextValue } from 'src/auth/context';
 
 import { act, useState } from 'react';
 import { render, screen } from '@testing-library/react';
-import { Route, Routes, useLocation, MemoryRouter } from 'react-router-dom';
+import { Route, Routes, useLocation, MemoryRouter } from 'react-router';
 
 import { AuthGuard } from 'src/routes/components/auth-guard';
 
@@ -70,6 +70,13 @@ describe('AuthGuard', () => {
     makeRouter(createUnauthenticatedContext());
 
     expect(screen.getByTestId('location-from').textContent).toBe('/dashboard');
+  });
+
+  it('必须改密时不挂载业务页面，保留退出登录入口', async () => {
+    makeRouter(createAuthenticatedContext({ mustChangePassword: true }));
+    expect(await screen.findByText('请先修改密码', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByText('Protected Content')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument();
   });
 
   it('已认证时正常渲染子组件', () => {

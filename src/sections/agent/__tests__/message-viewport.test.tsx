@@ -3,6 +3,11 @@ import { screen, fireEvent } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 
+import { MESSAGE_BLOCK_FIXTURES } from 'src/types/agent/generated';
+
+import * as evidence from '../lib/evidence-display';
+import * as guards from '../lib/message-block-guards';
+import { RunStatusBar } from '../components/run-status-bar';
 import { MessageViewport } from '../components/message-viewport';
 import { toChatMessages } from '../components/mui-x-chat/agent-chat-mappers';
 import { AgentMuiXProvider } from '../components/mui-x-chat/agent-mui-x-provider';
@@ -61,42 +66,55 @@ type MessageViewportFixtureProps = {
   messages: AgentMessageEntity[];
   activeRun?: AgentRunProjection | null;
   runsById?: Record<string, AgentRunProjection>;
+  currentModel?: string;
+  onRegenerate?: React.ComponentProps<typeof MessageViewport>['onRegenerate'];
   onRetryLoad?: () => void;
+  onLoadOlder?: () => void;
+  olderError?: string;
   onSaveReport?: (runId: string) => void;
   branchProjection?: AgentMessageProjectionState | null;
+  draft?: string;
 };
 
+const noop = () => undefined;
 function MessageViewportFixture({
+  draft = '',
   messages,
   activeRun = null,
   runsById = {},
-  onRetryLoad = vi.fn(),
-  onSaveReport = vi.fn(),
+  currentModel,
+  onRegenerate = noop,
+  onRetryLoad = noop,
+  onLoadOlder = noop,
+  olderError,
+  onSaveReport = noop,
   branchProjection = null,
 }: MessageViewportFixtureProps) {
   return (
     <AgentMuiXProvider
       activeConversationId="cm_1"
-      composerValue=""
+      composerValue={draft}
       conversations={[]}
       messages={toChatMessages(messages)}
-      hasOlder={false}
-      onActiveConversationChange={vi.fn()}
-      onComposerValueChange={vi.fn()}
+      hasOlder={Boolean(olderError)}
+      onActiveConversationChange={noop}
+      onComposerValueChange={noop}
     >
+      <RunStatusBar run={activeRun} onContinue={noop} />
       <MessageViewport
         messages={messages}
         activeRun={activeRun}
         runsById={runsById}
-        status="ready"
+        status={olderError ? 'error' : 'ready'}
         error={null}
-        hasOlder={false}
-        onLoadOlder={vi.fn()}
+        historyError={olderError}
+        hasOlder={Boolean(olderError)}
+        onLoadOlder={onLoadOlder}
         onRetryLoad={onRetryLoad}
-        onRegenerate={vi.fn()}
-        onRetryMessage={vi.fn()}
+        currentModel={currentModel}
+        onRegenerate={onRegenerate}
+        onRetryMessage={noop}
         onSaveReport={onSaveReport}
-        onContinue={vi.fn()}
         branchProjection={branchProjection}
       />
     </AgentMuiXProvider>
@@ -146,14 +164,73 @@ describe('MessageViewport', () => {
     vi.unstubAllGlobals();
   });
 
-  it('使用 MUI X ChatMessageList 和自定义研究消息 renderer', () => {
+  it('草稿或末条回答更新时历史富回答仅校验一次', async () => {
+    const parse = vi.spyOn(guards, 'parseSupportedMessageBlock');
+    const groups = vi.spyOn(evidence, 'groupCitationSources');
+    const block = MESSAGE_BLOCK_FIXTURES.find((item) => item.type === 'MARKDOWN')!;
+    const earlier = { ...message(1), contentBlocks: [block] };
+    const historical = Array.from({ length: 24 }, (_, i) => message(i * 2 + 4));
+    function Updating() {
+      const [count, setCount] = useState(0);
+      const [draft, setDraft] = useState('');
+      return (
+        <>
+          <button type="button" onClick={() => setCount((value) => value + 1)}>
+            更新末条
+          </button>
+          <input aria-label="输入草稿" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <MessageViewportFixture
+            draft={draft}
+            messages={[earlier, ...historical, message(3, '最新' + count)]}
+          />
+        </>
+      );
+    }
+    try {
+      renderWithProviders(<Updating />);
+      await screen.findByText('研究结论', { selector: 'p' });
+      const renders = () =>
+        groups.mock.calls.filter(([citations]) => citations === earlier.citations).length;
+      const initial = renders();
+      expect(initial).toBeGreaterThan(0);
+      fireEvent.change(screen.getByLabelText('输入草稿'), { target: { value: '新草稿' } });
+      const button = screen.getByText('更新末条');
+      for (let i = 0; i < 3; i += 1) fireEvent.click(button);
+      expect(await screen.findByText('最新3')).toBeVisible();
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(renders()).toBe(initial);
+    } finally {
+      parse.mockRestore();
+      groups.mockRestore();
+    }
+  });
+
+  it('使用 MUI X ChatMessageList 和自定义研究消息 renderer', async () => {
     const messages = [message(0), message(1)];
     const { container } = renderViewport(messages);
 
     expect(container.querySelector('.MuiChatMessageList-root')).toBeInTheDocument();
     expect(container.querySelectorAll('.MuiChatMessage-root')).toHaveLength(2);
     expect(screen.getByText('消息 0')).toBeInTheDocument();
-    expect(screen.getByText('消息 1')).toBeInTheDocument();
+    expect(await screen.findByText('消息 1')).toBeInTheDocument();
+  });
+
+  it('历史分页异常不清除已有内容，重试时继续使用原游标', async () => {
+    const onLoadOlder = vi.fn();
+    const onRetryLoad = vi.fn();
+    renderWithProviders(
+      <MessageViewportFixture
+        messages={[message(1)]}
+        olderError="无法加载历史消息"
+        onLoadOlder={onLoadOlder}
+        onRetryLoad={onRetryLoad}
+      />
+    );
+    expect(await screen.findByText('消息 1')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('无法加载历史消息');
+    fireEvent.click(screen.getByRole('button', { name: '重试加载更早消息' }));
+    expect(onLoadOlder).toHaveBeenCalledOnce();
+    expect(onRetryLoad).not.toHaveBeenCalled();
   });
 
   it('保留消息列表 roving focus 的 article 语义', () => {
@@ -164,8 +241,9 @@ describe('MessageViewport', () => {
     expect(screen.getByLabelText('Agent 回答')).toBeInTheDocument();
   });
 
-  it('Batch 017 对助手内容启用安全 Markdown，raw HTML 不进入 DOM', () => {
-    renderViewport([message(1, '<img src=x onerror=alert(1)>')]);
+  it('Batch 017 对助手内容启用安全 Markdown，raw HTML 不进入 DOM', async () => {
+    renderViewport([message(1, '**安全正文** <img src=x onerror=alert(1)>')]);
+    expect(await screen.findByText('安全正文')).toBeVisible();
 
     expect(document.querySelector('img')).toBeNull();
     expect(document.body).not.toHaveTextContent('onerror');
@@ -222,11 +300,32 @@ describe('MessageViewport', () => {
       latestEventSequence: 3,
       latestPersistedEventSequence: 3,
       connectionGeneration: 1,
-      connectionState: 'OPEN',
+      connectionState: 'PAUSED',
       reconnects: 0,
       stageLabel: '正在组织研究结论',
       planSummary: '核验行情与财务数据后形成结论。',
       progress: { label: '研究数据', completed: 2, total: 4 },
+      modelDiagnostics: [
+        {
+          modelCallId: 'm1',
+          model: 'research-model',
+          provider: 'openai',
+          purpose: 'PLAN',
+          phase: 'FAILED',
+          attempt: 1,
+          status: 'FAILED',
+          error: {
+            code: 6006,
+            message: '原始提示词和内部推理',
+            category: 'MODEL',
+            retryable: true,
+          },
+          contextWindow: 128000,
+          maxOutputTokens: 8192,
+          estimatedInputTokens: 1000,
+          runInputReservationTokens: 1200,
+        },
+      ],
       needsFinalSnapshot: false,
       cancelRequested: false,
     };
@@ -269,6 +368,14 @@ describe('MessageViewport', () => {
       'true'
     );
     expect(screen.getByText('正在组织研究结论')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '继续接收' })).toHaveLength(1);
+    const details = screen.getByLabelText('模型调用技术明细');
+    expect(details).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('模型调用技术明细'));
+    expect(details).toHaveAttribute('open');
+    expect(details).toHaveTextContent('单次上下文窗口 128,000');
+    expect(details).toHaveTextContent('错误码 6006');
+    expect(details).not.toHaveTextContent('原始提示词和内部推理');
     expect(screen.getByRole('progressbar', { name: '研究数据' })).toHaveAttribute(
       'aria-valuenow',
       '50'
@@ -277,6 +384,62 @@ describe('MessageViewport', () => {
     expect(screen.getByText('生成中 · V1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '回到最新' })).not.toBeInTheDocument();
     expect(screen.queryByText(/此历史版本/)).not.toBeInTheDocument();
+  });
+
+  it('运行时旧答复和待重发消息禁用并提示具体原因', () => {
+    const activeRun: AgentRunProjection = {
+      runId: 'run_running',
+      conversationId: 'cm_1',
+      assistantMessageId: 'msg_3',
+      status: 'RUNNING',
+      statusVersion: 3,
+      canCancel: true,
+      currentStep: null,
+      latestEventSequence: 3,
+      latestPersistedEventSequence: 3,
+      connectionGeneration: 1,
+      connectionState: 'OPEN',
+      reconnects: 0,
+      stageLabel: '研究中',
+      needsFinalSnapshot: false,
+      cancelRequested: false,
+    };
+    renderViewport([message(1), { ...message(2), deliveryStatus: 'UNSENT' }], activeRun);
+    for (const name of ['重新生成回答', '重新发送']) {
+      const action = screen.getByRole('button', { name });
+      expect(action).toBeDisabled();
+      expect(action).toHaveAccessibleDescription('当前研究结束后可操作');
+    }
+  });
+
+  it('失败回答区分原模型继续和当前模型重新回答', () => {
+    const onRegenerate = vi.fn();
+    renderWithProviders(
+      <MessageViewportFixture
+        messages={[
+          {
+            ...message(1, ''),
+            status: 'FAILED',
+            modelName: '模型A',
+            run: {
+              runId: 'run_failed',
+              status: 'FAILED',
+              statusVersion: 4,
+              endedAt: '2026-07-20T01:00:04.000Z',
+            },
+          },
+        ]}
+        currentModel="模型B"
+        onRegenerate={onRegenerate}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '用 模型A 继续' }));
+    fireEvent.click(screen.getByRole('button', { name: '用 模型B 重新回答' }));
+    expect(onRegenerate.mock.calls).toEqual([
+      ['msg_1', 'CONTINUE'],
+      ['msg_1', 'REGENERATE'],
+    ]);
+    expect(screen.getByText(/复用.*资料/)).toBeInTheDocument();
   });
 
   it('终态研究失败时展示后端返回的具体错误，而不是空内容提示', () => {
@@ -304,6 +467,7 @@ describe('MessageViewport', () => {
       connectionState: 'COMPLETED',
       reconnects: 0,
       stageLabel: '研究失败',
+      canRetry: false,
       errorCode: 4012,
       errorMessage: '供应商返回 401：API key 无效',
       retryable: true,
@@ -315,6 +479,9 @@ describe('MessageViewport', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('错误 4012 · 供应商返回 401：API key 无效');
     expect(screen.queryByText('暂无可展示内容')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '用 原模型 继续' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '用 当前模型 重新回答' })).toBeEnabled();
+    expect(screen.getByText(/暂无可用检查点/)).toBeInTheDocument();
   });
 
   it('失败卡片可展开模型、Provider、HTTP 与链路诊断信息', () => {
@@ -542,7 +709,6 @@ describe('MessageViewport', () => {
           onRegenerate={vi.fn()}
           onRetryMessage={vi.fn()}
           onSaveReport={vi.fn()}
-          onContinue={vi.fn()}
           branchProjection={branchProjection}
           branchError={null}
           onViewBranch={onViewBranch}
@@ -640,7 +806,6 @@ describe('MessageViewport', () => {
           onRegenerate={vi.fn()}
           onRetryMessage={vi.fn()}
           onSaveReport={vi.fn()}
-          onContinue={vi.fn()}
           branchProjection={branchProjection}
           onReturnToActiveBranch={onReturnToActiveBranch}
         />

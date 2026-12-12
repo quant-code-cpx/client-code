@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 import { act, screen, within, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 import { fetchValuation, fetchIndexQuoteWithSparkline } from 'src/api/market';
 
@@ -48,9 +49,9 @@ describe('MarketDailySnapshotCard', () => {
       await pending.promise;
     });
 
-    const indexLinks = screen.getAllByRole('link').filter((link) =>
-      link.getAttribute('href')?.startsWith('/market/index?code=')
-    );
+    const indexLinks = screen
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('href')?.startsWith('/market/index?code='));
     expect(indexLinks.slice(0, 3).map((link) => link.getAttribute('href'))).toEqual([
       '/market/index?code=000001.SH',
       '/market/index?code=399001.SZ',
@@ -73,9 +74,7 @@ describe('MarketDailySnapshotCard', () => {
 
     const { user } = renderWithProviders(
       <RefreshHarness>
-        {(refreshKey) => (
-          <MarketDailySnapshotCard tradeDate="20260808" refreshKey={refreshKey} />
-        )}
+        {(refreshKey) => <MarketDailySnapshotCard tradeDate="20260808" refreshKey={refreshKey} />}
       </RefreshHarness>
     );
 
@@ -217,16 +216,6 @@ function valuation(): ValuationResult {
     peTtmPercentile: { oneYear: 20, threeYear: 50, fiveYear: 70 },
     pbPercentile: { oneYear: 80, threeYear: 45, fiveYear: 25 },
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
 }
 
 function RefreshHarness({ children }: { children: (refreshKey: number) => ReactNode }) {

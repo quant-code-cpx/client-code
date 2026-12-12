@@ -1,27 +1,16 @@
 // 工具函数集合：日期默认、错误信息提取
 
-import dayjs from 'dayjs';
+import type { Dayjs } from 'dayjs';
 
-// ----------------------------------------------------------------------
-// 默认交易日（周末回退到周五）
-// ----------------------------------------------------------------------
-
-export function defaultTradeDate(): dayjs.Dayjs {
-  let d = dayjs();
-  // 周日 → 周五；周六 → 周五
-  while (d.day() === 0 || d.day() === 6) {
-    d = d.subtract(1, 'day');
-  }
-  return d;
-}
+import { defaultTradeDate } from '../factor-trade-date';
 
 // ----------------------------------------------------------------------
 // 时间窗预设
 // ----------------------------------------------------------------------
 
 export function presetToRange(preset: '1M' | '3M' | '6M' | '1Y'): {
-  start: dayjs.Dayjs;
-  end: dayjs.Dayjs;
+  start: Dayjs;
+  end: Dayjs;
 } {
   const end = defaultTradeDate();
   const map = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 } as const;

@@ -54,7 +54,7 @@ describe('RotationFourFacetCard', () => {
     expect(onSectorClick).toHaveBeenCalledWith('银行');
   });
 
-  it('资金维度将 API 的元口径统一展示为亿元', async () => {
+  it('资金维度保留小额净流出方向', async () => {
     apiMock.fetchMomentumRanking.mockResolvedValue({ rankings: [] });
     apiMock.fetchReturnComparison.mockResolvedValue({ sectors: [] });
     apiMock.fetchFlowAnalysis.mockResolvedValue({
@@ -66,6 +66,13 @@ describe('RotationFourFacetCard', () => {
           outflowAmountYuan: 0,
           inflowRatio: 12.5,
         },
+        {
+          name: '银行',
+          netInflowYuan: -300_000,
+          inflowAmountYuan: 0,
+          outflowAmountYuan: 300_000,
+          inflowRatio: 0,
+        },
       ],
     });
     apiMock.fetchSectorValuation.mockResolvedValue({ sectors: [] });
@@ -73,5 +80,6 @@ describe('RotationFourFacetCard', () => {
     renderWithProviders(<RotationFourFacetCard period="1m" />);
 
     expect(await screen.findByText('+1.00亿')).toBeInTheDocument();
+    expect(screen.getByText('-30.00万')).toBeInTheDocument();
   });
 });

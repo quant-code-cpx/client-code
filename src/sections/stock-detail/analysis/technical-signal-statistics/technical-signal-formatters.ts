@@ -49,10 +49,7 @@ export function formatNumber(value: number | null | undefined, digits = 2): stri
   return value === null || value === undefined ? '—' : value.toFixed(digits);
 }
 
-export function formatDirectionalResult(
-  value: number | null | undefined,
-  digits = 2
-): string {
+export function formatDirectionalResult(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined) return '—';
   if (value > 0) return `符合预期 ${formatPercent(value, digits)}`;
   if (value < 0) return `与预期相反 ${formatPercent(Math.abs(value), digits)}`;
@@ -76,9 +73,9 @@ export function formatRatioConfidenceInterval(
 }
 
 export function normalizeHorizons(values: number[]): number[] {
-  return [...new Set(values.filter((value) => Number.isInteger(value) && value >= 1 && value <= 60))].sort(
-    (a, b) => a - b
-  );
+  return [
+    ...new Set(values.filter((value) => Number.isInteger(value) && value >= 1 && value <= 60)),
+  ].sort((a, b) => a - b);
 }
 
 export function findSignalGroup(

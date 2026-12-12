@@ -1,7 +1,6 @@
 import type { SxProps } from '@mui/material/styles';
 import type { StockSearchItem } from 'src/api/stock';
-
-import { useRef, useState, useEffect, useCallback } from 'react';
+import type { AutocompleteInputChangeReason } from '@mui/material/Autocomplete';
 
 import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
@@ -9,7 +8,8 @@ import Typography from '@mui/material/Typography';
 import Autocomplete from '@mui/material/Autocomplete';
 import CircularProgress from '@mui/material/CircularProgress';
 
-import { searchStocks } from 'src/api/stock';
+import { useStockOptions } from './use-stock-options';
+import { StockSearchRetry } from './stock-search-retry';
 
 // ----------------------------------------------------------------------
 
@@ -41,60 +41,31 @@ export function StockSearchAutocomplete({
   disabled = false,
   sx,
 }: Props) {
-  const [options, setOptions] = useState<StockSearchItem[]>([]);
-  const [inputValue, setInputValue] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  // Debounced fetch — use ref so the object reference is stable
-  const debounceRef = useRef<{ timer: ReturnType<typeof setTimeout> | null }>({ timer: null });
-  const requestRef = useRef(0);
-
-  // Clear pending timer on unmount to avoid state updates on unmounted component
-  useEffect(
-    () => () => {
-      if (debounceRef.current.timer) clearTimeout(debounceRef.current.timer);
-      requestRef.current += 1;
-    },
-    []
-  );
-
-  const handleInputChange = useCallback(
-    (_: React.SyntheticEvent, newInput: string) => {
-      setInputValue(newInput);
-      const requestId = requestRef.current + 1;
-      requestRef.current = requestId;
-
-      if (debounceRef.current.timer) clearTimeout(debounceRef.current.timer);
-
-      if (!newInput || newInput.length < 1) {
-        setOptions([]);
-        setLoading(false);
-        return;
-      }
-
-      debounceRef.current.timer = setTimeout(async () => {
-        setLoading(true);
-        try {
-          const result = await searchStocks({ keyword: newInput, limit: 20 });
-          if (requestRef.current === requestId) setOptions(result.items ?? []);
-        } catch {
-          if (requestRef.current === requestId) setOptions([]);
-        } finally {
-          if (requestRef.current === requestId) setLoading(false);
-        }
-      }, 300);
-    },
-    [] // debounceRef is a stable ref; setters are stable
-  );
+  const { input: inputValue, options, loading, search, failed, retry } = useStockOptions();
+  const handleInputChange = (
+    _: React.SyntheticEvent,
+    newInput: string,
+    reason: AutocompleteInputChangeReason
+  ) => {
+    const query = reason === 'input' ? newInput : '';
+    search(query);
+    if (query && value) onChange(null);
+  };
 
   return (
     <Autocomplete
       value={value}
-      inputValue={inputValue}
+      inputValue={value ? getStockOptionLabel(value) : inputValue}
+      clearOnBlur={false}
       onInputChange={handleInputChange}
       onChange={(_, newValue) => onChange(newValue)}
       options={options}
       loading={loading}
+      noOptionsText={
+        failed ? '请重试搜索' : inputValue.trim() ? '未找到匹配股票' : '请输入代码或名称'
+      }
+      loadingText="正在搜索…"
+      getOptionKey={(item) => item.tsCode}
       disabled={disabled}
       filterOptions={(x) => x}
       getOptionLabel={getStockOptionLabel}
@@ -106,6 +77,8 @@ export function StockSearchAutocomplete({
           {...params}
           size="small"
           label={label}
+          error={failed}
+          helperText={failed ? <StockSearchRetry onRetry={retry} /> : undefined}
           placeholder={placeholder}
           slotProps={{
             input: {
@@ -121,7 +94,7 @@ export function StockSearchAutocomplete({
         />
       )}
       renderOption={(props, option) => (
-        <Box component="li" {...props} key={option.tsCode}>
+        <Box component="li" {...props} key={option.tsCode} aria-label={getStockOptionLabel(option)}>
           <Box sx={{ display: 'flex', flexDirection: 'column' }}>
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
               <Typography variant="body2" fontWeight={500}>

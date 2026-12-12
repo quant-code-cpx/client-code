@@ -142,6 +142,7 @@ export function MarketSectorPanel({ tradeDate, refreshKey }: Props) {
     let cancelled = false;
     setLoading(true);
     setError('');
+    setResult(null);
 
     fetchSectorTopBottom({ trade_date: tradeDate, top_n: 5 })
       .then((res) => {

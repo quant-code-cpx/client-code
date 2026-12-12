@@ -60,6 +60,9 @@ vi.mock('../../factor-correlation-params', () => ({
       <button type="button" onClick={() => onChangeTradeDate('2026-08-12')}>
         设置交易日
       </button>
+      <button type="button" onClick={() => onChangeTradeDate('')}>
+        清空交易日
+      </button>
       <button type="button" onClick={() => onChangeUniverse('000300.SH')}>
         设置股票池
       </button>
@@ -96,7 +99,11 @@ vi.mock('../../factor-correlation-summary', () => ({
 }));
 
 vi.mock('../../factor-correlation-heatmap', () => ({
-  FactorCorrelationHeatmap: ({ onCellClick }: { onCellClick: (row: number, col: number) => void }) => (
+  FactorCorrelationHeatmap: ({
+    onCellClick,
+  }: {
+    onCellClick: (row: number, col: number) => void;
+  }) => (
     <button type="button" onClick={() => onCellClick(0, 1)}>
       点击热力格
     </button>
@@ -147,7 +154,9 @@ vi.mock('../../factor-correlation-pair-drawer', () => ({
   }) =>
     open && pair ? (
       <aside>
-        <span>抽屉因子对：{pair.factorA}/{pair.factorB}</span>
+        <span>
+          抽屉因子对：{pair.factorA}/{pair.factorB}
+        </span>
         <button type="button" onClick={() => onAdvancedAnalysis(pair)}>
           高级分析
         </button>
@@ -220,6 +229,24 @@ describe('FactorCorrelationView', () => {
     vi.mocked(factorApi.correlation).mockResolvedValue(result);
   });
 
+  it('上海国庆休市时默认最后交易日，清空日期不会发出第二次计算', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-05T11:00:00+08:00'));
+    try {
+      const { user } = renderWithProviders(<FactorCorrelationView />);
+      await user.click(screen.getByRole('button', { name: '选择两个因子' }));
+      await user.click(screen.getByRole('button', { name: '计算相关性' }));
+      expect(factorApi.correlation).toHaveBeenCalledWith(
+        expect.objectContaining({ tradeDate: '20260930' })
+      );
+      await user.click(screen.getByRole('button', { name: '清空交易日' }));
+      await user.click(screen.getByRole('button', { name: '计算相关性' }));
+      expect(factorApi.correlation).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('请选择有效交易日期')).toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('校验最少因子数，并用 YYYYMMDD + 股票池 + 方法调用 API', async () => {
     const { user } = renderWithProviders(<FactorCorrelationView />);
     await waitFor(() => expect(factorApi.library).toHaveBeenCalledTimes(1));
@@ -266,7 +293,9 @@ describe('FactorCorrelationView', () => {
     );
 
     await user.click(screen.getByRole('button', { name: '移除 ROE' }));
-    expect(await screen.findByText('已从已选因子中移除 净资产收益率，请重新计算')).toBeInTheDocument();
+    expect(
+      await screen.findByText('已从已选因子中移除 净资产收益率，请重新计算')
+    ).toBeInTheDocument();
     expect(screen.getByText('参数状态：已变更')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '查看方法' }));

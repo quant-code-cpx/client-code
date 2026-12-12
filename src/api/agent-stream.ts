@@ -33,10 +33,7 @@ export type AgentStreamTelemetry = {
 
 export type AgentStreamCallbacks = {
   onEvent: (event: AgentSseEvent, cursor: AgentStreamCursor) => void;
-  onConnectionState?: (
-    state: AgentStreamConnectionState,
-    cursor: AgentStreamCursor
-  ) => void;
+  onConnectionState?: (state: AgentStreamConnectionState, cursor: AgentStreamCursor) => void;
   onRecoverableError?: (error: AgentClientError, cursor: AgentStreamCursor) => void;
   onTerminal?: (event: AgentSseEvent, cursor: AgentStreamCursor) => void;
   onTelemetry?: (telemetry: AgentStreamTelemetry) => void;
@@ -69,7 +66,12 @@ const TERMINAL_EVENT_TYPES = new Set<AgentSseEvent['type']>([
   'agent.cancelled',
 ]);
 
-function readEnvNumber(name: keyof ImportMetaEnv, fallback: number, min: number, max: number): number {
+function readEnvNumber(
+  name: keyof ImportMetaEnv,
+  fallback: number,
+  min: number,
+  max: number
+): number {
   const raw = import.meta.env[name];
   if (raw === undefined || raw === '') return fallback;
 
@@ -160,7 +162,11 @@ function resultStatus(event: AgentSseEvent): AgentStreamResult['status'] {
   return 'failed';
 }
 
-function retryDelay(retryCount: number, retryHint: number | undefined, random: () => number): number {
+function retryDelay(
+  retryCount: number,
+  retryHint: number | undefined,
+  random: () => number
+): number {
   const base = retryHint ?? Math.min(300 * 2 ** Math.max(0, retryCount - 1), 5_000);
   return Math.round(base * (0.8 + random() * 0.4));
 }

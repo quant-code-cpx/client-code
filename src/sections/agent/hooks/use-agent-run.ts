@@ -10,6 +10,7 @@ import { AgentClientError } from 'src/api/agent-error';
 
 import { AGENT_CAPABILITIES } from 'src/types/agent/generated';
 
+import { projectionFromSnapshot } from '../lib/message-projection';
 import { nextAgentRequestGeneration } from '../lib/request-generation';
 import { useAgentState, useAgentDispatch } from '../state/agent-provider';
 import { selectActiveRun, selectCurrentConversation } from '../state/agent-selectors';
@@ -18,19 +19,19 @@ import { isTerminalRunStatus, TERMINAL_RUN_STATUSES } from '../state/agent-state
 import type {
   AgentState,
   AgentRunRetried,
+  AgentAnswerAction,
   AgentComposerModel,
   AgentMessageEntity,
   AgentRunProjection,
   AgentRunRegenerated,
   AgentMessageSnapshot,
-  AgentMessageListSnapshot,
-  AgentMessageProjectionState,
 } from '../state/agent-state.types';
 
 const MAX_MESSAGE_LENGTH = 10_000;
 const DEFAULT_RESEARCH_DEPTH = 'STANDARD' as const;
 const DEFAULT_ANSWER_DETAIL = 'STANDARD' as const;
 const FINAL_SNAPSHOT_RETRY_DELAYS_MS = [250, 1_000] as const;
+const RUN_SILENCE_MS = 15_000;
 const DEFAULT_NEW_CONVERSATION_MODEL: AgentComposerModel = {
   preferredModel: null,
   reasoningEffort: null,
@@ -60,31 +61,6 @@ type MessageRefreshOptions = {
 
 function commandErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
-}
-
-function projectionFromSnapshot(
-  result: AgentMessageListSnapshot,
-  fallback?: { activeLeafMessageId?: string | null; branchVersion?: number }
-): AgentMessageProjectionState {
-  const snapshot = result as Partial<AgentMessageListSnapshot>;
-  const activeLeafMessageId =
-    snapshot.activeLeafMessageId === undefined
-      ? (fallback?.activeLeafMessageId ?? null)
-      : (snapshot.activeLeafMessageId ?? null);
-  return {
-    projection: snapshot.projection ?? 'ACTIVE_BRANCH',
-    activeLeafMessageId,
-    branchVersion: snapshot.branchVersion ?? fallback?.branchVersion ?? 0,
-    displayLeafMessageId:
-      snapshot.displayLeafMessageId === undefined
-        ? activeLeafMessageId
-        : (snapshot.displayLeafMessageId ?? null),
-    lineageComplete: snapshot.lineageComplete ?? true,
-    isActiveBranch: snapshot.isActiveBranch ?? true,
-    displayBranchCompatible: snapshot.displayBranchCompatible ?? true,
-    canAdoptDisplay: snapshot.canAdoptDisplay ?? false,
-    siblingGroups: snapshot.siblingGroups ?? [],
-  };
 }
 
 function isBranchCasConflict(error: unknown): error is AgentClientError {
@@ -159,9 +135,11 @@ export function useAgentRun(
   const dispatch = useAgentDispatch();
   const stateRef = useRef(state);
   const activeStreamRef = useRef<ActiveStream | null>(null);
-  const finalSnapshotAbortRef = useRef<AbortController | null>(null);
+  const silenceCheckRef = useRef<{ runId: string; controller: AbortController } | null>(null);
+  const conversationAbortRef = useRef<AbortController | null>(null);
   const streamGenerationRef = useRef(0);
   const lastAutoResumeKeyRef = useRef('');
+  const cancellingRuns = useRef(new Set<string>());
   const sendingRef = useRef(false);
   const branchAdoptionInFlightRef = useRef(new Set<string>());
   const branchAdoptionIntentRef = useRef(new Map<string, BranchAdoptionIntent>());
@@ -176,10 +154,10 @@ export function useAgentRun(
 
   useEffect(() => {
     const controller = new AbortController();
-    finalSnapshotAbortRef.current = controller;
+    conversationAbortRef.current = controller;
     return () => {
       controller.abort();
-      if (finalSnapshotAbortRef.current === controller) finalSnapshotAbortRef.current = null;
+      if (conversationAbortRef.current === controller) conversationAbortRef.current = null;
     };
   }, [conversationId]);
 
@@ -203,13 +181,16 @@ export function useAgentRun(
           return false;
         }
         try {
-          const result = await agentApi.listMessages({
-            conversationId: targetConversationId,
-            projection: 'ACTIVE_BRANCH',
-            beforeMessageId: null,
-            displayMessageId: options.displayMessageId ?? null,
-            limit: 50,
-          });
+          const result = await agentApi.listMessages(
+            {
+              conversationId: targetConversationId,
+              projection: 'ACTIVE_BRANCH',
+              beforeMessageId: null,
+              displayMessageId: options.displayMessageId ?? null,
+              limit: 50,
+            },
+            options.abortSignal
+          );
           if (options.abortSignal?.aborted) return false;
           if (options.expectedMessageId) {
             const finalMessage = result.items.find(
@@ -405,6 +386,8 @@ export function useAgentRun(
 
   const refreshFinalSnapshot = useCallback(
     async (runId: string, targetConversationId: string, expectedMessageId?: string) => {
+      const pending = silenceCheckRef.current;
+      if (pending?.runId === runId) pending.controller.abort();
       const adoption =
         branchAdoptionIntentRef.current.get(runId) ??
         stateBranchAdoptionIntent(stateRef.current, targetConversationId);
@@ -415,14 +398,14 @@ export function useAgentRun(
           displayMessageId: adoption?.targetMessageId ?? null,
           finalRunId: runId,
           retryDelaysMs: FINAL_SNAPSHOT_RETRY_DELAYS_MS,
-          abortSignal: finalSnapshotAbortRef.current?.signal,
+          abortSignal: conversationAbortRef.current?.signal,
           onExpectedMessage: (message) => {
             expectedMessageStatus = message.status;
           },
         }),
         adoption ? refreshConversationDetail(targetConversationId) : Promise.resolve(null),
       ]);
-      if (refreshed && adoption && !finalSnapshotAbortRef.current?.signal.aborted) {
+      if (refreshed && adoption && !conversationAbortRef.current?.signal.aborted) {
         if (expectedMessageStatus === 'COMPLETED' && branch) {
           await settleRegeneratedBranch(adoption, branch);
         } else if (expectedMessageStatus === 'FAILED' || expectedMessageStatus === 'CANCELLED') {
@@ -553,18 +536,91 @@ export function useAgentRun(
       const current = activeStreamRef.current;
       if (current?.runId === run.runId && !current.controller.signal.aborted) return;
 
+      const signal = conversationAbortRef.current?.signal;
+      if (!signal || signal.aborted) return;
+      const { selectionGeneration } = stateRef.current;
+      const isCurrentRun = () =>
+        !signal.aborted &&
+        stateRef.current.selectionGeneration === selectionGeneration &&
+        stateRef.current.currentConversationId === run.conversationId &&
+        selectActiveRun(stateRef.current, run.conversationId)?.runId === run.runId;
+
       try {
-        const snapshot = await refreshRunStatus(run.runId, run.assistantMessageId);
-        await refreshMessages(snapshot.conversationId, false);
-        if (!TERMINAL_RUN_STATUSES.has(snapshot.status)) {
+        const snapshot = await agentApi.getRunStatus({ runId: run.runId }, signal);
+        if (!isCurrentRun()) return;
+        if (snapshot.runId !== run.runId || snapshot.conversationId !== run.conversationId) {
+          throw new Error('返回的任务状态与当前会话不符');
+        }
+        dispatch({
+          type: 'RUN_STATUS_RECEIVED',
+          snapshot,
+          assistantMessageId: run.assistantMessageId,
+        });
+        setCommandError(null);
+        await refreshMessages(snapshot.conversationId, false, { abortSignal: signal });
+        if (isCurrentRun() && !TERMINAL_RUN_STATUSES.has(snapshot.status)) {
           startStream(snapshot.runId, run.latestEventSequence, run.lastEventId);
         }
       } catch (error) {
-        setCommandError(commandErrorMessage(error, '运行恢复失败'));
+        if (!isCurrentRun()) return;
+        const message = commandErrorMessage(error, '运行恢复失败');
+        setCommandError(message);
+        dispatch({
+          type: 'RUN_CONNECTION_CHANGED',
+          runId: run.runId,
+          connectionGeneration: run.connectionGeneration,
+          connectionState: 'PAUSED',
+          errorMessage: message,
+        });
       }
     },
-    [refreshMessages, refreshRunStatus, startStream]
+    [dispatch, refreshMessages, startStream]
   );
+
+  // A reader can stay open after a lost terminal event. Only reconcile a quiet
+  // run, without opening another stream or resubmitting the original question.
+  const pendingRunId = activeRun && !isTerminalRunStatus(activeRun.status) ? activeRun.runId : null;
+  useEffect(() => {
+    if (!conversationId || !pendingRunId) return undefined;
+    const controller = new AbortController();
+    silenceCheckRef.current = { runId: pendingRunId, controller };
+    const { signal } = controller;
+    let timer: number;
+    const check = async () => {
+      const run = selectActiveRun(stateRef.current, conversationId);
+      if (signal.aborted || run?.runId !== pendingRunId) return;
+      const snapshot = await agentApi
+        .getRunStatus({ runId: pendingRunId }, signal)
+        .catch(() => null);
+      if (signal.aborted) return;
+      if (
+        snapshot?.runId !== pendingRunId ||
+        snapshot.conversationId !== conversationId ||
+        !isTerminalRunStatus(snapshot.status)
+      ) {
+        timer = window.setTimeout(check, RUN_SILENCE_MS);
+        return;
+      }
+      const stream = activeStreamRef.current;
+      if (stream?.runId === pendingRunId) stream.controller.abort();
+      const assistantMessageId = snapshot.finalMessageId ?? run.assistantMessageId;
+      dispatch({ type: 'RUN_STATUS_RECEIVED', snapshot, assistantMessageId });
+      setCommandError(null);
+      await refreshFinalSnapshot(pendingRunId, conversationId, assistantMessageId);
+    };
+    timer = window.setTimeout(check, RUN_SILENCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      if (silenceCheckRef.current?.controller === controller) silenceCheckRef.current = null;
+    };
+  }, [
+    activeRun?.latestEventSequence,
+    conversationId,
+    dispatch,
+    pendingRunId,
+    refreshFinalSnapshot,
+  ]);
 
   useEffect(() => {
     if (!conversationId || !activeRun || TERMINAL_RUN_STATUSES.has(activeRun.status)) return;
@@ -576,6 +632,7 @@ export function useAgentRun(
 
   useEffect(
     () => () => {
+      lastAutoResumeKeyRef.current = '';
       activeStreamRef.current?.controller.abort();
       activeStreamRef.current = null;
     },
@@ -603,7 +660,13 @@ export function useAgentRun(
   const send = useCallback(
     async (rawContent: string): Promise<boolean> => {
       const content = rawContent.trim();
-      if (!content || content.length > MAX_MESSAGE_LENGTH || sendingRef.current) return false;
+      if (
+        !content ||
+        content.length > MAX_MESSAGE_LENGTH ||
+        sendingRef.current ||
+        selectActiveRun(stateRef.current, conversationId)
+      )
+        return false;
 
       sendingRef.current = true;
       setIsSending(true);
@@ -737,7 +800,10 @@ export function useAgentRun(
             branchVersion: response.branchVersion,
           });
         }
-        startStream(response.runId, 0, undefined, response.streamEndpoint);
+        const selected = stateRef.current.currentConversationId;
+        if (selected === targetConversationId || (!conversationId && !selected)) {
+          startStream(response.runId, 0, undefined, response.streamEndpoint);
+        }
         return true;
       } catch (error) {
         if (localMessageId) dispatch({ type: 'MESSAGE_SEND_FAILED', localMessageId });
@@ -776,6 +842,8 @@ export function useAgentRun(
     if (!run || run.cancelRequested || !run.canCancel || TERMINAL_RUN_STATUSES.has(run.status))
       return;
 
+    if (cancellingRuns.current.has(run.runId)) return;
+    cancellingRuns.current.add(run.runId);
     dispatch({ type: 'RUN_CANCEL_REQUESTED', runId: run.runId });
     setCommandError(null);
     try {
@@ -830,6 +898,9 @@ export function useAgentRun(
       } catch {
         setCommandError(commandErrorMessage(error, '停止请求结果未知，任务可能仍在后台运行'));
       }
+    } finally {
+      cancellingRuns.current.delete(run.runId);
+      dispatch({ type: 'RUN_CANCEL_FINISHED', runId: run.runId });
     }
   }, [conversationId, dispatch, refreshFinalSnapshot, refreshMessages, refreshRunStatus]);
 
@@ -840,11 +911,14 @@ export function useAgentRun(
         !content ||
         !message.clientRequestId ||
         message.deliveryStatus !== 'UNSENT' ||
+        sendingRef.current ||
         selectActiveRun(stateRef.current, message.conversationId)
       ) {
         return false;
       }
 
+      sendingRef.current = true;
+      setIsSending(true);
       dispatch({ type: 'MESSAGE_RETRY_REQUESTED', messageId: message.messageId });
       setCommandError(null);
       const branchOverride = message.branchAdoptionRunId
@@ -881,7 +955,9 @@ export function useAgentRun(
             branchVersion: response.branchVersion,
           });
         }
-        startStream(response.runId, 0, undefined, response.streamEndpoint);
+        if (stateRef.current.currentConversationId === message.conversationId) {
+          startStream(response.runId, 0, undefined, response.streamEndpoint);
+        }
         return true;
       } catch (error) {
         dispatch({ type: 'MESSAGE_SEND_FAILED', localMessageId: message.messageId });
@@ -902,14 +978,24 @@ export function useAgentRun(
           setCommandError(commandErrorMessage(error, '消息重试失败'));
         }
         return false;
+      } finally {
+        sendingRef.current = false;
+        setIsSending(false);
       }
     },
     [dispatch, recoverSendBranchConflict, startStream]
   );
 
   const regenerate = useCallback(
-    async (messageId: string): Promise<boolean> => {
-      if (!conversationId || selectActiveRun(stateRef.current, conversationId)) return false;
+    async (messageId: string, action: AgentAnswerAction = 'REGENERATE'): Promise<boolean> => {
+      if (
+        !conversationId ||
+        sendingRef.current ||
+        selectActiveRun(stateRef.current, conversationId)
+      )
+        return false;
+      sendingRef.current = true;
+      setIsSending(true);
       setCommandError(null);
       try {
         const message = stateRef.current.messages.byId[messageId];
@@ -944,18 +1030,15 @@ export function useAgentRun(
           setCommandError('该版本不是可继续的当前分支，请先切换或采纳对应版本');
           return false;
         }
-        const sourceRunId = message?.status === 'FAILED' ? message.run?.runId : null;
         const clientRequestId = newRequestId();
         let response: AgentRunRegenerated | AgentRunRetried;
-        if (sourceRunId) {
-          const snapshot = await refreshRunStatus(sourceRunId, messageId);
-          response = snapshot.canRetry
-            ? await agentApi.retryRun({ clientRequestId, runId: sourceRunId })
-            : await agentApi.regenerateMessage({
-                clientRequestId,
-                messageId,
-                modelPolicy: 'MANUAL',
-              });
+        if (action === 'CONTINUE') {
+          const sourceRunId = message.status === 'FAILED' ? message.run?.runId : null;
+          if (!sourceRunId || !(await refreshRunStatus(sourceRunId, messageId)).canRetry) {
+            setCommandError('此回答暂无可用检查点，请用当前模型重新回答。');
+            return false;
+          }
+          response = await agentApi.retryRun({ clientRequestId, runId: sourceRunId });
         } else {
           response = await agentApi.regenerateMessage({
             clientRequestId,
@@ -981,7 +1064,9 @@ export function useAgentRun(
           baseAssistantMessageId: triggerMessage.contextParentMessageId ?? null,
           expectedBranchVersion: response.branchVersion,
         });
-        startStream(response.runId, 0, undefined, response.streamEndpoint);
+        if (stateRef.current.currentConversationId === conversationId) {
+          startStream(response.runId, 0, undefined, response.streamEndpoint);
+        }
         return true;
       } catch (error) {
         if (isBranchCasConflict(error)) {
@@ -994,6 +1079,9 @@ export function useAgentRun(
           setCommandError(commandErrorMessage(error, '重试或重新生成失败'));
         }
         return false;
+      } finally {
+        sendingRef.current = false;
+        setIsSending(false);
       }
     },
     [

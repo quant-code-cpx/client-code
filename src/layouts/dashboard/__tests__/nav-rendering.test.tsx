@@ -33,14 +33,22 @@ const navData: NavItem[] = [
 
 describe('isNavPathActive', () => {
   it('exact 路由不吞掉后代，普通路由支持深链与兼容 activePaths', () => {
-    expect(isNavPathActive('/stock', { title: '股票', path: '/stock', exact: true, icon: null }, '/')).toBe(
-      true
-    );
     expect(
-      isNavPathActive('/stock/detail', { title: '股票', path: '/stock', exact: true, icon: null }, '/')
+      isNavPathActive('/stock', { title: '股票', path: '/stock', exact: true, icon: null }, '/')
+    ).toBe(true);
+    expect(
+      isNavPathActive(
+        '/stock/detail',
+        { title: '股票', path: '/stock', exact: true, icon: null },
+        '/'
+      )
     ).toBe(false);
     expect(
-      isNavPathActive('/stock/detail/600519.SH', { title: '详情', path: '/stock/detail', icon: null }, '/stock')
+      isNavPathActive(
+        '/stock/detail/600519.SH',
+        { title: '详情', path: '/stock/detail', icon: null },
+        '/stock'
+      )
     ).toBe(true);
     expect(
       isNavPathActive(
@@ -53,7 +61,11 @@ describe('isNavPathActive', () => {
 
   it('父路径同名子项只在精确命中时激活，避免抢占更具体子路由', () => {
     expect(
-      isNavPathActive('/stock/detail/600519.SH', { title: '列表', path: '/stock', icon: null }, '/stock')
+      isNavPathActive(
+        '/stock/detail/600519.SH',
+        { title: '列表', path: '/stock', icon: null },
+        '/stock'
+      )
     ).toBe(false);
   });
 });
@@ -65,7 +77,10 @@ describe('NavContent', () => {
 
   it('深链自动展开父组，只给最长匹配子路由 aria-current', async () => {
     const { user } = renderWithProviders(
-      <NavContent data={navData} slots={{ topArea: <div>导航头</div>, bottomArea: <div>导航尾</div> }} />
+      <NavContent
+        data={navData}
+        slots={{ topArea: <div>导航头</div>, bottomArea: <div>导航尾</div> }}
+      />
     );
 
     const group = screen.getByRole('button', { name: /股票中心/ });

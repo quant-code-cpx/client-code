@@ -14,6 +14,8 @@ import { fetchMomentumRanking, type MomentumRankingItem } from 'src/api/market';
 
 import { Chart, useChart } from 'src/components/chart';
 
+import { rankMomentum } from './momentum-ranking';
+
 // ----------------------------------------------------------------------
 
 type Props = {
@@ -42,6 +44,7 @@ export function RotationMomentumChart({ tradeDate, period, onSectorClick, refres
     let cancelled = false;
     setLoading(true);
     setError('');
+    setRankings([]);
 
     fetchMomentumRanking({
       trade_date: tradeDate,
@@ -68,7 +71,7 @@ export function RotationMomentumChart({ tradeDate, period, onSectorClick, refres
   }, []);
 
   // Descending: strongest momentum appears first/top.
-  const sorted = [...rankings].sort((a, b) => b.momentum - a.momentum);
+  const sorted = rankMomentum(rankings);
 
   const categories = sorted.map((r) => r.name);
   const values = sorted.map((r) => Math.round(r.momentum * 100) / 100);

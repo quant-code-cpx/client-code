@@ -2,7 +2,10 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Toolbar from '@mui/material/Toolbar';
 import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 import InputAdornment from '@mui/material/InputAdornment';
+
+import { WATCHLIST_BATCH_LIMIT } from 'src/api/watchlist-limits';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -52,12 +55,18 @@ export function WatchlistStockToolbar({
           size="small"
           color="error"
           startIcon={<Iconify icon="solar:trash-bin-trash-bold" width={16} />}
+          disabled={selectedCount > WATCHLIST_BATCH_LIMIT}
           onClick={onBatchRemove}
         >
           批量删除 ({selectedCount})
         </Button>
       )}
 
+      {selectedCount > WATCHLIST_BATCH_LIMIT && (
+        <Typography variant="caption" color="warning.main">
+          每次最多移除 {WATCHLIST_BATCH_LIMIT} 只，请减少选择。
+        </Typography>
+      )}
       <Box sx={{ flexGrow: 1 }} />
 
       <TextField

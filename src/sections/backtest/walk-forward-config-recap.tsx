@@ -8,8 +8,6 @@ import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
-import { Label } from 'src/components/label';
-
 import { STRATEGY_TYPE_LABEL } from './constants';
 import { formatCompactDate } from './walk-forward-utils';
 
@@ -34,7 +32,7 @@ function JsonBlock({ value }: { value: unknown }) {
         wordBreak: 'break-word',
       }}
     >
-      {JSON.stringify(value ?? {}, null, 2)}
+      {value == null ? '未提供' : JSON.stringify(value, null, 2)}
     </Box>
   );
 }
@@ -83,15 +81,10 @@ export function WalkForwardConfigRecap({ detail }: Props) {
         <Card sx={{ height: '100%' }}>
           <CardContent>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              防泄漏与约束
+              切窗规则
             </Typography>
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
-              <Label color="info">净化: {detail.purgeDays ?? 0} 天</Label>
-              <Label color="info">禁用: {detail.embargoDays ?? 0} 天</Label>
-              <Label color="info">Min OOS Trades: {detail.minOosTrades ?? 0}</Label>
-            </Stack>
-            <Typography variant="caption" color="text.secondary">
-              若后端尚未返回这些字段，页面会按 0 降级展示；提交端已随请求 Body 发送。
+            <Typography variant="body2" color="text.secondary">
+              按自然日连续切窗。样本内结束次日进入样本外，无额外隔离期或最少成交笔数限制。
             </Typography>
           </CardContent>
         </Card>
@@ -107,7 +100,7 @@ export function WalkForwardConfigRecap({ detail }: Props) {
             <Line label="基准指数" value={detail.benchmarkTsCode ?? '—'} />
             <Line label="股票池" value={detail.universe ?? '—'} />
             <Line label="初始资金" value={detail.initialCapital?.toLocaleString() ?? '—'} />
-            <Line label="调仓频率" value={detail.rebalanceFrequency ?? 'MONTHLY'} />
+            <Line label="调仓频率" value={detail.rebalanceFrequency ?? '—'} />
           </CardContent>
         </Card>
       </Grid>

@@ -1,11 +1,11 @@
 import type {
-  SubscriptionHit,
   SubscriptionLog,
   ScreenerSubscription,
+  SubscriptionLogResult,
   SubscriptionRunStatus,
 } from 'src/api/screener-subscription';
 
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
@@ -28,7 +28,6 @@ import {
   pauseSubscription,
   resumeSubscription,
   getSubscriptionById,
-  getSubscriptionHits,
   getSubscriptionLogs,
 } from 'src/api/screener-subscription';
 
@@ -38,8 +37,7 @@ import { Iconify } from 'src/components/iconify';
 import { SubscriptionLogTable } from '../subscription-log-table';
 import { SubscriptionRunButton } from '../subscription-run-button';
 import { SubscriptionStatusLabel } from '../subscription-status-label';
-import { SubscriptionMatchPreview } from '../subscription-match-preview';
-import { SubscriptionHitEvidenceTable } from '../subscription-hit-evidence';
+import { SubscriptionRunEvidence } from '../subscription-run-evidence';
 import { useSubscriptionRunStatus } from '../hooks/use-subscription-run-status';
 import { SubscriptionRuleSnapshotSummary } from '../subscription-rule-snapshot-summary';
 import { useScreenerSubscriptionRefresh } from '../hooks/use-screener-subscription-refresh';
@@ -58,6 +56,10 @@ const RUN_STATUS_LABELS: Record<SubscriptionRunStatus['status'], string> = {
 
 export function ScreenerSubscriptionDetailView() {
   const { id } = useParams<{ id: string }>();
+  return <SubscriptionDetailContent key={id} id={id} />;
+}
+
+function SubscriptionDetailContent({ id }: { id?: string }) {
   const router = useRouter();
 
   const [subscription, setSubscription] = useState<ScreenerSubscription | null>(null);
@@ -69,12 +71,9 @@ export function ScreenerSubscriptionDetailView() {
   const [logsPage, setLogsPage] = useState(1);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState('');
-  const logsPageSize = 20;
+  const [logsPageSize, setLogsPageSize] = useState(20);
+  const [firstPage, setFirstPage] = useState<SubscriptionLogResult | null>(null);
 
-  const [hits, setHits] = useState<SubscriptionHit[]>([]);
-  const [hitsLoading, setHitsLoading] = useState(false);
-  const [hitsError, setHitsError] = useState('');
-  const [hitLogId, setHitLogId] = useState<number | null>(null);
   const detailRequestIdRef = useRef(0);
   const logsRequestIdRef = useRef(0);
 
@@ -85,28 +84,36 @@ export function ScreenerSubscriptionDetailView() {
   const isValidId = Number.isFinite(numericId) && numericId > 0;
 
   // ── 拉取详情 ──
-  const fetchDetail = useCallback(async (silent = false) => {
-    if (!isValidId) {
-      setDetailError('订阅 ID 无效');
-      return;
-    }
-    const requestId = detailRequestIdRef.current + 1;
-    detailRequestIdRef.current = requestId;
-    if (!silent) setLoadingDetail(true);
-    setDetailError('');
-    try {
-      const data = await getSubscriptionById(numericId);
-      if (requestId === detailRequestIdRef.current) {
-        setSubscription(data);
+  const fetchDetail = useCallback(
+    async (silent = false) => {
+      if (!isValidId) {
+        setDetailError('订阅 ID 无效');
+        return;
       }
-    } catch (err) {
-      if (requestId === detailRequestIdRef.current) {
-        setDetailError(err instanceof Error ? err.message : '获取订阅详情失败');
+      const requestId = detailRequestIdRef.current + 1;
+      detailRequestIdRef.current = requestId;
+      if (!silent) setLoadingDetail(true);
+      setDetailError('');
+      try {
+        const data = await getSubscriptionById(numericId);
+        if (requestId === detailRequestIdRef.current) {
+          if (!data) {
+            setSubscription(null);
+            setDetailError('未获取到订阅详情，请重试或返回订阅列表。');
+            return;
+          }
+          setSubscription(data);
+        }
+      } catch (err) {
+        if (requestId === detailRequestIdRef.current) {
+          setDetailError(err instanceof Error ? err.message : '获取订阅详情失败');
+        }
+      } finally {
+        if (requestId === detailRequestIdRef.current) setLoadingDetail(false);
       }
-    } finally {
-      if (requestId === detailRequestIdRef.current) setLoadingDetail(false);
-    }
-  }, [isValidId, numericId]);
+    },
+    [isValidId, numericId]
+  );
 
   const fetchLogs = useCallback(
     async (page: number, silent = false) => {
@@ -118,6 +125,7 @@ export function ScreenerSubscriptionDetailView() {
       try {
         const res = await getSubscriptionLogs(numericId, page, logsPageSize);
         if (requestId === logsRequestIdRef.current) {
+          if (page === 1) setFirstPage(res);
           setLogs(res.logs);
           setLogsTotal(res.total);
         }
@@ -129,7 +137,7 @@ export function ScreenerSubscriptionDetailView() {
         if (requestId === logsRequestIdRef.current) setLogsLoading(false);
       }
     },
-    [isValidId, numericId]
+    [isValidId, numericId, logsPageSize]
   );
 
   const handleRunTerminal = useCallback(
@@ -177,22 +185,6 @@ export function ScreenerSubscriptionDetailView() {
     } catch (err) {
       setSubscription(subscription);
       setActionError(err instanceof Error ? err.message : '操作失败');
-    }
-  };
-
-  const handleLoadHits = async (logId: number) => {
-    if (!subscription) return;
-    setHitsLoading(true);
-    setHitsError('');
-    setHitLogId(logId);
-    try {
-      const result = await getSubscriptionHits(subscription.id, logId);
-      setHits(result.hits);
-    } catch (err) {
-      setHits([]);
-      setHitsError(err instanceof Error ? err.message : '加载触发证据失败');
-    } finally {
-      setHitsLoading(false);
     }
   };
 
@@ -250,7 +242,7 @@ export function ScreenerSubscriptionDetailView() {
         >
           返回
         </Button>
-        <Typography variant="h4" sx={{ flexGrow: 1 }}>
+        <Typography component="h1" variant="h4" sx={{ flexGrow: 1 }}>
           {subscription.name}
         </Typography>
         <Button variant="outlined" onClick={handlePauseResume}>
@@ -283,14 +275,13 @@ export function ScreenerSubscriptionDetailView() {
               ? 'error'
               : runStatus.status === 'SKIPPED_DATA_NOT_READY'
                 ? 'warning'
-              : runStatus.status === 'SUCCESS'
-                ? 'success'
-                : 'info'
+                : runStatus.status === 'SUCCESS'
+                  ? 'success'
+                  : 'info'
           }
           sx={{ mb: 3 }}
         >
-          手动执行任务 {runStatus.jobId}：
-          {RUN_STATUS_LABELS[runStatus.status]}
+          手动执行任务 {runStatus.jobId}：{RUN_STATUS_LABELS[runStatus.status]}
           {runStatus.errorMessage || runStatus.message
             ? ` · ${runStatus.errorMessage ?? runStatus.message}`
             : ''}
@@ -356,7 +347,7 @@ export function ScreenerSubscriptionDetailView() {
           <Typography variant="subtitle2" sx={{ mb: 1 }}>
             筛选条件快照
           </Typography>
-              <SubscriptionRuleSnapshotSummary subscription={subscription} />
+          <SubscriptionRuleSnapshotSummary subscription={subscription} />
         </CardContent>
       </Card>
 
@@ -378,43 +369,21 @@ export function ScreenerSubscriptionDetailView() {
                 退出 <strong>{subscription.lastRunResult.exitCount}</strong> 只
               </Typography>
             </Box>
-            {logsError ? (
-              <Alert
-                severity="warning"
-                action={
-                  <Button color="inherit" size="small" onClick={() => fetchLogs(logsPage)}>
-                    重试
-                  </Button>
-                }
-              >
-                变化明细加载失败：{logsError}
-              </Alert>
+            {logsError && !firstPage ? (
+              <Typography color="text.secondary" variant="body2">
+                请在执行历史中重试加载明细。
+              </Typography>
             ) : (
-              <SubscriptionMatchPreview
-                newEntryCodes={logs[0]?.newEntryCodes ?? []}
-                exitCodes={logs[0]?.exitCodes ?? []}
+              <SubscriptionRunEvidence
+                key={
+                  subscription.lastRunResult.runKey ??
+                  JSON.stringify([subscription.lastRunAt, subscription.lastRunResult])
+                }
+                subscriptionId={subscription.id}
+                result={subscription.lastRunResult}
+                firstPage={firstPage}
               />
             )}
-            {logs[0] ? (
-              <Button
-                size="small"
-                sx={{ mt: 1.5 }}
-                onClick={() => handleLoadHits(logs[0].id)}
-                disabled={hitsLoading}
-              >
-                {hitsLoading && hitLogId === logs[0].id ? '加载证据中…' : '查看触发证据'}
-              </Button>
-            ) : null}
-            {hitsError ? (
-              <Alert severity="warning" sx={{ mt: 1.5 }}>
-                {hitsError}
-              </Alert>
-            ) : null}
-            {hitLogId && !hitsLoading && !hitsError ? (
-              <Box sx={{ mt: 1.5 }}>
-                <SubscriptionHitEvidenceTable evidence={hits} />
-              </Box>
-            ) : null}
           </CardContent>
         </Card>
       )}
@@ -448,7 +417,11 @@ export function ScreenerSubscriptionDetailView() {
               page={logsPage}
               pageSize={logsPageSize}
               loading={logsLoading}
-              onPageChange={(p) => setLogsPage(p)}
+              onPageChange={setLogsPage}
+              onPageSizeChange={(size) => {
+                setLogsPageSize(size);
+                setLogsPage(1);
+              }}
             />
           )}
         </CardContent>

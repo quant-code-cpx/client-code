@@ -197,7 +197,7 @@ export function HeatmapTreemapChart({
                   fontSize: 12,
                 }}
               >
-                涨停 {distribution.limitUp}
+                涨幅≥9.9% {distribution.limitUp}
               </Label>
               <Label
                 sx={{
@@ -237,7 +237,7 @@ export function HeatmapTreemapChart({
                   fontSize: 12,
                 }}
               >
-                跌停 {distribution.limitDown}
+                跌幅≥9.9% {distribution.limitDown}
               </Label>
               {distribution.missingCount > 0 && (
                 <Label variant="outlined" color="default">

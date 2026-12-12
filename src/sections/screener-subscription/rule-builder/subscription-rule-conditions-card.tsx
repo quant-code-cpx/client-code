@@ -13,7 +13,11 @@ import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
 import { countRuleConditions } from './subscription-rule-reducer';
-import { StockRulePanel, FactorRulePanel, SignalRulePanel } from './subscription-rule-condition-editors';
+import {
+  StockRulePanel,
+  FactorRulePanel,
+  SignalRulePanel,
+} from './subscription-rule-condition-editors';
 import {
   signalEventLabels,
   isMetricAvailable,
@@ -133,9 +137,7 @@ export function SubscriptionRuleConditionsCard({
           </Box>
           {loading ? <Skeleton variant="rounded" height={120} /> : null}
           {!loading && error ? (
-            <Alert severity="info">
-              等待后端提供 Metric Catalog 后显示可选择指标。页面布局与提交契约已就绪。
-            </Alert>
+            <Alert severity="info">已保留当前条件。目录恢复后可继续编辑、预览和保存。</Alert>
           ) : null}
           {!loading && !error && unavailableSourceMetrics.length > 0 ? (
             <Alert severity="warning">

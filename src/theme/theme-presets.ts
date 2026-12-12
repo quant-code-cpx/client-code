@@ -2,10 +2,11 @@ import type { Theme } from '@mui/material/styles';
 
 import { varAlpha, createPaletteChannel } from 'minimal-shared/utils';
 
+import { readableTextColors } from './core/palette';
+import { createBaseShadows } from './core/custom-shadows';
 import { components as baseComponents } from './core/components';
 
 import type { ThemeOptions } from './types';
-import type { CustomShadows } from './core/custom-shadows';
 import type { PaletteColorNoChannels } from './core/palette';
 
 // ----------------------------------------------------------------------
@@ -86,27 +87,10 @@ function createCardRootStyleOverride(border: string, restoreOutlinedBorder = fal
     restoreOutlinedBorder
       ? ({ theme, ownerState }: CardRootStyleProps) => ({
           border:
-            ownerState.variant === 'outlined'
-              ? `1px solid ${theme.vars.palette.divider}`
-              : border,
+            ownerState.variant === 'outlined' ? `1px solid ${theme.vars.palette.divider}` : border,
         })
       : { border },
   ];
-}
-
-function createCustomShadows(colorChannel: string): CustomShadows {
-  return {
-    z1: `0 1px 2px 0 ${varAlpha(colorChannel, 0.16)}`,
-    z4: `0 4px 8px 0 ${varAlpha(colorChannel, 0.16)}`,
-    z8: `0 8px 16px 0 ${varAlpha(colorChannel, 0.16)}`,
-    z12: `0 12px 24px -4px ${varAlpha(colorChannel, 0.16)}`,
-    z16: `0 16px 32px -4px ${varAlpha(colorChannel, 0.16)}`,
-    z20: `0 20px 40px -4px ${varAlpha(colorChannel, 0.16)}`,
-    z24: `0 24px 48px 0 ${varAlpha(colorChannel, 0.16)}`,
-    dialog: `-40px 40px 80px -8px ${varAlpha(common.blackChannel, 0.24)}`,
-    card: `0 0 2px 0 ${varAlpha(colorChannel, 0.2)}, 0 12px 24px -4px ${varAlpha(colorChannel, 0.12)}`,
-    dropdown: `0 0 2px 0 ${varAlpha(colorChannel, 0.24)}, -20px 20px 40px -4px ${varAlpha(colorChannel, 0.24)}`,
-  };
 }
 
 function createThemePreset({
@@ -182,21 +166,27 @@ function createThemePreset({
         light: {
           palette: {
             ...accentPalette,
-            text: createPaletteChannel(text),
+            text: createPaletteChannel({
+              ...text,
+              ...readableTextColors(palette, surface.paper, text),
+            }),
             background: createPaletteChannel(surface),
             action: { ...sharedAction, active: text.secondary },
           },
-          customShadows: createCustomShadows(shadowBase.mainChannel),
+          customShadows: createBaseShadows(shadowBase.mainChannel),
         },
         dark: {
           palette: {
             ...accentPalette,
-            text: createPaletteChannel(resolvedDarkText),
+            text: createPaletteChannel({
+              ...resolvedDarkText,
+              ...readableTextColors(palette, resolvedDarkSurface.paper, resolvedDarkText),
+            }),
             background: createPaletteChannel(resolvedDarkSurface),
             action: { ...sharedAction, active: resolvedDarkText.secondary },
           },
           ...(darkShadowBase && {
-            customShadows: createCustomShadows(darkShadowBase.mainChannel),
+            customShadows: createBaseShadows(darkShadowBase.mainChannel),
           }),
         },
       },
@@ -204,9 +194,7 @@ function createThemePreset({
         MuiCard: {
           styleOverrides: {
             root: createCardRootStyleOverride(
-              cardBorder
-                ? `1px solid ${varAlpha(primaryPalette.mainChannel, 0.12)}`
-                : 'none',
+              cardBorder ? `1px solid ${varAlpha(primaryPalette.mainChannel, 0.12)}` : 'none',
               !cardBorder
             ),
           },

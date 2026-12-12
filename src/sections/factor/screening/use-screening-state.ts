@@ -5,8 +5,9 @@ import type {
 } from 'src/api/factor';
 
 import { useMemo, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 
+import { defaultTradeDate } from '../factor-trade-date';
 import { DEFAULT_TRADE_CONSTRAINTS } from './screening-constants';
 
 // ----------------------------------------------------------------------
@@ -46,16 +47,8 @@ const VALID_OPERATORS: FactorConditionOperator[] = [
   'bottom_pct',
 ];
 
-function todayYmd(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}${m}${day}`;
-}
-
-function isValidYmd(s: string): boolean {
-  return /^\d{8}$/.test(s);
+function resolveTradeDate(value: string | null) {
+  return value && /^\d{8}$/.test(value) ? value : defaultTradeDate().format('YYYYMMDD');
 }
 
 function encodeConditions(conditions: FactorCondition[]): string {
@@ -122,9 +115,10 @@ export function useScreeningQueryState() {
 
   const state = useMemo<ScreeningQueryState>(() => {
     const tradeDateRaw = params.get(KEY.tradeDate);
-    const tradeDate = tradeDateRaw && isValidYmd(tradeDateRaw) ? tradeDateRaw : todayYmd();
-    const sortMode = (params.get(KEY.sortMode) as SortMode) || 'single';
-    const sortOrder = (params.get(KEY.sortOrder) as 'asc' | 'desc') || 'desc';
+    const tradeDate = resolveTradeDate(tradeDateRaw);
+    // 历史链接可能带有已停用的综合排序，当前接口只支持单因子排序。
+    const sortMode: SortMode = 'single';
+    const sortOrder = params.get(KEY.sortOrder) === 'asc' ? 'asc' : 'desc';
 
     const tradeConstraints: FactorScreeningTradeConstraints = {
       excludeSt:
@@ -169,7 +163,7 @@ export function useScreeningQueryState() {
         if (enc) sp.set(KEY.conditions, enc);
         else sp.delete(KEY.conditions);
       }
-      if (next.sortMode !== undefined) sp.set(KEY.sortMode, next.sortMode);
+      sp.delete(KEY.sortMode);
       if (next.sortBy !== undefined) {
         if (next.sortBy) sp.set(KEY.sortBy, next.sortBy);
         else sp.delete(KEY.sortBy);
@@ -191,4 +185,4 @@ export function useScreeningQueryState() {
 }
 
 // 暴露给测试 / 外部使用
-export const __screeningStateInternals = { encodeConditions, decodeConditions };
+export const __screeningStateInternals = { encodeConditions, decodeConditions, resolveTradeDate };

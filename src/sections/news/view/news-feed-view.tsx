@@ -233,19 +233,21 @@ function NewsFeedList({
       <NewsVirtualizedFeed items={feed.items} onOpenArticle={onOpenArticle} />
 
       {feed.loadMoreError ? (
-        <Alert severity="warning">加载更多失败，已保留当前新闻，可重试。</Alert>
+        <Alert severity="warning">
+          {feed.hasMore ? '加载更多失败，已保留当前新闻，可重试。' : '分页中断，请刷新后重新加载。'}
+        </Alert>
       ) : null}
 
       {feed.hasMore ? (
         <Button
           variant="outlined"
-          disabled={feed.loadingMore}
+          disabled={feed.loadingMore || feed.refreshing}
           onClick={() => void feed.loadMore()}
           sx={{ alignSelf: 'center' }}
         >
           {feed.loadingMore ? '加载中…' : '加载更多'}
         </Button>
-      ) : (
+      ) : feed.loadMoreError ? null : (
         <Typography variant="caption" align="center" sx={{ color: 'text.secondary' }}>
           已加载至当前筛选范围末尾
         </Typography>

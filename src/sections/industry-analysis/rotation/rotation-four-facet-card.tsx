@@ -16,8 +16,9 @@ import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import TableContainer from '@mui/material/TableContainer';
 
-import { yuanToYi } from 'src/utils/format-number';
 import { periodToDays } from 'src/utils/format-time';
+import { getAShareReturnTextColor } from 'src/utils/market-color';
+import { yuanToYi, fSignedFlowYi } from 'src/utils/format-number';
 
 import {
   fetchFlowAnalysis,
@@ -27,6 +28,8 @@ import {
 } from 'src/api/market';
 
 import { Iconify } from 'src/components/iconify';
+
+import { rankMomentum } from './momentum-ranking';
 
 // ----------------------------------------------------------------------
 
@@ -107,14 +110,14 @@ export function RotationFourFacetCard({ tradeDate, period, onSectorClick, refres
 
   const pctColor = (v: number) => (v >= 0 ? 'error.main' : 'success.main');
   const fmtPct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
-  const fmtYi = (v: number) => `${v >= 0 ? '+' : ''}${yuanToYi(v).toFixed(2)}亿`;
 
-  const topMomentum = [...momentum].sort((a, b) => b.momentum - a.momentum).slice(0, 10);
+  const topMomentum = rankMomentum(momentum).slice(0, 10);
   const topReturns = returns
     .filter((item): item is { name: string; cumReturn: number } => item.cumReturn != null)
     .sort((a, b) => b.cumReturn - a.cumReturn)
     .slice(0, 10);
-  const topFlows = [...flows]
+  const topFlows = flows
+    .filter((item) => Number.isFinite(item.netInflowYuan))
     .sort((a, b) => b.netInflowYuan - a.netInflowYuan)
     .slice(0, 10);
   const topValuation = valuation
@@ -184,8 +187,8 @@ export function RotationFourFacetCard({ tradeDate, period, onSectorClick, refres
               <MiniRow
                 key={item.name}
                 name={item.name}
-                value={fmtYi(item.netInflowYuan)}
-                color={item.netInflowYuan >= 0 ? 'error.main' : 'success.main'}
+                value={fSignedFlowYi(yuanToYi(item.netInflowYuan))}
+                color={getAShareReturnTextColor(item.netInflowYuan)}
                 onClick={onSectorClick ? () => onSectorClick(item.name) : undefined}
               />
             ))}

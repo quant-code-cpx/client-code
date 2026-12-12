@@ -8,11 +8,9 @@ import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 
 import { fmtTradeDate } from 'src/utils/format-time';
+import { yuanToYi, fFlowAxisYi, fSignedFlowYi } from 'src/utils/format-number';
 
 import { Chart, useChart } from 'src/components/chart';
-
-const yuanToYi = (value: number | null | undefined): number | null =>
-  value == null ? null : +(value / 1e8).toFixed(2);
 
 export const RotationReturnTrendChart = memo(function RotationReturnTrendChartComponent({
   data,
@@ -28,11 +26,13 @@ export const RotationReturnTrendChart = memo(function RotationReturnTrendChartCo
     chart: { type: 'line', toolbar: { show: false }, zoom: { enabled: false } },
     stroke: { curve: 'smooth', width: [2, 2], dashArray: [0, 4] },
     xaxis: { categories, labels: { rotate: -30, style: { fontSize: '12px' } } },
-    yaxis: { labels: { formatter: (value: number) => `${value.toFixed(2)}%` } },
+    yaxis: {
+      labels: { formatter: (value: number) => (value == null ? '—' : `${value.toFixed(2)}%`) },
+    },
     tooltip: {
       shared: true,
       intersect: false,
-      y: { formatter: (value: number) => `${value.toFixed(2)}%` },
+      y: { formatter: (value: number) => (value == null ? '—' : `${value.toFixed(2)}%`) },
     },
     legend: { position: 'top', fontSize: '12px' },
   });
@@ -69,8 +69,8 @@ export const RotationFlowTrendChart = memo(function RotationFlowTrendChartCompon
 }) {
   const theme = useTheme();
   const categories = data.map((item) => fmtTradeDate(item.tradeDate));
-  const dailyNet = data.map((item) => yuanToYi(item.netInflow) ?? 0);
-  const cumulative = data.map((item) => yuanToYi(item.cumulativeInflow) ?? 0);
+  const dailyNet = data.map((item) => yuanToYi(item.netInflow));
+  const cumulative = data.map((item) => yuanToYi(item.cumulativeInflow));
 
   const chartOptions = useChart({
     chart: { type: 'line', stacked: false, toolbar: { show: false } },
@@ -91,18 +91,18 @@ export const RotationFlowTrendChart = memo(function RotationFlowTrendChartCompon
     yaxis: [
       {
         title: { text: '每日净流入(亿)' },
-        labels: { formatter: (value: number) => `${value.toFixed(1)}亿` },
+        labels: { formatter: fFlowAxisYi },
       },
       {
         opposite: true,
         title: { text: '累计净流入(亿)' },
-        labels: { formatter: (value: number) => `${value.toFixed(1)}亿` },
+        labels: { formatter: fFlowAxisYi },
       },
     ],
     tooltip: {
       shared: true,
       intersect: false,
-      y: { formatter: (value: number) => `${value.toFixed(2)}亿` },
+      y: { formatter: fSignedFlowYi },
     },
     legend: { position: 'top', fontSize: '12px' },
   });

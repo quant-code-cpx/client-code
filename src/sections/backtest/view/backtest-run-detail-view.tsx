@@ -38,6 +38,7 @@ import { DatePicker } from 'src/components/date-picker';
 
 import { ReportGenerateDialog } from 'src/sections/report/report-generate-dialog';
 
+import { buildCopyState } from '../utils/copied-run';
 import { useBacktestJob } from '../hooks/use-backtest-job';
 import { BacktestMetricsGrid } from '../backtest-metrics-grid';
 import { BacktestEquityChart } from '../backtest-equity-chart';
@@ -93,16 +94,24 @@ export function BacktestRunDetailView() {
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
   const [applySnackbar, setApplySnackbar] = useState('');
 
-  // Track which tabs have been loaded (ref to avoid stale closures in effects)
-  const loadedTabsRef = useRef<Set<TabValue>>(new Set());
+  const [requestedDate, setRequestedDate] = useState('');
+  const [tabError, setTabError] = useState('');
+  const [retryVersion, setRetryVersion] = useState(0);
+  const detailVersion = useRef(0);
 
   // Load main detail + equity
   const loadDetail = useCallback(async () => {
-    if (!runId) return;
+    const version = ++detailVersion.current;
+    if (!runId) {
+      setLoadingDetail(false);
+      return;
+    }
     setLoadingDetail(true);
     setError('');
     try {
       const d = await getRunDetail(runId);
+      if (detailVersion.current !== version) return;
+      if (!d) throw new Error('未找到回测任务');
       setDetail(d);
 
       // Load equity after detail
@@ -110,26 +119,44 @@ export function BacktestRunDetailView() {
         setLoadingEquity(true);
         try {
           const eq = await getRunEquity(runId);
-          setEquity(eq.points ?? []);
+          if (detailVersion.current === version) setEquity(eq.points ?? []);
         } catch {
-          // equity might not be ready yet
+          if (detailVersion.current === version && d.status === 'COMPLETED')
+            setError('净值曲线加载失败，请重试');
         } finally {
-          setLoadingEquity(false);
+          if (detailVersion.current === version) setLoadingEquity(false);
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '获取回测详情失败');
+      if (detailVersion.current === version)
+        setError(err instanceof Error ? err.message : '获取回测详情失败');
     } finally {
-      setLoadingDetail(false);
+      if (detailVersion.current === version) setLoadingDetail(false);
     }
   }, [runId]);
 
   useEffect(() => {
-    loadDetail();
+    setDetail(null);
+    setEquity([]);
+    setLoadingEquity(false);
+    setPositionDate('');
+    setRequestedDate('');
+    setTradesPage(0);
+    void loadDetail();
+    return () => {
+      detailVersion.current += 1;
+    };
   }, [loadDetail]);
+
+  useEffect(() => {
+    if (detail?.status !== 'CANCEL_REQUESTED' || loadingDetail) return undefined;
+    const timer = window.setTimeout(() => void loadDetail(), 5000);
+    return () => window.clearTimeout(timer);
+  }, [detail?.status, loadingDetail, loadDetail]);
 
   // WebSocket subscription for running jobs
   useBacktestJob(detail?.jobId, {
+    onReconnect: loadDetail,
     onProgress: (evt) => {
       setDetail((prev) => (prev ? { ...prev, progress: evt.progress } : prev));
     },
@@ -142,79 +169,51 @@ export function BacktestRunDetailView() {
     },
   });
 
-  // Load trades when tab is first activated
+  const completed = detail?.runId === runId && detail?.status === 'COMPLETED';
   useEffect(() => {
-    if (tab === 'trades' && !loadedTabsRef.current.has('trades') && runId) {
-      setLoadingTrades(true);
-      getRunTrades(runId, tradesPage + 1, tradesPageSize)
-        .then((res) => {
-          setTrades(res.items ?? []);
-          setTradesTotal(res.total);
-          loadedTabsRef.current.add('trades');
-        })
-        .catch(() => {})
-        .finally(() => setLoadingTrades(false));
-    }
-  }, [tab, runId, tradesPage, tradesPageSize]);
-
-  // Reload trades on pagination change
-  useEffect(() => {
-    if (!runId || !loadedTabsRef.current.has('trades')) return;
-    setLoadingTrades(true);
-    getRunTrades(runId, tradesPage + 1, tradesPageSize)
-      .then((res) => {
-        setTrades(res.items ?? []);
-        setTradesTotal(res.total);
-      })
-      .catch(() => {})
-      .finally(() => setLoadingTrades(false));
-  }, [runId, tradesPage, tradesPageSize]);
-
-  // Load positions when tab is first activated
-  useEffect(() => {
-    if (tab === 'positions' && !loadedTabsRef.current.has('positions') && runId) {
-      setLoadingPositions(true);
-      getRunPositions(runId)
-        .then((res) => {
-          setPositions(res.items ?? []);
-          setPositionDate(res.tradeDate ?? '');
-          loadedTabsRef.current.add('positions');
-        })
-        .catch(() => {})
-        .finally(() => setLoadingPositions(false));
-    }
-  }, [tab, runId]);
-
-  // Load rebalance logs when tab is first activated
-  useEffect(() => {
-    if (tab === 'logs' && !loadedTabsRef.current.has('logs') && runId) {
-      setLoadingLogs(true);
-      getRunRebalanceLogs(runId)
-        .then((res) => {
-          setRebalanceLogs(res.items ?? []);
-          loadedTabsRef.current.add('logs');
-        })
-        .catch(() => {})
-        .finally(() => setLoadingLogs(false));
-    }
-  }, [tab, runId]);
-
-  const handlePositionDateChange = useCallback(
-    async (date: string) => {
-      if (!runId) return;
-      setPositionDate(date);
-      setLoadingPositions(true);
+    if (!runId || !completed) return undefined;
+    let active = true;
+    setTabError('');
+    const load = async () => {
       try {
-        const res = await getRunPositions(runId, date ? date.replace(/-/g, '') : undefined);
-        setPositions(res.items ?? []);
-      } catch {
-        //
+        if (tab === 'trades') {
+          setLoadingTrades(true);
+          setTrades([]);
+          const res = await getRunTrades(runId, tradesPage + 1, tradesPageSize);
+          if (!active) return;
+          setTrades(res.items);
+          setTradesTotal(res.total);
+        } else if (tab === 'positions') {
+          setLoadingPositions(true);
+          setPositions([]);
+          setPositionDate(requestedDate);
+          const res = requestedDate
+            ? await getRunPositions(runId, requestedDate.replace(/-/g, ''))
+            : await getRunPositions(runId);
+          if (!active) return;
+          setPositions(res.items);
+          setPositionDate(res.tradeDate || requestedDate);
+        } else if (tab === 'logs') {
+          setLoadingLogs(true);
+          setRebalanceLogs([]);
+          const res = await getRunRebalanceLogs(runId);
+          if (active) setRebalanceLogs(res.items);
+        }
+      } catch (err) {
+        if (active) setTabError(err instanceof Error ? err.message : '数据加载失败');
       } finally {
-        setLoadingPositions(false);
+        if (active) {
+          setLoadingLogs(false);
+          setLoadingPositions(false);
+          setLoadingTrades(false);
+        }
       }
-    },
-    [runId]
-  );
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [completed, requestedDate, retryVersion, runId, tab, tradesPage, tradesPageSize]);
 
   const handleCancel = useCallback(async () => {
     if (!runId) return;
@@ -232,18 +231,7 @@ export function BacktestRunDetailView() {
   const handleCopy = useCallback(() => {
     if (!detail) return;
     router.push('/backtest', {
-      state: {
-        templateId: detail.strategyType,
-        strategyType: detail.strategyType,
-        startDate: detail.startDate,
-        endDate: detail.endDate,
-        benchmarkTsCode: detail.benchmarkTsCode,
-        universe: detail.universe,
-        rebalanceFrequency: detail.rebalanceFrequency,
-        priceMode: detail.priceMode,
-        initialCapital: detail.initialCapital,
-        strategyConfig: detail.strategyConfig,
-      },
+      state: buildCopyState(detail),
     });
   }, [detail, router]);
 
@@ -267,7 +255,16 @@ export function BacktestRunDetailView() {
   if (!detail) {
     return (
       <DashboardContent>
-        <Alert severity="error">{error || '未找到回测任务'}</Alert>
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" onClick={loadDetail}>
+              重试
+            </Button>
+          }
+        >
+          {error || '未找到回测任务'}
+        </Alert>
       </DashboardContent>
     );
   }
@@ -325,7 +322,15 @@ export function BacktestRunDetailView() {
       )}
 
       {error && (
-        <Alert severity="error" sx={{ mt: 3 }} onClose={() => setError('')}>
+        <Alert
+          severity="error"
+          sx={{ mt: 3 }}
+          action={
+            <Button color="inherit" onClick={loadDetail}>
+              刷新详情
+            </Button>
+          }
+        >
           {error}
         </Alert>
       )}
@@ -358,7 +363,10 @@ export function BacktestRunDetailView() {
           <Card>
             <Tabs
               value={tab}
-              onChange={(_, v) => setTab(v as TabValue)}
+              onChange={(_, v) => {
+                setTabError('');
+                setTab(v as TabValue);
+              }}
               sx={{ px: 2, borderBottom: '1px solid', borderColor: 'divider' }}
             >
               {TABS.map((t) => (
@@ -366,8 +374,20 @@ export function BacktestRunDetailView() {
               ))}
             </Tabs>
 
+            {tabError && (
+              <Alert
+                severity="error"
+                action={
+                  <Button color="inherit" onClick={() => setRetryVersion((v) => v + 1)}>
+                    重试
+                  </Button>
+                }
+              >
+                {tabError}
+              </Alert>
+            )}
             {/* Trades */}
-            {tab === 'trades' && (
+            {tab === 'trades' && !tabError && (
               <BacktestTradesTable
                 items={trades}
                 total={tradesTotal}
@@ -391,20 +411,21 @@ export function BacktestRunDetailView() {
                   </Typography>
                   <DatePicker
                     value={positionDate ? dayjs(positionDate) : null}
-                    onChange={(v) => handlePositionDateChange(v?.format('YYYY-MM-DD') ?? '')}
+                    onChange={(v) => {
+                      if (v && !v.isValid()) return;
+                      setRequestedDate(v?.format('YYYY-MM-DD') ?? '');
+                    }}
                   />
-                  {positionDate && (
-                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                      {positionDate}
-                    </Typography>
-                  )}
                 </Box>
-                <BacktestPositionsTable items={positions} loading={loadingPositions} />
+                {loadingPositions && <Skeleton height={120} variant="rounded" />}
+                {!tabError && !loadingPositions && (
+                  <BacktestPositionsTable items={positions} loading={false} />
+                )}
               </Box>
             )}
 
             {/* Rebalance logs */}
-            {tab === 'logs' && (
+            {tab === 'logs' && !tabError && (
               <BacktestRebalanceLogTable items={rebalanceLogs} loading={loadingLogs} />
             )}
 
@@ -416,7 +437,9 @@ export function BacktestRunDetailView() {
             )}
 
             {/* Advanced Analysis */}
-            {tab === 'advanced' && runId && <BacktestAdvancedAnalysisTab runId={runId} />}
+            {tab === 'advanced' && runId && (
+              <BacktestAdvancedAnalysisTab runId={runId} strategyType={detail.strategyType} />
+            )}
           </Card>
         </Box>
       )}
@@ -431,6 +454,7 @@ export function BacktestRunDetailView() {
 
       <BacktestApplyPortfolioDialog
         open={applyDialogOpen}
+        initialCapital={detail.initialCapital}
         onClose={() => setApplyDialogOpen(false)}
         runId={runId ?? ''}
         onSuccess={(_, name) => setApplySnackbar(`已成功导入组合「${name}」`)}

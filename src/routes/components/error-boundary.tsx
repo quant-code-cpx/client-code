@@ -1,11 +1,8 @@
-import type { Theme, CSSObject } from '@mui/material/styles';
-
-import { varAlpha } from 'minimal-shared/utils';
 import { useRouteError, isRouteErrorResponse } from 'react-router';
 
-import GlobalStyles from '@mui/material/GlobalStyles';
-
-// ----------------------------------------------------------------------
+import Box from '@mui/material/Box';
+import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 
 type ErrorBoundaryProps = {
   /** 仅用于本地排障；生产环境默认不输出异常细节。 */
@@ -15,20 +12,34 @@ type ErrorBoundaryProps = {
 export function ErrorBoundary({ showDetails = import.meta.env.DEV }: ErrorBoundaryProps) {
   const error = useRouteError();
 
+  // 根路由失败时 App 及其主题已卸载。此处只用 MUI 默认主题同样提供的样式。
   return (
-    <>
-      {inputGlobalStyles()}
-
-      <div className={errorBoundaryClasses.root}>
-        <div className={errorBoundaryClasses.container}>
-          {renderErrorMessage(error, showDetails)}
-        </div>
-      </div>
-    </>
+    <Box
+      component="main"
+      sx={{
+        maxWidth: 'md',
+        mx: 'auto',
+        mt: '10vh',
+        p: 3,
+        typography: 'body1',
+        color: 'text.primary',
+        bgcolor: 'background.paper',
+        borderRadius: 2,
+        '& h1': { typography: 'h5', m: 0 },
+        '& pre': { overflow: 'auto', p: 2, bgcolor: 'action.hover', borderRadius: 1 },
+        '& p': { overflowWrap: 'anywhere' },
+      }}
+    >
+      <div role="alert">{renderErrorMessage(error, showDetails)}</div>
+      <Stack direction="row" spacing={1.5} sx={{ mt: 2 }}>
+        <Button variant="contained" onClick={() => window.location.reload()}>
+          重新加载
+        </Button>
+        <Button href={import.meta.env.BASE_URL}>返回首页</Button>
+      </Stack>
+    </Box>
   );
 }
-
-// ----------------------------------------------------------------------
 
 function parseStackTrace(stack?: string) {
   if (!stack) return { filePath: null, functionName: null };
@@ -58,7 +69,9 @@ function renderErrorMessage(error: unknown, showDetails: boolean) {
         <h1 className={errorBoundaryClasses.title}>
           {error.status}: {error.statusText}
         </h1>
-        <p className={errorBoundaryClasses.message}>{error.data}</p>
+        <p className={errorBoundaryClasses.message}>
+          {typeof error.data === 'string' ? error.data : error.statusText}
+        </p>
       </>
     );
   }
@@ -101,95 +114,8 @@ function renderErrorMessage(error: unknown, showDetails: boolean) {
 // ----------------------------------------------------------------------
 
 const errorBoundaryClasses = {
-  root: 'error-boundary-root',
-  container: 'error-boundary-container',
   title: 'error-boundary-title',
   details: 'error-boundary-details',
   message: 'error-boundary-message',
   filePath: 'error-boundary-file-path',
 };
-
-const rootStyles = (theme: Theme): CSSObject => ({
-  display: 'flex',
-  flex: '1 1 auto',
-  alignItems: 'center',
-  padding: '10vh 15px 0',
-  flexDirection: 'column',
-  fontFamily: theme.typography.fontFamily,
-});
-
-const contentStyles = (theme: Theme): CSSObject => ({
-  gap: 24,
-  padding: 20,
-  width: '100%',
-  maxWidth: 960,
-  display: 'flex',
-  borderRadius: 8,
-  flexDirection: 'column',
-  backgroundColor: theme.vars.palette.background.paper,
-});
-
-const titleStyles = (theme: Theme): CSSObject => ({
-  margin: 0,
-  lineHeight: 1.2,
-  fontSize: theme.typography.pxToRem(20),
-  fontWeight: theme.typography.fontWeightBold,
-});
-
-const messageStyles = (theme: Theme): CSSObject => ({
-  margin: 0,
-  lineHeight: 1.5,
-  padding: '12px 16px',
-  whiteSpace: 'pre-wrap',
-  color: theme.vars.palette.error.dark,
-  fontSize: theme.typography.pxToRem(14),
-  fontFamily: theme.typography.fontFamily,
-  backgroundColor: varAlpha(theme.vars.palette.error.mainChannel, 0.12),
-  borderLeft: `2px solid ${theme.vars.palette.error.main}`,
-  fontWeight: theme.typography.fontWeightBold,
-  ...theme.applyStyles('dark', {
-    color: theme.vars.palette.error.light,
-    backgroundColor: varAlpha(theme.vars.palette.error.mainChannel, 0.16),
-  }),
-});
-
-const detailsStyles = (theme: Theme): CSSObject => ({
-  margin: 0,
-  padding: 16,
-  lineHeight: 1.5,
-  overflow: 'auto',
-  borderRadius: 'inherit',
-  color: theme.vars.palette.warning.dark,
-  fontFamily: theme.typography.fontFamily,
-  backgroundColor: theme.vars.palette.background.neutral,
-  ...theme.applyStyles('dark', {
-    color: theme.vars.palette.warning.light,
-  }),
-});
-
-const filePathStyles = (theme: Theme): CSSObject => ({
-  marginTop: 0,
-  color: theme.vars.palette.info.dark,
-  fontFamily: theme.typography.fontFamily,
-  ...theme.applyStyles('dark', {
-    color: theme.vars.palette.info.light,
-  }),
-});
-
-const inputGlobalStyles = () => (
-  <GlobalStyles
-    styles={(theme) => ({
-      body: {
-        margin: 0,
-        color: theme.vars.palette.text.primary,
-        backgroundColor: theme.vars.palette.background.default,
-        [`& .${errorBoundaryClasses.root}`]: rootStyles(theme),
-        [`& .${errorBoundaryClasses.container}`]: contentStyles(theme),
-        [`& .${errorBoundaryClasses.title}`]: titleStyles(theme),
-        [`& .${errorBoundaryClasses.message}`]: messageStyles(theme),
-        [`& .${errorBoundaryClasses.filePath}`]: filePathStyles(theme),
-        [`& .${errorBoundaryClasses.details}`]: detailsStyles(theme),
-      },
-    })}
-  />
-);

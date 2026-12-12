@@ -61,7 +61,7 @@ export type FactorDef = {
   id: string;
   name: string;
   label: string;
-  description?: string;
+  description?: string | null;
   category: FactorCategory;
   sourceType: FactorSourceType;
   isBuiltin: boolean;
@@ -85,6 +85,17 @@ export type FactorDef = {
   topRelated?: FactorRelatedItem[];
   /** 被引用次数（BE-8） */
   usageCount?: number;
+};
+
+// 列表不含表达式，编辑只能使用详情接口取回的内容。
+export type FactorDetail = FactorDef & {
+  expression: string | null;
+  sourceTable?: string | null;
+  sourceField?: string | null;
+  params?: unknown;
+  sortOrder?: number;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type FactorCategoryGroup = {
@@ -111,10 +122,10 @@ export type FactorLibraryRequest = {
   category?: FactorCategory;
   enabledOnly?: boolean;
   sourceType?: FactorSourceType;
-  status?: FactorStatus;
+  status?: 'HEALTHY' | 'STALE' | 'MISSING';
   icMin?: number;
   coverageMin?: number;
-  sortBy?: 'ir' | 'ic10d' | 'coverage' | 'lastComputeDate' | 'name';
+  sortBy?: 'name' | 'category' | 'sortOrder' | 'coverageRate' | 'latestDate';
   sortOrder?: 'asc' | 'desc';
 };
 
@@ -335,27 +346,19 @@ export type ScreeningItem = {
   latestQuoteDate?: string | null;
 };
 
-/** 单条条件命中漏斗（BE-3） */
 export type FactorScreeningConditionPassCount = {
   factorName: string;
   operator: FactorConditionOperator;
-  beforeCount: number;
+  /** 单独满足本项的股票数。 */
   passCount: number;
-  missingCount: number;
-  afterCount: number;
-  /** 后端返回 percent 类型条件的实际阈值（数值或字符串） */
-  threshold?: number | string | null;
+  /** 截至本项满足全部条件的股票数。 */
+  remainingCount: number;
 };
-
-/** 结果摘要（BE-2） */
 export type FactorScreeningSummary = {
-  universeCount: number;
+  universeSize: number;
   matchedCount: number;
-  matchedRate: number;
-  missingRate: number;
-  asOfTradeDate: string;
-  dataFreshness?: 'FRESH' | 'STALE' | 'NEVER';
-  executionMs?: number;
+  returnedCount: number;
+  pageCount: number;
 };
 
 /** 行业分布桶 */
@@ -399,7 +402,7 @@ export type FactorScreeningTradeConstraints = {
 
 export type FactorScreeningResult = {
   tradeDate: string;
-  universe?: string;
+  universe?: string | null;
   total: number;
   page: number;
   pageSize: number;
@@ -420,18 +423,46 @@ export type FactorScreeningResult = {
 
 // ─── API 方法定义 ────────────────────────────────────────────────
 
+function withSnapshotSummary(factor: FactorDef): FactorDef {
+  const { coverageRate, latestDate, staleDays } = factor;
+  if (coverageRate === undefined && latestDate === undefined && staleDays === undefined)
+    return factor;
+  // 服务端明确返回 null 时不可回退到历史摘要，缺失字段才沿用原摘要。
+  return {
+    ...factor,
+    summary: {
+      ...factor.summary,
+      ...(coverageRate !== undefined && { coverage: coverageRate }),
+      ...(latestDate !== undefined && { lastComputeDate: latestDate }),
+      ...(staleDays !== undefined && { latencyDays: staleDays }),
+    },
+  };
+}
+
 export const factorApi = {
   /** 获取因子库（按分类分组） */
-  library: (params: FactorLibraryRequest = {}): Promise<FactorLibraryResult> =>
-    apiClient.post('/api/factor/library', params),
+  library: async (
+    params: FactorLibraryRequest = {},
+    signal?: AbortSignal
+  ): Promise<FactorLibraryResult> => {
+    const result = await apiClient.post<FactorLibraryResult>(
+      '/api/factor/library',
+      params,
+      ...(signal ? [signal] : [])
+    );
+    if (!Array.isArray(result?.categories)) throw new Error('因子库响应缺少分类数据');
+    return {
+      ...result,
+      categories: result.categories.map((category) => ({
+        ...category,
+        factors: category.factors.map(withSnapshotSummary),
+      })),
+    };
+  },
 
   /** 获取单个因子详情 */
-  detail: (
-    factorName: string,
-    signal?: AbortSignal
-  ): Promise<
-    FactorDef & { stats?: FactorValuesSummary & { latestDate: string; coverage: number } }
-  > => apiClient.post('/api/factor/detail', { factorName }, signal),
+  detail: (factorName: string, signal?: AbortSignal): Promise<FactorDetail> =>
+    apiClient.post('/api/factor/detail', { factorName }, signal),
 
   /** 获取因子截面值（带分页） */
   values: (params: {
@@ -499,18 +530,6 @@ export const factorApi = {
     sortOrder?: 'asc' | 'desc';
     page?: number;
     pageSize?: number;
-    /** 综合分配置（BE-8） */
-    scoreConfig?: FactorScoreConfig;
-    /** 交易约束（Q6） */
-    tradeConstraints?: FactorScreeningTradeConstraints;
-    /** 是否要求后端返回 summary（BE-2） */
-    withSummary?: boolean;
-    /** 是否要求后端返回 conditionPassCounts（BE-3） */
-    withConditionPassCounts?: boolean;
-    /** 是否要求后端返回 diagnostics（BE-9） */
-    withDiagnostics?: boolean;
-    /** 复用条件快照（分页 / 回测共享，BE-6） */
-    requestId?: string;
   }): Promise<FactorScreeningResult> => apiClient.post('/api/factor/screening', params),
 };
 
@@ -535,8 +554,10 @@ export type SaveAsStrategyRequest = {
 
 export type SaveAsStrategyResponse = {
   strategyId: string;
-  strategyName: string;
-  version: number;
+  name: string;
+  strategyType: string;
+  strategyConfig: Record<string, unknown>;
+  backtestDefaults: Record<string, unknown>;
   createdAt: string;
 };
 
@@ -549,55 +570,21 @@ export type FactorOptimizationRequest = {
   riskAversionLambda?: number;
   maxWeight?: number;
   minWeight?: number;
-  enableLeverageConstraint?: boolean;
-  /** BE-4：协方差估计方式，未上线前下拉灰显 */
-  covMethod?: 'sample' | 'ledoit_wolf' | 'ewma';
-  /** BE-3：基准指数代码，用于 alpha/beta/TE */
-  benchmarkCode?: string;
-};
-
-export type OptimizationWeightItem = {
-  tsCode: string;
-  stockName: string | null;
-  weight: number;
-};
-
-export type SectorExposureItem = {
-  industry: string;
-  weight: number;
-};
-
-export type RiskContributionItem = {
-  tsCode: string;
-  /** 边际风险贡献（绝对值） */
-  mrc: number;
-  /** 占总风险比例 ∈[0,1] */
-  pct: number;
-};
-
-export type BenchmarkComparison = {
-  benchmarkCode: string;
-  alpha: number | null;
-  beta: number | null;
-  trackingError: number | null;
 };
 
 export type FactorOptimizationResponse = {
-  mode: OptimizationMode;
-  weights: OptimizationWeightItem[];
-  expectedReturn: number | null;
-  expectedVolatility: number | null;
-  sharpeRatio: number | null;
-  /** BE-3 */
-  sectorExposure?: SectorExposureItem[];
-  /** BE-3 */
-  riskContribution?: RiskContributionItem[];
-  /** BE-3 */
-  benchmarkComparison?: BenchmarkComparison;
-  /** BE-3：被剔除的样本（停牌过多等） */
-  excludedTsCodes?: Array<{ tsCode: string; reason: string }>;
-  /** BE-4：实际使用的协方差估计方式 */
-  covMethodUsed?: string;
+  weights: Array<{ tsCode: string; weight: number }>;
+  portfolioMetrics: {
+    expectedReturn: number | null;
+    volatility: number | null;
+    sharpe: number | null;
+    diversificationRatio: number | null;
+    effectiveN: number | null;
+  };
+  shrinkageIntensity: number | null;
+  converged: boolean;
+  iterations: number;
+  strategyId?: string;
 };
 
 // ─── 保存为策略 / 优化 API ────────────────────────────────────
@@ -686,12 +673,7 @@ export type FactorBacktestSubmitRequest = {
   name?: string;
 };
 
-export type FactorBacktestSubmitResponse = {
-  runId: string;
-  factorName: string;
-  status: string;
-  createdAt: string;
-};
+export type FactorBacktestSubmitResponse = { runId: string; jobId: string; status: string };
 
 export type FactorAttributionRequest = {
   /** Controller DTO 字段名；服务层再映射为 backtestId。 */
@@ -701,18 +683,17 @@ export type FactorAttributionRequest = {
 
 export type FactorAttributionItem = {
   factorName: string;
-  factorLabel: string;
-  allocation: number;
-  selection: number;
-  interaction: number;
-  total: number;
+  label: string;
+  avgExposure: number;
+  returnContribution: number;
+  contributionPct: number;
 };
-
 export type FactorAttributionResponse = {
-  runId: string;
-  benchmarkTsCode: string;
-  totalExcess: number;
-  items: FactorAttributionItem[];
+  backtestId: string;
+  totalReturn: number;
+  factorContributions: FactorAttributionItem[];
+  residualReturn: number;
+  residualPct: number;
 };
 
 // ─── 高级分析类型 ─────────────────────────────────────────────
@@ -721,18 +702,19 @@ export type OrthogonalizeRequest = {
   factorNames: string[];
   tradeDate: string;
   universe?: string;
-  /** 'gram-schmidt' 见 BE-1，未上线前下拉灰显 */
-  method?: 'regression' | 'symmetric' | 'gram-schmidt';
+  method?: 'regression' | 'symmetric';
 };
 
+type FactorCorrelationMatrix = { factors: string[]; matrix: number[][] };
 export type OrthogonalizeResult = {
   tradeDate: string;
-  method: string;
-  factors: string[];
-  correlationBefore: number[][];
-  correlationAfter: number[][];
-  /** BE-1：每个因子在正交化后保留下来的方差占比 ∈[0,1] */
-  residualVarianceRatio?: number[];
+  method: 'regression' | 'symmetric';
+  originalCorrelation: FactorCorrelationMatrix;
+  orthogonalCorrelation: FactorCorrelationMatrix;
+  factorValues: {
+    stockCount: number;
+    factors: Record<string, Array<{ tsCode: string; value: number }>>;
+  };
 };
 
 export type FamaMacBethRequest = {
@@ -741,37 +723,24 @@ export type FamaMacBethRequest = {
   endDate: string;
   universe?: string;
   forwardDays?: number;
-  /** BE-2：Newey-West lag；0 走 OLS-t，缺省走 forwardDays */
-  neweyWestLag?: number;
 };
 
 export type FamaMacBethFactorResult = {
   factorName: string;
-  factorLabel: string;
-  avgCoeff: number;
+  label: string;
+  avgPremium: number;
   tStat: number;
   pValue: number;
   significant: boolean;
-  /** BE-2 */
-  tStatNW?: number | null;
-  /** BE-2 */
-  pValueNW?: number | null;
-};
-
-export type FamaMacBethSeriesPoint = {
-  date: string;
-  rSquared: number;
-  coeffs: Record<string, number>;
 };
 
 export type FamaMacBethResponse = {
   startDate: string;
   endDate: string;
   forwardDays: number;
-  rSquaredMean: number;
-  factors: FamaMacBethFactorResult[];
-  /** BE-2：每个截面交易日的 R² 与系数序列 */
-  seriesPerDate?: FamaMacBethSeriesPoint[];
+  avgR2: number;
+  results: FamaMacBethFactorResult[];
+  r2Series: Array<{ tradeDate: string; r2: number }>;
 };
 
 // ─── Admin 类型 ───────────────────────────────────────────────
@@ -788,10 +757,6 @@ export type AdminPrecomputeResponse = {
   factorsFailed: number;
   totalRows: number;
   elapsedMs: number;
-  /** 兼容旧面板；管理 v3 不消费异步任务字段。 */
-  jobId?: string;
-  status?: string;
-  message?: string;
 };
 
 export type AdminBackfillRequest = {
@@ -802,17 +767,32 @@ export type AdminBackfillRequest = {
   skipExisting?: boolean;
 };
 
-export type AdminBackfillResponse = {
+export type AdminBackfillResult = {
   startDate: string;
   endDate: string;
   datesProcessed: number;
   datesSkipped: number;
   totalRows: number;
   elapsedMs: number;
-  /** 兼容旧面板；管理 v3 不消费异步任务字段。 */
-  jobId?: string;
-  status?: string;
-  message?: string;
+};
+type BackfillStatus =
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCEL_REQUESTED'
+  | 'CANCELLED';
+export type AdminBackfillResponse = {
+  jobId: string;
+  status: BackfillStatus;
+  deduplicated: boolean;
+};
+export type AdminBackfillJob = {
+  jobId: string;
+  status: BackfillStatus;
+  progress: number;
+  result?: AdminBackfillResult | null;
+  failedReason?: string | null;
 };
 
 /** BE-5 扩展：状态表 item 增加运维字段 */
@@ -981,26 +961,46 @@ export function getFactorAttribution(dto: FactorAttributionRequest) {
 
 // ─── 高级分析 API ─────────────────────────────────────────────
 
-export function orthogonalizeFactors(dto: OrthogonalizeRequest) {
-  return apiClient.post<OrthogonalizeResult>('/api/factor/analysis/orthogonalize', dto);
+// 样本不足时这两个分析接口以成功响应返回业务错误。
+export async function orthogonalizeFactors(dto: OrthogonalizeRequest) {
+  const result = await apiClient.post<OrthogonalizeResult | { error: string }>(
+    '/api/factor/analysis/orthogonalize',
+    dto
+  );
+  if ('error' in result) throw new Error(result.error);
+  return result;
 }
 
-export function famaMacBeth(dto: FamaMacBethRequest) {
-  return apiClient.post<FamaMacBethResponse>('/api/factor/analysis/fama-macbeth', dto);
+export async function famaMacBeth(dto: FamaMacBethRequest) {
+  const result = await apiClient.post<FamaMacBethResponse | { error: string }>(
+    '/api/factor/analysis/fama-macbeth',
+    dto
+  );
+  if ('error' in result) throw new Error(result.error);
+  return result;
 }
 
 // ─── Admin API ────────────────────────────────────────────────
 
 export function adminPrecompute(dto: AdminPrecomputeRequest) {
-  return apiClient.post<AdminPrecomputeResponse>('/api/factor/admin/precompute', dto);
+  return apiClient.post<AdminPrecomputeResponse | null>('/api/factor/admin/precompute', dto);
 }
 
 export function adminBackfill(dto: AdminBackfillRequest) {
   return apiClient.post<AdminBackfillResponse>('/api/factor/admin/backfill', dto);
 }
 
-export async function adminPrecomputeStatus(): Promise<AdminPrecomputeStatusResponse> {
-  const raw = await apiClient.post<unknown>('/api/factor/admin/precompute/status', {});
+export function getBackfillJob(jobId: string) {
+  return apiClient.post<AdminBackfillJob>('/api/factor/admin/backfill/status', { jobId });
+}
+export async function adminPrecomputeStatus(
+  signal?: AbortSignal
+): Promise<AdminPrecomputeStatusResponse> {
+  const raw = await apiClient.post<unknown>(
+    '/api/factor/admin/precompute/status',
+    {},
+    ...(signal ? [signal] : [])
+  );
   const obj = (raw ?? {}) as Record<string, unknown>;
   const targetTradeDate =
     typeof obj.latestTradeDate === 'string' && /^\d{8}$/.test(obj.latestTradeDate)

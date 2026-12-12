@@ -1,5 +1,9 @@
+import type { Dayjs } from 'dayjs';
 import type { StockChartItem } from 'src/api/stock';
-import type { TodayTimelineResponse } from 'stock-sdk';
+import type { TodayTimelineResponse } from 'src/api/stock-realtime';
+
+import { parseTradeDate } from 'src/utils/format-time';
+import { getShanghaiMarketTime } from 'src/utils/market-calendar';
 
 import type { MarketKLineData, MarketDataResult } from './market-kline.types';
 
@@ -32,38 +36,29 @@ export function calculatePriceChange(
   return { amount, percent: (amount / preClose) * 100 };
 }
 
-function dateParts(value: string): [number, number, number] | null {
-  const match = value.match(/^(\d{4})-?(\d{2})-?(\d{2})/);
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const candidate = new Date(Date.UTC(year, month - 1, day));
-
-  if (
-    candidate.getUTCFullYear() !== year ||
-    candidate.getUTCMonth() !== month - 1 ||
-    candidate.getUTCDate() !== day
-  ) {
-    return null;
-  }
-
-  return [year, month, day];
+function shanghaiMidnight(date: Dayjs) {
+  return Date.UTC(date.year(), date.month(), date.date()) - SHANGHAI_OFFSET_MS;
 }
 
 export function toShanghaiTimestamp(tradeDate: string): number | null {
-  const parts = dateParts(tradeDate);
-  if (!parts) return null;
-  const [year, month, day] = parts;
-  return Date.UTC(year, month - 1, day) - SHANGHAI_OFFSET_MS;
+  const date = parseTradeDate(tradeDate);
+  return date ? shanghaiMidnight(date) : null;
 }
 
-function canonicalTradeDate(value: string): string | null {
-  const parts = dateParts(value);
-  if (!parts) return null;
-  const [year, month, day] = parts;
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+/** 以后到的有效数据为准，先排序去重，分时累计值再按相邻分钟做差。 */
+function chronological<T extends { timestamp: number }>(
+  items: T[],
+  reconcile?: (earlier: T, later: T) => T
+) {
+  const unique = new Map<number, T>();
+  for (const item of items) {
+    const previous = unique.get(item.timestamp);
+    unique.set(item.timestamp, previous && reconcile ? reconcile(previous, item) : item);
+  }
+  return {
+    bars: [...unique.values()].sort((a, b) => a.timestamp - b.timestamp),
+    duplicateCount: items.length - unique.size,
+  };
 }
 
 function isValidOhlc(open: number, high: number, low: number, close: number): boolean {
@@ -84,22 +79,37 @@ export function aShareTimelineSlotIndex(time: string): number | null {
   return null;
 }
 
+// 引擎对首末数据之外的空白槽逐分钟推算。只修正这些刻度，真实行情时间保持不变。
+export function timelineAxisTimestamp(timestamp: number, bars: MarketKLineData[]): number | null {
+  const first = bars[0];
+  const last = bars.at(-1);
+  if (!last || (timestamp >= first.timestamp && timestamp <= last.timestamp)) return timestamp;
+  const anchor = timestamp < first.timestamp ? first : last;
+  const slot = aShareTimelineSlotIndex(anchor.time ?? '');
+  if (slot == null) return timestamp;
+  const target = slot + Math.round((timestamp - anchor.timestamp) / 60_000);
+  if (target < 0 || target >= A_SHARE_TIMELINE_SLOT_COUNT) return null;
+
+  const morningEnd = MORNING_CLOSE_MINUTES - MORNING_OPEN_MINUTES;
+  const breakDuration = (AFTERNOON_OPEN_MINUTES - MORNING_CLOSE_MINUTES - 1) * 60_000;
+  if (slot <= morningEnd && target > morningEnd) return timestamp + breakDuration;
+  if (slot > morningEnd && target <= morningEnd) return timestamp - breakDuration;
+  return timestamp;
+}
+
 export function normalizeStockChartItems(items: StockChartItem[]): MarketDataResult {
-  const byTimestamp = new Map<number, MarketKLineData>();
+  const valid: MarketKLineData[] = [];
   let rejectedCount = 0;
-  let duplicateCount = 0;
 
   items.forEach((item) => {
-    const tradeDate = canonicalTradeDate(item.tradeDate);
-    const timestamp = tradeDate ? toShanghaiTimestamp(tradeDate) : null;
+    const date = parseTradeDate(item.tradeDate);
     const open = finiteNumber(item.open);
     const high = finiteNumber(item.high);
     const low = finiteNumber(item.low);
     const close = finiteNumber(item.close);
 
     if (
-      tradeDate == null ||
-      timestamp == null ||
+      date == null ||
       open == null ||
       high == null ||
       low == null ||
@@ -110,8 +120,6 @@ export function normalizeStockChartItems(items: StockChartItem[]): MarketDataRes
       return;
     }
 
-    if (byTimestamp.has(timestamp)) duplicateCount += 1;
-
     const volumeHands = finiteNumber(item.vol);
     const amountThousands = finiteNumber(item.amount);
     const pctChg = finiteNumber(item.pctChg);
@@ -120,9 +128,9 @@ export function normalizeStockChartItems(items: StockChartItem[]): MarketDataRes
     const ma20 = finiteNumber(item.ma20);
     const ma60 = finiteNumber(item.ma60);
 
-    byTimestamp.set(timestamp, {
-      timestamp,
-      tradeDate,
+    valid.push({
+      timestamp: shanghaiMidnight(date),
+      tradeDate: date.format('YYYY-MM-DD'),
       open,
       high,
       low,
@@ -137,81 +145,65 @@ export function normalizeStockChartItems(items: StockChartItem[]): MarketDataRes
     });
   });
 
-  return {
-    bars: [...byTimestamp.values()].sort((a, b) => a.timestamp - b.timestamp),
-    rejectedCount,
-    duplicateCount,
-  };
+  return { ...chronological(valid), rejectedCount };
 }
 
 export function normalizeTodayTimeline(response: TodayTimelineResponse): MarketDataResult {
-  const byTimestamp = new Map<number, MarketKLineData>();
-  const tradeDate = canonicalTradeDate(response.date) ?? response.date;
+  const tradeDate = parseTradeDate(response.date)?.format('YYYY-MM-DD');
+  if (!tradeDate) return { bars: [], rejectedCount: response.data.length, duplicateCount: 0 };
+
   const preClose = finiteNumber(response.preClose);
   let rejectedCount = 0;
-  let duplicateCount = 0;
-  let previousVolume: number | null = null;
-  let previousAmount: number | null = null;
-
-  response.data.forEach((point) => {
-    if (aShareTimelineSlotIndex(point.time) == null) return;
-
-    const timestamp = finiteNumber(point.timestamp);
-    const price = finiteNumber(point.price);
-    const avgPrice = finiteNumber(point.avgPrice);
-    const cumulativeVolume = finiteNumber(point.volume);
-    const cumulativeAmount = finiteNumber(point.amount);
-
-    if (timestamp == null || price == null || price <= 0) {
+  const valid = response.data.filter((point) => {
+    if (aShareTimelineSlotIndex(point.time) == null) return false;
+    if (!Number.isFinite(point.timestamp) || !Number.isFinite(point.price) || point.price <= 0) {
       rejectedCount += 1;
-      return;
+      return false;
     }
-
-    if (byTimestamp.has(timestamp)) duplicateCount += 1;
-
-    const volume =
-      cumulativeVolume == null || previousVolume == null
-        ? 0
-        : Math.max(0, cumulativeVolume - previousVolume);
-    const turnover =
-      cumulativeAmount == null || previousAmount == null
-        ? 0
-        : Math.max(0, cumulativeAmount - previousAmount);
-
-    byTimestamp.set(timestamp, {
-      timestamp,
+    return true;
+  });
+  // 同一分钟可能只更正量或额，非有限的累计值不能覆盖这分钟已收到的有效值。
+  const { bars: points, duplicateCount } = chronological(valid, (earlier, later) => ({
+    ...later,
+    volume: finiteNumber(later.volume) ?? earlier.volume,
+    amount: finiteNumber(later.amount) ?? earlier.amount,
+  }));
+  const bars = points.map((point, index) => {
+    const previous = points[index - 1];
+    const price = point.price;
+    const avgPrice = finiteNumber(point.avgPrice);
+    const volume = periodDelta(point.volume, previous?.volume, index);
+    const turnover = periodDelta(point.amount, previous?.amount, index);
+    return {
+      timestamp: point.timestamp,
       tradeDate,
       time: point.time,
       open: price,
       high: price,
       low: price,
       close: price,
-      volume,
-      volumeHands: volume / 100,
-      turnover,
-      amountThousands: turnover / 1000,
+      ...(volume == null ? {} : { volume, volumeHands: volume / 100 }),
+      ...(turnover == null ? {} : { turnover, amountThousands: turnover / 1000 }),
       ...(preClose == null ? {} : { preClose }),
       ...(avgPrice == null ? {} : { avgPrice }),
-    });
-
-    if (cumulativeVolume != null) previousVolume = cumulativeVolume;
-    if (cumulativeAmount != null) previousAmount = cumulativeAmount;
+    };
   });
 
-  return {
-    bars: [...byTimestamp.values()].sort((a, b) => a.timestamp - b.timestamp),
-    rejectedCount,
-    duplicateCount,
-  };
+  return { bars, rejectedCount, duplicateCount };
+}
+
+function periodDelta(current: number, previous: number | undefined, index: number) {
+  if (!Number.isFinite(current)) return null;
+  if (index === 0) return 0;
+  if (previous == null || !Number.isFinite(previous)) return null;
+  return Math.max(0, current - previous);
 }
 
 export function mergeMarketBars(
   current: MarketKLineData[],
   incoming: MarketKLineData[]
 ): MarketKLineData[] {
-  const byTimestamp = new Map(current.map((bar) => [bar.timestamp, bar]));
-  incoming.forEach((bar) => byTimestamp.set(bar.timestamp, bar));
-  return [...byTimestamp.values()].sort((a, b) => a.timestamp - b.timestamp);
+  return chronological([...current, ...incoming]).bars;
 }
 
 export function previousShanghaiTradeDate(timestamp: number): string {
@@ -224,21 +216,11 @@ export function previousShanghaiTradeDate(timestamp: number): string {
 }
 
 export function isAShareTradingSession(now = new Date()): boolean {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Shanghai',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(now);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value ?? '';
-  const weekday = part('weekday');
-  if (weekday === 'Sat' || weekday === 'Sun') return false;
+  const { minutes, isTradingDay } = getShanghaiMarketTime(now);
+  if (isTradingDay === false) return false;
 
-  const minutes = Number(part('hour')) * 60 + Number(part('minute'));
   return (
-    (minutes >= 9 * 60 + 30 && minutes <= 11 * 60 + 30) ||
-    (minutes >= 13 * 60 && minutes <= 15 * 60 + 30)
+    (minutes >= MORNING_OPEN_MINUTES && minutes <= MORNING_CLOSE_MINUTES) ||
+    (minutes >= AFTERNOON_OPEN_MINUTES && minutes <= AFTERNOON_CLOSE_MINUTES)
   );
 }

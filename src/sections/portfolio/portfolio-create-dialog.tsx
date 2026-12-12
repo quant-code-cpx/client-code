@@ -11,6 +11,8 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
+import { parsePortfolioAmount } from './portfolio-amount';
+
 // ----------------------------------------------------------------------
 
 interface PortfolioCreateDialogProps {
@@ -45,9 +47,9 @@ export function PortfolioCreateDialog({
       setError('请输入组合名称');
       return;
     }
-    const cash = parseFloat(initialCash);
-    if (Number.isNaN(cash) || cash < 0) {
-      setError('初始资金不能为负数');
+    const cash = parsePortfolioAmount(initialCash);
+    if (cash === null) {
+      setError(Number(initialCash) < 0 ? '初始资金不能为负数' : '请输入初始资金，最多 4 位小数');
       return;
     }
     setError('');
@@ -89,7 +91,7 @@ export function PortfolioCreateDialog({
             type="number"
             value={initialCash}
             onChange={(e) => setInitialCash(e.target.value)}
-            slotProps={{ htmlInput: { min: 0, step: 10000 } }}
+            slotProps={{ htmlInput: { min: 0, step: 0.0001 } }}
             disabled={submitting}
           />
         </Box>

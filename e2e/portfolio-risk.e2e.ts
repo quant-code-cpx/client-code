@@ -1,524 +1,198 @@
-import { test, expect } from './fixtures/auth.fixture';
-import { waitForPageReady } from './helpers/wait-helpers';
+import type { Page, Locator } from '@playwright/test';
 
-/** Wait time after a UI action (e.g. tab switch, dialog open) for content to render */
-const UI_UPDATE_WAIT_MS = 500;
+import { readSample } from './fixtures/mock-data';
+import {
+  test,
+  seed,
+  expect,
+  unrelated,
+  expectPost,
+  withCleanup,
+} from './fixtures/portfolio.fixture';
 
-// 流程 5：组合管理 → 风险监控
+async function createAndOpen(page: Page, name: string, created: Set<string>) {
+  await page.goto('/portfolio');
+  await expect(page.getByText(unrelated.name, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '新建组合', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: /组合名称/ }).fill(name);
+  await dialog.getByRole('spinbutton', { name: '初始资金' }).fill('250000');
+  const body = await expectPost(page, '/api/portfolio/create', () =>
+    dialog.getByRole('button', { name: '创建' }).click()
+  );
+  expect(body).toEqual({ name, initialCash: 250000 });
+  const link = page.getByRole('link', { name: '查看投资组合 ' + name + ' 的详情' });
+  await expect(link).toBeVisible();
+  expect(created.size).toBe(1);
+  const [portfolioId] = created;
+  await expect(link).toHaveAttribute('href', '/portfolio/' + portfolioId);
+  const query = await expectPost(page, '/api/portfolio/detail', () => link.click());
+  expect(query).toEqual({ portfolioId });
+  await expect(page.getByText('暂无持仓数据')).toBeVisible();
+  return portfolioId;
+}
 
-const TEST_PORTFOLIO_NAME = `[E2E] 测试组合 ${Date.now()}`;
+test('新建后从列表进入空组合，结束时自动清理', async ({ page, portfolio }) => {
+  await createAndOpen(page, portfolio.name, portfolio.created);
+  await expect(page.getByText(portfolio.name, { exact: true })).toBeVisible();
+});
 
-test.describe('组合管理 → 风险监控', () => {
-  test.describe('组合列表 /portfolio', () => {
-    test('访问 /portfolio 展示组合列表', async ({ authedPage }) => {
-      await authedPage.goto('/portfolio');
-      await waitForPageReady(authedPage);
+test('从详情删除自己创建的组合，保留同名前缀的样本', async ({ page, portfolio }) => {
+  const portfolioId = await createAndOpen(page, portfolio.name, portfolio.created);
+  await page.getByRole('button', { name: '删除组合' }).click();
+  const body = await expectPost(page, '/api/portfolio/delete', () =>
+    page.getByRole('button', { name: '确认删除' }).click()
+  );
+  expect(body).toEqual({ portfolioId });
+  await expect(page.getByText(unrelated.name, { exact: true })).toBeVisible();
+  await expect(page.getByText(portfolio.name, { exact: true })).toHaveCount(0);
+  expect(portfolio.created.size).toBe(0);
+});
 
-      // 断言：页面包含组合列表内容或空状态
-      await expect(authedPage.locator('body')).toContainText(/组合|投资组合|暂无/, {
-        timeout: 15_000,
-      });
-    });
-
-    test('新建组合 → 填写信息 → 成功创建', async ({ authedPage }) => {
-      await authedPage.goto('/portfolio');
-      await waitForPageReady(authedPage);
-
-      // 点击新建组合按钮
-      const createBtn = authedPage
-        .getByRole('button', { name: /新建|创建|新增/ })
-        .first();
-      await expect(createBtn).toBeVisible({ timeout: 10_000 });
-      await createBtn.click();
-
-      // 填写组合名称
-      const nameInput = authedPage
-        .getByLabel(/名称|组合名/)
-        .or(authedPage.getByPlaceholder(/名称|组合名/))
-        .first();
-      await expect(nameInput).toBeVisible({ timeout: 5_000 });
-      await nameInput.fill(TEST_PORTFOLIO_NAME);
-
-      // 填写初始资金
-      const capitalInput = authedPage
-        .getByLabel(/资金|初始资金|本金/)
-        .or(authedPage.getByPlaceholder(/资金|初始资金/))
-        .first();
-      if (await capitalInput.isVisible({ timeout: 3_000 }).catch(() => false)) {
-        await capitalInput.fill('100000');
+test('并发用例中途异常时也各自清理，清理失败指出对应 ID 并继续尝试', async () => {
+  const records = new Set([unrelated.id]);
+  const outcomes = await Promise.allSettled(
+    ['first', 'second'].map((id) =>
+      withCleanup(
+        async ({ portfolioId }) => ({ success: records.delete(portfolioId) }),
+        async (created) => {
+          records.add(id);
+          created.add(id);
+          if (id === 'first') throw new Error('模拟创建后中断');
+        }
+      )
+    )
+  );
+  expect(outcomes.map((item) => item.status)).toEqual(['rejected', 'fulfilled']);
+  expect([...records]).toEqual([unrelated.id]);
+  const attempts: string[] = [];
+  await expect(
+    withCleanup(
+      async ({ portfolioId }) => {
+        attempts.push(portfolioId);
+        if (portfolioId === 'a') throw new Error('模拟异常');
+        return { success: false };
+      },
+      async (created) => {
+        created.add('a');
+        created.add('b');
       }
+    )
+  ).rejects.toThrow(/清理失败.*a.*模拟异常.*b.*删除未成功/);
+  expect(attempts).toEqual(['a', 'b']);
+});
 
-      // 提交
-      const submitBtn = authedPage
-        .getByRole('button', { name: /确认|提交|保存|创建/ })
-        .last();
-      await submitBtn.click();
+async function fillHolding(dialog: Locator, quantity: number, cost: number) {
+  await dialog.getByRole('spinbutton', { name: /持仓数量/ }).fill(String(quantity));
+  await dialog.getByRole('spinbutton', { name: /平均成本/ }).fill(String(cost));
+}
 
-      // 断言：新组合出现在列表中
-      await expect(authedPage.getByText(TEST_PORTFOLIO_NAME)).toBeVisible({ timeout: 10_000 });
-    });
-
-    test('点击组合 → 跳转到详情页', async ({ authedPage }) => {
-      await authedPage.goto('/portfolio');
-      await waitForPageReady(authedPage);
-
-      // 点击刚创建或第一个组合
-      const portfolioItem = authedPage
-        .getByText(TEST_PORTFOLIO_NAME)
-        .or(authedPage.locator('[class*="card"], [class*="Card"]').first())
-        .first();
-
-      if (await portfolioItem.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await portfolioItem.click();
-        await authedPage.waitForURL(/\/portfolio\//, { timeout: 10_000 });
-        expect(authedPage.url()).toMatch(/\/portfolio\//);
-      }
-    });
+test('持仓校正依次新增、编辑和移除，列表仅在写入后改变', async ({ page, api, portfolio }) => {
+  const portfolioId = await createAndOpen(page, portfolio.name, portfolio.created);
+  const stock = readSample('stock').search.data[0];
+  const holdingId = 'current-holding';
+  const holdings: typeof seed.detail.data.holdings = [];
+  const original = api.get('/api/portfolio/detail')!;
+  api.set('/api/portfolio/detail', (body) => ({ ...(original(body) as object), holdings }));
+  api.set('/api/stock/search', () => [stock]);
+  api.set('/api/portfolio/holding/add', ({ quantity, avgCost, tsCode }) => {
+    const row = {
+      ...seed.detail.data.holdings[0],
+      id: holdingId,
+      tsCode: String(tsCode),
+      stockName: stock.name,
+      quantity: Number(quantity),
+      avgCost: Number(avgCost),
+    };
+    holdings.push(row);
+    return row;
   });
-
-  test.describe('组合详情 — 持仓管理', () => {
-    let portfolioId: string;
-
-    test.beforeEach(async ({ authedPage }) => {
-      // 拦截组合列表 API，返回测试组合
-      await authedPage.route('**/api/portfolio/list', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: [
-              {
-                id: 'e2e-portfolio-001',
-                name: TEST_PORTFOLIO_NAME,
-                initialCapital: 100000,
-                totalValue: 100000,
-                totalPnl: 0,
-                totalPnlPct: 0,
-              },
-            ],
-          }),
-        })
-      );
-
-      // 拦截组合详情 API
-      await authedPage.route('**/api/portfolio/detail', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: {
-              id: 'e2e-portfolio-001',
-              name: TEST_PORTFOLIO_NAME,
-              initialCapital: 100000,
-              totalValue: 100000,
-              holdings: [],
-            },
-          }),
-        })
-      );
-
-      portfolioId = 'e2e-portfolio-001';
-    });
-
-    test('详情页展示持仓列表（初始为空）', async ({ authedPage }) => {
-      await authedPage.goto(`/portfolio/${portfolioId}`);
-      await waitForPageReady(authedPage);
-
-      // 断言：页面展示空状态或持仓区域
-      await expect(authedPage.locator('body')).toContainText(/暂无持仓|添加持仓|持仓/, {
-        timeout: 10_000,
-      });
-    });
-
-    test('添加持仓 → 持仓列表更新', async ({ authedPage }) => {
-      // 拦截添加持仓 API
-      await authedPage.route('**/api/portfolio/holding/add', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ code: 0, data: { id: 'holding-001' } }),
-        })
-      );
-      // 添加后再次请求详情，返回含有持仓的数据
-      let detailCallCount = 0;
-      await authedPage.route('**/api/portfolio/detail', (route) => {
-        detailCallCount += 1;
-        const holdings =
-          detailCallCount > 1
-            ? [
-                {
-                  id: 'holding-001',
-                  tsCode: '000001.SZ',
-                  name: '平安银行',
-                  quantity: 1000,
-                  avgCost: 10.0,
-                },
-              ]
-            : [];
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: {
-              id: portfolioId,
-              name: TEST_PORTFOLIO_NAME,
-              holdings,
-            },
-          }),
-        });
-      });
-
-      await authedPage.goto(`/portfolio/${portfolioId}`);
-      await waitForPageReady(authedPage);
-
-      // 点击添加持仓按钮
-      const addBtn = authedPage
-        .getByRole('button', { name: /添加持仓|新增持仓|添加/ })
-        .first();
-
-      if (await addBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await addBtn.click();
-
-        // 填写股票代码
-        const codeInput = authedPage
-          .getByLabel(/股票代码|代码/)
-          .or(authedPage.getByPlaceholder(/股票代码|搜索股票/))
-          .first();
-        if (await codeInput.isVisible({ timeout: 3_000 }).catch(() => false)) {
-          await codeInput.fill('000001.SZ');
-        }
-
-        // 填写数量
-        const qtyInput = authedPage
-          .getByLabel(/数量/)
-          .or(authedPage.getByPlaceholder(/数量/))
-          .first();
-        if (await qtyInput.isVisible({ timeout: 3_000 }).catch(() => false)) {
-          await qtyInput.fill('1000');
-        }
-
-        // 填写均价
-        const priceInput = authedPage
-          .getByLabel(/均价|成本/)
-          .or(authedPage.getByPlaceholder(/均价|价格/))
-          .first();
-        if (await priceInput.isVisible({ timeout: 3_000 }).catch(() => false)) {
-          await priceInput.fill('10.00');
-        }
-
-        // 提交
-        const confirmBtn = authedPage
-          .getByRole('button', { name: /确认|保存|提交/ })
-          .last();
-        await confirmBtn.click();
-
-        // 断言：持仓列表中出现平安银行
-        await expect(authedPage.getByText('平安银行')).toBeVisible({ timeout: 10_000 });
-      }
-    });
-
-    test('修改持仓 → 更新数量和均价', async ({ authedPage }) => {
-      // 拦截 API 返回有持仓的详情
-      await authedPage.route('**/api/portfolio/detail', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: {
-              id: portfolioId,
-              name: TEST_PORTFOLIO_NAME,
-              holdings: [
-                {
-                  id: 'holding-001',
-                  tsCode: '000001.SZ',
-                  name: '平安银行',
-                  quantity: 1000,
-                  avgCost: 10.0,
-                },
-              ],
-            },
-          }),
-        })
-      );
-      await authedPage.route('**/api/portfolio/holding/update', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ code: 0, data: {} }),
-        })
-      );
-
-      await authedPage.goto(`/portfolio/${portfolioId}`);
-      await waitForPageReady(authedPage);
-
-      // 点击编辑按钮
-      const editBtn = authedPage
-        .getByRole('button', { name: /编辑|修改/ })
-        .first();
-
-      if (await editBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await editBtn.click();
-
-        const qtyInput = authedPage
-          .getByLabel(/数量/)
-          .or(authedPage.getByPlaceholder(/数量/))
-          .first();
-        if (await qtyInput.isVisible({ timeout: 3_000 }).catch(() => false)) {
-          await qtyInput.clear();
-          await qtyInput.fill('2000');
-        }
-
-        const confirmBtn = authedPage
-          .getByRole('button', { name: /确认|保存/ })
-          .last();
-        await confirmBtn.click();
-
-        // 断言：数量更新为 2000
-        await expect(authedPage.locator('body')).toContainText('2000', { timeout: 8_000 });
-      }
-    });
-
-    test('删除持仓 → 持仓列表移除', async ({ authedPage }) => {
-      let deleteCount = 0;
-      await authedPage.route('**/api/portfolio/detail', (route) => {
-        const holdings =
-          deleteCount === 0
-            ? [
-                {
-                  id: 'holding-001',
-                  tsCode: '000001.SZ',
-                  name: '平安银行',
-                  quantity: 1000,
-                  avgCost: 10.0,
-                },
-              ]
-            : [];
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: { id: portfolioId, name: TEST_PORTFOLIO_NAME, holdings },
-          }),
-        });
-      });
-      await authedPage.route('**/api/portfolio/holding/remove', (route) => {
-        deleteCount += 1;
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ code: 0, data: {} }),
-        });
-      });
-
-      await authedPage.goto(`/portfolio/${portfolioId}`);
-      await waitForPageReady(authedPage);
-
-      const deleteBtn = authedPage
-        .getByRole('button', { name: /删除|移除/ })
-        .first();
-
-      if (await deleteBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await deleteBtn.click();
-
-        // 确认删除对话框（如有）
-        const confirmBtn = authedPage
-          .getByRole('button', { name: /确认|确定/ })
-          .last();
-        if (await confirmBtn.isVisible({ timeout: 2_000 }).catch(() => false)) {
-          await confirmBtn.click();
-        }
-
-        // 断言：持仓列表不再包含平安银行（或显示空状态）
-        await authedPage.waitForTimeout(UI_UPDATE_WAIT_MS);
-        await expect(authedPage.getByText('平安银行')).not.toBeVisible({ timeout: 8_000 });
-      }
-    });
+  api.set('/api/portfolio/holding/update', ({ quantity, avgCost }) => {
+    Object.assign(holdings[0], { quantity: Number(quantity), avgCost: Number(avgCost) });
+    return holdings[0];
   });
-
-  test.describe('组合详情 — 风险分析', () => {
-    test.beforeEach(async ({ authedPage }) => {
-      await authedPage.route('**/api/portfolio/risk/industry', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: [
-              { industry: '银行', weight: 0.4 },
-              { industry: '科技', weight: 0.6 },
-            ],
-          }),
-        })
-      );
-      await authedPage.route('**/api/portfolio/risk/position', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: {
-              hhi: 0.52,
-              top1Weight: 0.6,
-              top3Weight: 0.95,
-              top5Weight: 1.0,
-            },
-          }),
-        })
-      );
-    });
-
-    test('风险分析 Tab 展示行业分布图', async ({ authedPage }) => {
-      await authedPage.goto('/portfolio/e2e-portfolio-001');
-      await waitForPageReady(authedPage);
-
-      // 切换到风险分析 Tab
-      const riskTab = authedPage.getByRole('tab', { name: /风险|风控/ }).first();
-      if (await riskTab.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await riskTab.click();
-        await authedPage.waitForTimeout(UI_UPDATE_WAIT_MS);
-        // 断言：行业分布图表或表格可见
-        await expect(authedPage.locator('body')).toContainText(/行业|分布/, {
-          timeout: 10_000,
-        });
-      }
-    });
-
-    test('风险分析展示持仓集中度指标', async ({ authedPage }) => {
-      await authedPage.goto('/portfolio/e2e-portfolio-001');
-      await waitForPageReady(authedPage);
-
-      const riskTab = authedPage.getByRole('tab', { name: /风险|风控/ }).first();
-      if (await riskTab.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await riskTab.click();
-        await authedPage.waitForTimeout(UI_UPDATE_WAIT_MS);
-        // 断言：包含集中度指标（HHI 或 Top1/Top3/Top5 权重）
-        await expect(authedPage.locator('body')).toContainText(/HHI|集中度|Top1|top1/, {
-          timeout: 10_000,
-        });
-      }
-    });
+  api.set('/api/portfolio/holding/remove', () => {
+    holdings.pop();
+    return { success: true };
   });
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: '持仓校正' }).click();
+  await dialog.getByRole('combobox', { name: /搜索股票/ }).fill(stock.symbol);
+  await page.getByRole('option', { name: /平安银行/ }).click();
+  await fillHolding(dialog, 100, 12);
+  const added = await expectPost(page, '/api/portfolio/holding/add', () =>
+    dialog.getByRole('button', { name: '添加' }).click()
+  );
+  expect(added).toMatchObject({ portfolioId, tsCode: stock.tsCode, quantity: 100, avgCost: 12 });
+  const row = page.getByRole('row').filter({ hasText: stock.name });
+  await expect(row).toContainText('100');
+  await row.getByRole('button', { name: '编辑' }).click();
+  await fillHolding(dialog, 250, 13.5);
+  const edited = await expectPost(page, '/api/portfolio/holding/update', () =>
+    dialog.getByRole('button', { name: '保存' }).click()
+  );
+  expect(edited).toMatchObject({ holdingId, quantity: 250, avgCost: 13.5 });
+  await expect(row).toContainText('250');
+  await expect(row).toContainText('13.5');
+  await row.getByRole('button', { name: '删除' }).click();
+  const removed = await expectPost(page, '/api/portfolio/holding/remove', () =>
+    dialog.getByRole('button', { name: '删除' }).click()
+  );
+  expect(removed).toMatchObject({ holdingId });
+  await expect(page.getByText('暂无持仓数据')).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
 
-  test.describe('组合详情 — 风控规则', () => {
-    test('设置风控规则（单只持仓上限 30%）', async ({ authedPage }) => {
-      await authedPage.route('**/api/portfolio/rule/upsert', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ code: 0, data: {} }),
-        })
-      );
-      await authedPage.route('**/api/portfolio/rule/list', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: [{ type: 'MAX_SINGLE_POSITION', threshold: 30 }],
-          }),
-        })
-      );
+test('风险分析展示对应组合的行业分布和集中度', async ({ page, api, portfolio }) => {
+  const portfolioId = unrelated.id;
+  api.set('/api/portfolio/risk/industry', () => seed.riskIndustry.data);
+  api.set('/api/portfolio/risk/position', () => seed.riskPosition.data);
+  api.set('/api/portfolio/risk/market-cap', () => seed.riskMarketCap.data);
+  api.set('/api/portfolio/risk/beta', () => seed.riskBeta.data);
+  await page.goto('/portfolio/' + portfolioId);
+  const query = await expectPost(page, '/api/portfolio/risk/industry', () =>
+    page.getByRole('tab', { name: '风险分析' }).click()
+  );
+  expect(query).toEqual({ portfolioId });
+  await expect(page.getByText('行业分布', { exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '食品饮料' })).toBeVisible();
+  await expect(page.getByText('仓位集中度', { exact: true })).toBeVisible();
+  await expect(page.getByText('0.5258', { exact: true })).toBeVisible();
+  expect(portfolio.created.size).toBe(0);
+});
 
-      await authedPage.goto('/portfolio/e2e-portfolio-001');
-      await waitForPageReady(authedPage);
-
-      // 切换到风控规则 Tab/区域
-      const ruleTab = authedPage.getByRole('tab', { name: /风控规则|规则/ }).first();
-      if (await ruleTab.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await ruleTab.click();
-
-        const addRuleBtn = authedPage
-          .getByRole('button', { name: /新增规则|添加规则/ })
-          .first();
-        if (await addRuleBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
-          await addRuleBtn.click();
-
-          // 选择规则类型
-          const typeSelect = authedPage.getByLabel(/规则类型/).first();
-          if (await typeSelect.isVisible({ timeout: 3_000 }).catch(() => false)) {
-            await typeSelect.click();
-            await authedPage.getByText(/单只持仓/).first().click();
-          }
-
-          // 填写阈值
-          const thresholdInput = authedPage.getByLabel(/阈值|上限/).first();
-          if (await thresholdInput.isVisible({ timeout: 3_000 }).catch(() => false)) {
-            await thresholdInput.fill('30');
-          }
-
-          const saveBtn = authedPage.getByRole('button', { name: /保存|确认/ }).last();
-          await saveBtn.click();
-
-          // 断言：规则列表中出现新规则
-          await expect(authedPage.locator('body')).toContainText(/MAX_SINGLE_POSITION|单只持仓|30/, {
-            timeout: 8_000,
-          });
-        }
-      }
-    });
-
-    test('执行风控检查 → 显示检查结果', async ({ authedPage }) => {
-      await authedPage.route('**/api/portfolio/risk/check', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 0,
-            data: {
-              passed: true,
-              violations: [],
-              checkedAt: new Date().toISOString(),
-            },
-          }),
-        })
-      );
-
-      await authedPage.goto('/portfolio/e2e-portfolio-001');
-      await waitForPageReady(authedPage);
-
-      // 点击风控检查按钮
-      const checkBtn = authedPage
-        .getByRole('button', { name: /风控检查|检查|运行检查/ })
-        .first();
-
-      if (await checkBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await checkBtn.click();
-        // 断言：显示检查结果
-        await expect(authedPage.locator('body')).toContainText(/全部通过|通过|违规/, {
-          timeout: 10_000,
-        });
-      }
-    });
+test('单只持仓上限 30% 提交 0.3 并执行同一组合的风控检查', async ({ page, api, portfolio }) => {
+  const portfolioId = await createAndOpen(page, portfolio.name, portfolio.created);
+  const rules: Record<string, unknown>[] = [];
+  api.set('/api/portfolio/rule/list', () => rules);
+  api.set('/api/portfolio/rule/upsert', (body) => {
+    rules.push({ ...body, id: 'rule' });
+    return rules[0];
   });
-
-  test.describe('测试数据清理', () => {
-    test('删除测试组合', async ({ authedPage }) => {
-      await authedPage.goto('/portfolio');
-      await waitForPageReady(authedPage);
-
-      // 找到测试组合并删除
-      const portfolioEl = authedPage.getByText(TEST_PORTFOLIO_NAME).first();
-      if (await portfolioEl.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        // 右键或找到删除按钮
-        const row = authedPage.locator(`[data-name="${TEST_PORTFOLIO_NAME}"], tr:has-text("${TEST_PORTFOLIO_NAME}")`).first();
-        const deleteBtn = row.getByRole('button', { name: /删除/ }).first();
-
-        if (await deleteBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
-          await deleteBtn.click();
-          const confirmBtn = authedPage.getByRole('button', { name: /确认|确定/ }).last();
-          if (await confirmBtn.isVisible({ timeout: 2_000 }).catch(() => false)) {
-            await confirmBtn.click();
-          }
-          await expect(authedPage.getByText(TEST_PORTFOLIO_NAME)).not.toBeVisible({
-            timeout: 8_000,
-          });
-        }
-      }
-    });
+  api.set('/api/portfolio/risk/check', () => ({
+    portfolioId,
+    violations: [],
+    checkedAt: '2026-04-18T06:00:00Z',
+  }));
+  api.set('/api/portfolio/risk/violations', () => []);
+  await page.getByRole('tab', { name: '风控规则' }).click();
+  await expect(page.getByText('暂无风控规则')).toBeVisible();
+  await page.getByRole('button', { name: '新增规则' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('spinbutton', { name: /阈值/ }).fill('30');
+  const rule = await expectPost(page, '/api/portfolio/rule/upsert', () =>
+    dialog.getByRole('button', { name: '创建' }).click()
+  );
+  expect(rule).toMatchObject({
+    portfolioId,
+    ruleType: 'MAX_SINGLE_POSITION',
+    threshold: 0.3,
+    isEnabled: true,
   });
+  await expect(page.getByRole('cell', { name: '30%' })).toBeVisible();
+  const query = await expectPost(page, '/api/portfolio/risk/check', () =>
+    page.getByRole('button', { name: '执行风控检查' }).click()
+  );
+  expect(query).toEqual({ portfolioId });
+  await expect(page.getByText('所有风控规则均通过，无违规项。')).toBeVisible();
 });

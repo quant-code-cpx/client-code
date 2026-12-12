@@ -29,9 +29,7 @@ export function SyncStatusActivityCards({
   onGoLogs,
   onGoQuality,
 }: SyncStatusActivityCardsProps) {
-  const recentStatus = overview.recentRun
-    ? resolveSyncLogStatus(overview.recentRun.status)
-    : null;
+  const recentStatus = overview.recentRun ? resolveSyncLogStatus(overview.recentRun.status) : null;
 
   return (
     <Grid container spacing={1.5} sx={{ mt: 1.5 }}>

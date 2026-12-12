@@ -1,6 +1,7 @@
 import type { IndexQuoteItem } from 'src/api/market';
 import type { IndexInfo, IndexDailyItem } from 'src/api/index-detail';
 
+import { useLocation } from 'react-router';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 
 import { fetchIndexQuote } from 'src/api/market';
@@ -83,14 +84,25 @@ beforeEach(() => {
 });
 
 describe('IndexDailyChart', () => {
+  it('缺失成交额在序列中保留空值，真实零不受影响', async () => {
+    vi.mocked(fetchIndexDaily).mockResolvedValue([
+      { ...daily, amount: null },
+      { ...daily, tradeDate: '20260813', amount: 0 },
+    ]);
+    renderWithProviders(<IndexDailyChart tsCode="000300.SH" />);
+    expect(await screen.findByText('指数图表')).toBeInTheDocument();
+    expect(chartSpy.mock.calls[0][0].series[1].data).toEqual([null, 0]);
+  });
   it('请求默认一年区间，格式化日期并换算成交额', async () => {
     vi.mocked(fetchIndexDaily).mockResolvedValue([daily]);
     renderWithProviders(<IndexDailyChart tsCode="000300.SH" />);
 
-    await waitFor(() => expect(fetchIndexDaily).toHaveBeenCalledWith({
-      ts_code: '000300.SH',
-      start_date: expect.stringMatching(/^\d{8}$/),
-    }));
+    await waitFor(() =>
+      expect(fetchIndexDaily).toHaveBeenCalledWith({
+        ts_code: '000300.SH',
+        start_date: expect.stringMatching(/^\d{8}$/),
+      })
+    );
     expect(await screen.findByText('指数图表')).toBeInTheDocument();
     const props = chartSpy.mock.calls[0][0] as {
       series: Array<{ data: number[] }>;
@@ -144,6 +156,11 @@ describe('IndexOverviewCard', () => {
   });
 });
 
+function UrlProbe() {
+  const location = useLocation();
+  return <output>{location.search}</output>;
+}
+
 describe('IndexDetailView', () => {
   const indices: IndexInfo[] = [
     { tsCode: '000300.SH', name: '沪深300' },
@@ -153,8 +170,15 @@ describe('IndexDetailView', () => {
   it('优先恢复 URL 指数，切换时清空旧成分权重', async () => {
     vi.mocked(fetchIndexList).mockResolvedValue(indices);
     vi.mocked(fetchIndexQuote).mockResolvedValue([]);
-    window.history.replaceState({}, '', '/index/detail?code=000905.SH');
-    const { user } = renderWithProviders(<IndexDetailView />);
+    const { user } = renderWithProviders(
+      <>
+        <IndexDetailView />
+        <UrlProbe />
+      </>,
+      {
+        initialEntries: ['/market/index?code=000905.SH'],
+      }
+    );
 
     expect(await screen.findByText('成分股-000905.SH')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '成分股-000905.SH' }));
@@ -166,6 +190,7 @@ describe('IndexDetailView', () => {
     await user.click(await screen.findByText('沪深300（000300.SH）'));
     expect(await screen.findByText('成分股-000300.SH')).toBeInTheDocument();
     expect(screen.getByText('权重-0')).toBeInTheDocument();
+    expect(screen.getByText('?code=000300.SH')).toBeInTheDocument();
   });
 
   it('列表失败可重试，空列表不渲染详情面板', async () => {

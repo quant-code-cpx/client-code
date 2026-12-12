@@ -180,7 +180,9 @@ export function AgentMemoryEditorDialog({ memory, open, onClose, onSaved }: Prop
           onChange={(event) => {
             const nextCategory = event.target.value as MemoryCategory;
             setCategory(nextCategory);
-            if (!getSelectableSensitivities(nextCategory).some(([value]) => value === sensitivity)) {
+            if (
+              !getSelectableSensitivities(nextCategory).some(([value]) => value === sensitivity)
+            ) {
               setSensitivity('NORMAL');
             }
           }}
@@ -200,7 +202,9 @@ export function AgentMemoryEditorDialog({ memory, open, onClose, onSaved }: Prop
           label="记忆键"
           value={key}
           disabled={Boolean(memory) || saving}
-          helperText={memory ? '纠正会保留同一记忆键，并创建新版本。' : '如 response.style、research.focus'}
+          helperText={
+            memory ? '纠正会保留同一记忆键，并创建新版本。' : '如 response.style、research.focus'
+          }
           onChange={(event) => setKey(event.target.value)}
           slotProps={{ htmlInput: { autoComplete: 'off', maxLength: 128, spellCheck: false } }}
           sx={{ mt: 2 }}

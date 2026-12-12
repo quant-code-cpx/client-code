@@ -16,7 +16,6 @@ import alertData from './data/alert.json';
 import stockData from './data/stock.json';
 import factorData from './data/factor.json';
 import marketData from './data/market.json';
-import reportData from './data/report.json';
 import signalData from './data/signal.json';
 import heatmapData from './data/heatmap.json';
 import patternData from './data/pattern.json';
@@ -27,20 +26,35 @@ import screenerData from './data/screener.json';
 import strategyData from './data/strategy.json';
 import portfolioData from './data/portfolio.json';
 import watchlistData from './data/watchlist.json';
+import { stockResponses } from './stock-responses';
+import { marketResponses } from './market-responses';
+import { signalResponses } from './signal-responses';
 import eventStudyData from './data/event-study.json';
 import userManageData from './data/user-manage.json';
+import { createReportHandlers } from './report-mocks';
 import indexDetailData from './data/index-detail.json';
 import tushareSyncData from './data/tushare-sync.json';
 import notificationData from './data/notification.json';
 import researchNoteData from './data/research-note.json';
 import strategyDraftData from './data/strategy-draft.json';
-import screenerSubData from './data/screener-subscription.json';
 import industryRotationData from './data/industry-rotation.json';
 import {
   newsHighlightsMock,
   backtestValidationMock,
   industryDictMappingMock,
 } from './data/contract-mocks';
+import {
+  catalogMock,
+  routingMock,
+  runDetailMock,
+  newsDetailMock,
+  subscriptionMock,
+  newsCoverageMock,
+  strategyDetailMock,
+  subscriptionLogsMock,
+  comparisonDetailMock,
+  walkForwardDetailMock,
+} from './data/detail-mocks';
 import {
   getMockEvents,
   getMockAnalyze,
@@ -62,7 +76,7 @@ import {
 // URL → response mapping
 // ---------------------------------------------------------------------------
 
-type D = Record<string, any>;
+type D = Record<string, unknown>;
 
 const r = (d: D, k: string) => d[k] ?? { code: 0, data: null, message: '' };
 const ok = (data: unknown = null) => ({ code: 0, data, message: '' });
@@ -231,6 +245,19 @@ const routeMap: Record<string, unknown> = {
   '/api/market/daily-info': ok(null),
 
   // ── News ──
+  '/api/news/coverage': ok(newsCoverageMock),
+  '/api/news/articles/list': ok({
+    items: newsHighlightsMock.items,
+    nextCursor: null,
+    dataThrough: newsHighlightsMock.dataThrough,
+    partial: false,
+    warnings: [],
+  }),
+  '/api/news/articles/detail': ok(newsDetailMock),
+  '/api/agent/admin/model-adapters/list': ok({ items: [] }),
+  '/api/agent/admin/model-connections/list': ok({ items: [] }),
+  '/api/agent/admin/model-deployments/list': ok({ items: [] }),
+  '/api/agent/admin/model-routing/summary': ok(routingMock),
   '/api/news/articles/highlights': ok(newsHighlightsMock),
 
   // ── Industry Dictionary ──
@@ -248,7 +275,7 @@ const routeMap: Record<string, unknown> = {
   // ── Heatmap ──
   '/api/heatmap/data': r(heatmapData, 'data'),
   '/api/heatmap/snapshot/history': r(heatmapData, 'snapshotHistory'),
-  '/api/heatmap/snapshot/trigger': ok({ success: true }),
+  '/api/heatmap/snapshot/trigger': null,
 
   // ── Index Detail ──
   '/api/index/list': r(indexDetailData, 'list'),
@@ -277,7 +304,13 @@ const routeMap: Record<string, unknown> = {
   '/api/factor/custom/test': ok(null),
   '/api/factor/custom/precompute': ok({ success: true }),
   '/api/factor/admin/backfill': ok({ jobId: 'job-mock-backfill-new', success: true }),
-  '/api/factor/admin/precompute': ok({ jobId: 'job-mock-precompute-new', success: true }),
+  '/api/factor/admin/precompute': ok({
+    tradeDate: '20260811',
+    factorsProcessed: 2,
+    factorsFailed: 0,
+    totalRows: 100,
+    elapsedMs: 20,
+  }),
   '/api/factor/admin/precompute/status': r(factorData, 'adminStatus'),
   '/api/factor/admin/jobs': r(factorData, 'adminJobs'),
   '/api/factor/admin/jobs/detail': r(factorData, 'adminJobDetail'),
@@ -290,10 +323,17 @@ const routeMap: Record<string, unknown> = {
   // ── Backtest ──
   '/api/backtests/strategy-templates': r(backtestData, 'strategyTemplates'),
   '/api/backtests/runs/list': r(backtestData, 'runsList'),
-  '/api/backtests/runs/detail': r(backtestData, 'runDetail'),
-  '/api/backtests/runs/equity': r(backtestData, 'runEquity'),
-  '/api/backtests/runs/trades': r(backtestData, 'runTrades'),
-  '/api/backtests/runs/positions': r(backtestData, 'runPositions'),
+  '/api/backtests/runs/stats': ok({
+    totalCount: 0,
+    completedCount: 0,
+    completedRate: 0,
+    avgDurationSeconds: null,
+    failedReasonTop3: [],
+  }),
+  '/api/backtests/runs/detail': ok(runDetailMock),
+  '/api/backtests/runs/equity': ok({ points: [] }),
+  '/api/backtests/runs/trades': ok({ page: 1, pageSize: 50, items: [], total: 0 }),
+  '/api/backtests/runs/positions': ok({ tradeDate: '20260811', items: [] }),
   '/api/backtests/runs/attribution': r(backtestData, 'runAttribution'),
   '/api/backtests/runs/monte-carlo': r(backtestData, 'runMonteCarlo'),
   '/api/backtests/runs/cost-sensitivity': r(backtestData, 'runCostSensitivity'),
@@ -304,12 +344,13 @@ const routeMap: Record<string, unknown> = {
   '/api/backtests/runs/cancel': ok({ success: true }),
   '/api/backtests/walk-forward/runs/list': r(backtestData, 'walkForwardList'),
   '/api/backtests/walk-forward/runs': ok({ runId: 'mock-wf-1' }),
-  '/api/backtests/walk-forward/runs/detail': r(backtestData, 'walkForwardDetail'),
-  '/api/backtests/walk-forward/runs/equity': r(backtestData, 'walkForwardEquity'),
+  '/api/backtests/walk-forward/runs/detail': ok(walkForwardDetailMock),
+  '/api/backtests/walk-forward/runs/equity': ok({ points: [], windows: [] }),
   '/api/backtests/rolling/runs': ok({ runId: 'mock-rolling-1' }),
   '/api/backtests/comparisons': ok(null),
-  '/api/backtests/comparisons/detail': ok(null),
-  '/api/backtests/comparisons/equity': ok(null),
+  '/api/backtests/comparisons/list': ok({ items: [], total: 0, page: 1, pageSize: 20 }),
+  '/api/backtests/comparisons/detail': ok(comparisonDetailMock),
+  '/api/backtests/comparisons/equity': ok({ series: [] }),
   '/api/backtests/runs/rebalance-logs': ok({ items: [], total: 0 }),
 
   // ── Portfolio ──
@@ -334,20 +375,32 @@ const routeMap: Record<string, unknown> = {
   '/api/portfolio/rule/update': ok({ success: true }),
   '/api/portfolio/rule/delete': ok({ success: true }),
   '/api/portfolio/rebalance-plan': ok({
-    portfolioId: '',
-    totalValue: 0,
-    priceDate: '',
-    actions: [],
-    estimatedCost: 0,
-    summary: { added: 0, updated: 0, removed: 0, unchanged: 0, totalHoldings: 0 },
+    portfolioId: portfolioData.detail.data.portfolio.id,
+    totalValue: portfolioData.detail.data.summary.totalAssets,
+    refDate: '2026-08-11',
+    items: [],
+    summary: {
+      buyCount: 0,
+      sellCount: 0,
+      adjustCount: 0,
+      holdCount: 0,
+      skipCount: 0,
+      cashBefore: 20000,
+      cashAfter: 20000,
+      totalTradingCost: 0,
+      isFeasible: true,
+    },
   }),
   '/api/portfolio/performance': ok({
     portfolioId: '',
     startDate: '',
     endDate: '',
-    benchmarkTsCode: '',
-    series: [],
+    benchmarkTsCode: '000300.SH',
+    dailySeries: [],
     metrics: {},
+    accountingStatus: 'NOT_READY',
+    qualityFlags: ['SNAPSHOT_NOT_READY'],
+    coverageStart: null,
   }),
   '/api/portfolio/trade-log': ok({ items: [], total: 0, page: 1, pageSize: 20 }),
   '/api/portfolio/trade-log/summary': ok([]),
@@ -355,14 +408,28 @@ const routeMap: Record<string, unknown> = {
   '/api/portfolio/apply-backtest': ok({ success: true }),
 
   // ── Strategy ──
+  '/api/strategies/summary': ok({
+    totalCount: 0,
+    activeSignalCount: 0,
+    recent7dRunCount: 0,
+    recent7dBestReturn: null,
+    recent7dWorstReturn: null,
+  }),
   '/api/strategies/list': r(strategyData, 'list'),
   '/api/strategies/schemas': r(strategyData, 'schemas'),
-  '/api/strategies/detail': r(strategyData, 'detail'),
-  '/api/strategies/versions': r(strategyData, 'versions'),
-  '/api/strategies/create': ok({ id: 'mock-strategy-1' }),
+  '/api/strategies/versions': ok([]),
+  '/api/strategies/performance': ok({
+    totalReturn: null,
+    annualizedReturn: null,
+    sharpeRatio: null,
+    maxDrawdown: null,
+    navSeries: [],
+    baseline: null,
+  }),
+  '/api/strategies/create': ok(strategyDetailMock),
   '/api/strategies/update': ok({ success: true }),
   '/api/strategies/delete': ok({ success: true }),
-  '/api/strategies/clone': ok({ id: 'mock-strategy-clone-1' }),
+  '/api/strategies/clone': ok({ ...strategyDetailMock, id: 'mock-strategy-clone-1' }),
   '/api/strategies/run': ok({ runId: 'mock-run-1' }),
   '/api/strategies/compare-versions': ok(null),
 
@@ -375,9 +442,25 @@ const routeMap: Record<string, unknown> = {
   '/api/strategy-draft/submit': ok({ success: true }),
 
   // ── Screener Subscription ──
-  '/api/screener-subscription/list': r(screenerSubData, 'list'),
-  '/api/screener-subscription/detail': r(screenerSubData, 'detail'),
-  '/api/screener-subscription/logs': r(screenerSubData, 'logs'),
+  '/api/screener-subscription/list': ok({ subscriptions: [subscriptionMock] }),
+  '/api/screener-subscription/detail': ok(subscriptionMock),
+  '/api/screener-subscription/logs': ok(subscriptionLogsMock),
+  '/api/screener-subscription/metrics': ok(catalogMock),
+  '/api/screener-subscription/hits': ok({ hits: [], total: 0, page: 1, pageSize: 20 }),
+  '/api/screener-subscription/validate': ok({ hasDuplicate: false, similarSubscriptions: [] }),
+  '/api/screener-subscription/preview': ok({
+    executionMs: 0,
+    ruleFingerprint: 'demo-rule',
+    catalogVersion: catalogMock.catalogVersion,
+    asOfTradeDate: '20260811',
+    matchedCount: 0,
+    truncated: false,
+    universeCount: 0,
+    matchedStocks: [],
+    evidence: [],
+    warnings: [],
+    dataVersions: {},
+  }),
   '/api/screener-subscription/create': ok({ id: 1 }),
   '/api/screener-subscription/update': ok({ success: true }),
   '/api/screener-subscription/delete': ok({ success: true }),
@@ -388,15 +471,24 @@ const routeMap: Record<string, unknown> = {
   // ── Watchlist ──
   '/api/watchlist/list': r(watchlistData, 'list'),
   '/api/watchlist/overview': r(watchlistData, 'overview'),
-  '/api/watchlist/summary': r(watchlistData, 'summary'),
+  '/api/watchlist/summary': ok({
+    stockCount: 0,
+    upCount: 0,
+    downCount: 0,
+    flatCount: 0,
+    avgPctChg: null,
+    totalMv: null,
+    latestTradeDate: null,
+    staleCount: 0,
+  }),
   '/api/watchlist/create': ok({ id: 'mock-wl-1' }),
   '/api/watchlist/update': ok({ success: true }),
   '/api/watchlist/delete': ok({ success: true }),
   '/api/watchlist/reorder': ok({ success: true }),
   '/api/watchlist/stocks': ok({ success: true }),
-  '/api/watchlist/stocks/list': r(watchlistData, 'stocks'),
-  '/api/watchlist/stocks/batch': ok({ success: true }),
-  '/api/watchlist/stocks/batch/delete': ok({ success: true }),
+  '/api/watchlist/stocks/list': ok({ stocks: [] }),
+  '/api/watchlist/stocks/batch': ok({ added: 0, skipped: 0 }),
+  '/api/watchlist/stocks/batch/delete': ok({ removed: 0 }),
   '/api/watchlist/stocks/delete': ok({ success: true }),
   '/api/watchlist/stocks/reorder': ok({ success: true }),
   '/api/watchlist/stocks/update': ok({ success: true }),
@@ -434,13 +526,10 @@ const routeMap: Record<string, unknown> = {
   '/api/event-study/signal-rules/scan': ok({ success: true, signalsGenerated: 0 }),
 
   // ── Report ──
-  '/api/report/list': r(reportData, 'list'),
   '/api/report/backtest': ok({ id: 'mock-report-1', status: 'PENDING' }),
   '/api/report/stock': ok({ id: 'mock-report-2', status: 'PENDING' }),
   '/api/report/portfolio': ok({ id: 'mock-report-3', status: 'PENDING' }),
   '/api/report/strategy-research': ok({ id: 'mock-report-4', status: 'PENDING' }),
-  '/api/report/detail': ok(null),
-  '/api/report/delete': ok({ success: true }),
   '/api/report/schedules/list': ok({ items: [], total: 0 }),
   '/api/report/schedules': ok({ id: 'mock-sched-1' }),
   '/api/report/schedules/update': ok({ success: true }),
@@ -568,8 +657,13 @@ const skipAuth = new Set([
 const dataHandlers = Object.entries(routeMap)
   .filter(([url]) => !skipAuth.has(url))
   .map(([url, response]) =>
-    http.post(`*${url}`, async () => {
+    http.post(`*${url}`, async ({ request }) => {
       await delay(80 + Math.random() * 120);
+      const dynamicResponse = marketResponses[url] ?? signalResponses[url] ?? stockResponses[url];
+      if (dynamicResponse) {
+        const body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(ok(dynamicResponse(body ?? {})) as JsonBodyType);
+      }
       return HttpResponse.json((response ?? { code: 0, data: null, message: '' }) as JsonBodyType);
     })
   );
@@ -608,7 +702,7 @@ const inMemoryRules: Array<{
     name: '业绩预增 BUY',
     description: '业绩预告同比增长 ≥30% 触发',
     eventType: 'FORECAST',
-    conditions: { p_change_min: { gte: 30 } },
+    conditions: { pChangeMin: { gte: 30 } },
     signalType: 'BUY',
     status: 'ACTIVE',
     createdAt: new Date(Date.now() - 86400_000 * 12).toISOString(),
@@ -620,7 +714,7 @@ const inMemoryRules: Array<{
     name: '股东大额减持 SELL',
     description: '减持比例 ≥1% 触发',
     eventType: 'HOLDER_DECREASE',
-    conditions: { change_ratio: { gte: 1 } },
+    conditions: { changeRatio: { gte: 1 } },
     signalType: 'SELL',
     status: 'PAUSED',
     createdAt: new Date(Date.now() - 86400_000 * 30).toISOString(),
@@ -630,11 +724,15 @@ const inMemoryRules: Array<{
 let ruleSeq = 3;
 
 const eventStudyDynamicHandlers = [
-  http.post('*/api/event-study/signal-rules/list', async () => {
+  http.post('*/api/event-study/signal-rules/list', async ({ request }) => {
+    const body = await readEventStudyBody(request);
+    const page = Number(body.page ?? 1);
+    const pageSize = Number(body.pageSize ?? 20);
     await delay(80);
+    const items = inMemoryRules.slice((page - 1) * pageSize, page * pageSize);
     return HttpResponse.json({
       code: 0,
-      data: { items: inMemoryRules, total: inMemoryRules.length, page: 1, pageSize: 20 },
+      data: { items, total: inMemoryRules.length, page, pageSize },
       message: '',
     } as JsonBodyType);
   }),
@@ -703,18 +801,20 @@ const eventStudyDynamicHandlers = [
     return HttpResponse.json({ code: 0, data: getMockBacktest(), message: '' } as JsonBodyType);
   }),
 
-  http.post('*/api/event-study/signal-rules/scan/async', async () => {
+  http.post('*/api/event-study/signal-rules/scan/async', async ({ request }) => {
+    const body = await readEventStudyBody(request);
     await delay(80);
-    return HttpResponse.json({ code: 0, data: startMockScanJob(), message: '' } as JsonBodyType);
+    const data = startMockScanJob(typeof body.tradeDate === 'string' ? body.tradeDate : undefined);
+    return HttpResponse.json({ code: 0, data, message: '' } as JsonBodyType);
   }),
 
   http.post('*/api/event-study/signal-rules/scan/jobs/get', async ({ request }) => {
     const body = await readEventStudyBody(request);
-    return HttpResponse.json({
-      code: 0,
-      data: getMockScanJob(String(body.jobId ?? '')),
-      message: '',
-    } as JsonBodyType);
+    const data = getMockScanJob(String(body.jobId ?? ''));
+    if (!data) {
+      return HttpResponse.json({ code: 404, message: '扫描任务不存在' }, { status: 404 });
+    }
+    return HttpResponse.json({ code: 0, data, message: '' } as JsonBodyType);
   }),
 
   http.post('*/api/event-study/event-schemas/get', async ({ request }) => {
@@ -740,7 +840,8 @@ const eventStudyDynamicHandlers = [
       data: getMockEvents(
         (body.eventType as Parameters<typeof getMockEvents>[0]) ?? 'FORECAST',
         page,
-        pageSize
+        pageSize,
+        body
       ),
       message: '',
     } as JsonBodyType);
@@ -778,7 +879,7 @@ const eventStudyDynamicHandlers = [
     const pageSize = Number(body.pageSize ?? 50);
     return HttpResponse.json({
       code: 0,
-      data: getMockSignalHistory(page, pageSize),
+      data: getMockSignalHistory(page, pageSize, body),
       message: '',
     } as JsonBodyType);
   }),
@@ -815,7 +916,15 @@ const eventStudyDynamicHandlers = [
 // Auth handlers first (higher priority in MSW)
 export const handlers = [
   ...authHandlers,
+  http.post('*/api/strategies/detail', async ({ request }) => {
+    const { id } = (await request.json()) as { id?: string };
+    if (id === strategyDetailMock.id || id === 'mock-strategy-clone-1') {
+      return HttpResponse.json(ok({ ...strategyDetailMock, id }));
+    }
+    return HttpResponse.json(ok(null));
+  }),
   ...eventStudyDynamicHandlers,
   ...agentHandlers,
+  ...createReportHandlers(),
   ...dataHandlers,
 ];

@@ -10,11 +10,18 @@ import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { act, render, screen, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
+
 const { mockGetLatestSignals, mockListSignalActivations } = vi.hoisted(() => ({
   mockGetLatestSignals: vi.fn(),
   mockListSignalActivations: vi.fn(),
 }));
 
+vi.mock('src/api/index-detail', () => ({
+  fetchIndexDaily: vi
+    .fn()
+    .mockResolvedValue([{ tradeDate: '2026-12-10' }, { tradeDate: '2026-12-11' }]),
+}));
 vi.mock('src/api/signal', () => ({
   getLatestSignals: mockGetLatestSignals,
   listSignalActivations: mockListSignalActivations,
@@ -56,17 +63,9 @@ vi.mock('src/sections/signal/signal-empty-state', () => ({ SignalEmptyState: () 
 vi.mock('src/sections/signal/signal-detail-panel', () => ({ SignalDetailPanel: () => null }));
 vi.mock('src/sections/signal/signal-status-banner', () => ({ SignalStatusBanner: () => null }));
 
-import { SignalLatestView } from '../signal-latest-view';
+import { fetchIndexDaily } from 'src/api/index-detail';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
+import { SignalLatestView } from '../signal-latest-view';
 
 function activationFixture(strategyId: string, strategyName: string): SignalActivationItem {
   return {
@@ -170,7 +169,34 @@ describe('SignalLatestView request coordination', () => {
     expect(screen.getByText('diff:20260808:fallback')).toBeInTheDocument();
   });
 
+  afterEach(() => vi.useRealTimers());
+
+  it('快捷日期采用已发布的交易日，跳过节假日与重复行情', async () => {
+    vi.mocked(fetchIndexDaily).mockResolvedValueOnce([
+      { tradeDate: '2026-09-30' },
+      { tradeDate: '2026-10-09' },
+      { tradeDate: '2026-10-09' },
+    ] as Awaited<ReturnType<typeof fetchIndexDaily>>);
+    mockGetLatestSignals.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <SignalLatestView />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('button', { name: '最近交易日 10-09' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '上一交易日 09-30' }));
+    await waitFor(() =>
+      expect(mockGetLatestSignals).toHaveBeenLastCalledWith({
+        strategyId: 'strategy-a',
+        tradeDate: '20260930',
+      })
+    );
+  });
+
   it('日期切换后旧请求失败不能写入 error 或提前结束当前 loading', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T10:00:00+08:00'));
     const oldDate = deferred<LatestSignalResponse[]>();
     const currentDate = deferred<LatestSignalResponse[]>();
     mockGetLatestSignals
@@ -185,11 +211,19 @@ describe('SignalLatestView request coordination', () => {
     );
 
     expect(await screen.findByText('summary:strategy-a:20260808')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '今日' }));
+    await user.click(screen.getByRole('button', { name: '最近交易日 12-11' }));
     await waitFor(() => expect(mockGetLatestSignals).toHaveBeenCalledTimes(2));
-    await user.click(screen.getByRole('button', { name: '昨日' }));
+    await user.click(screen.getByRole('button', { name: '上一交易日 12-10' }));
     await waitFor(() => expect(mockGetLatestSignals).toHaveBeenCalledTimes(3));
 
+    expect(mockGetLatestSignals).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ tradeDate: '20261211' })
+    );
+    expect(mockGetLatestSignals).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ tradeDate: '20261210' })
+    );
     await act(async () => {
       oldDate.reject(new Error('过期日期失败'));
       await oldDate.promise.catch(() => undefined);

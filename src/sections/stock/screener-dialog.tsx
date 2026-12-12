@@ -8,6 +8,7 @@ import type {
   ScreenerFilters,
   ScreenerStrategy,
   ScreenerConceptItem,
+  SavedScreenerStrategy,
 } from 'src/api/screener';
 
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
@@ -70,8 +71,7 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
   const executedQueryRef = useRef<ExecutedScreenerQuery>(DEFAULT_EXECUTED_QUERY);
 
   const [draftFilters, setDraftFilters] = useState<ScreenerFilters>(DEFAULT_EXECUTED_QUERY.filters);
-  const [executedQuery, setExecutedQuery] =
-    useState<ExecutedScreenerQuery>(DEFAULT_EXECUTED_QUERY);
+  const [executedQuery, setExecutedQuery] = useState<ExecutedScreenerQuery>(DEFAULT_EXECUTED_QUERY);
   const [result, setResult] = useState<ScreenerResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -79,9 +79,7 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
   const [presets, setPresets] = useState<ScreenerPreset[]>([]);
   const [strategies, setStrategies] = useState<ScreenerStrategy[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
-  const [saveLoading, setSaveLoading] = useState(false);
-  const [updateTargetId, setUpdateTargetId] = useState<number | null>(null);
+  const [saveTarget, setSaveTarget] = useState<'create' | ScreenerStrategy | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ScreenerStrategy | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
@@ -123,6 +121,7 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
 
   useEffect(() => {
     if (!open) {
+      setSaveTarget(null);
       requestIdRef.current += 1;
       setLoading(false);
       return undefined;
@@ -229,67 +228,36 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
     [loading, runQuery]
   );
 
-  const handleSave = useCallback(
-    async (name: string, description?: string) => {
-      setSaveLoading(true);
-      try {
-        const saved = await createStrategy({
-          name,
-          description,
-          filters: draftFilters,
-          sortBy: executedQuery.sortBy,
-          sortOrder: executedQuery.sortOrder,
-        });
-        setStrategies((previous) => [{ ...saved, type: 'user' as const }, ...previous]);
-        setActiveId(String(saved.id));
-        setSaveDialogOpen(false);
-        setUpdateTargetId(null);
-      } catch (caughtError) {
-        setError(caughtError instanceof Error ? caughtError.message : '保存策略失败');
-      } finally {
-        setSaveLoading(false);
-      }
-    },
-    [draftFilters, executedQuery.sortBy, executedQuery.sortOrder]
-  );
+  const handleOpenUpdate = (id: number) => {
+    const target = strategies.find((strategy) => strategy.id === id);
+    if (target) setSaveTarget(target);
+  };
 
-  const handleOpenUpdate = useCallback((id: number) => {
-    setUpdateTargetId(id);
-    setSaveDialogOpen(true);
-  }, []);
+  const editTarget = saveTarget === 'create' ? null : saveTarget;
 
-  const handleUpdate = useCallback(
-    async (name: string, description?: string) => {
-      if (updateTargetId === null) return;
-      const target = strategies.find((strategy) => strategy.id === updateTargetId);
-      const filters = target
-        ? preserveHistoricalCompatibilityKeys(target.filters, draftFilters)
-        : draftFilters;
-      setSaveLoading(true);
-      try {
-        const updated = await updateStrategy(updateTargetId, {
-          name,
-          description,
-          filters,
-          sortBy: executedQuery.sortBy,
-          sortOrder: executedQuery.sortOrder,
-        });
-        setStrategies((previous) =>
-          previous.map((strategy) =>
-            strategy.id === updateTargetId ? { ...updated, type: 'user' as const } : strategy
-          )
-        );
-        setActiveId(String(updated.id));
-        setSaveDialogOpen(false);
-        setUpdateTargetId(null);
-      } catch (caughtError) {
-        setError(caughtError instanceof Error ? caughtError.message : '更新策略失败');
-      } finally {
-        setSaveLoading(false);
-      }
-    },
-    [draftFilters, executedQuery.sortBy, executedQuery.sortOrder, strategies, updateTargetId]
-  );
+  const handleSave = (name: string, description?: string) => {
+    const body = {
+      name,
+      description,
+      filters: editTarget
+        ? preserveHistoricalCompatibilityKeys(editTarget.filters, draftFilters)
+        : draftFilters,
+      sortBy: executedQuery.sortBy,
+      sortOrder: executedQuery.sortOrder,
+    };
+    return editTarget ? updateStrategy(editTarget.id, body) : createStrategy(body);
+  };
+
+  const handleSaved = (strategyResult: SavedScreenerStrategy) => {
+    const saved: ScreenerStrategy = { ...strategyResult, type: 'user' };
+    setStrategies((previous) =>
+      editTarget
+        ? previous.map((strategy) => (strategy.id === editTarget.id ? saved : strategy))
+        : [saved, ...previous]
+    );
+    setActiveId(String(saved.id));
+    setSaveTarget(null);
+  };
 
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
@@ -305,8 +273,6 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
       setDeleteLoading(false);
     }
   }, [deleteTarget]);
-
-  const editTarget = strategies.find((strategy) => strategy.id === updateTargetId);
 
   return (
     <>
@@ -357,10 +323,7 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
             activeId={activeId}
             onSelect={handleSelect}
             onCustom={handleReset}
-            onSave={() => {
-              setUpdateTargetId(null);
-              setSaveDialogOpen(true);
-            }}
+            onSave={() => setSaveTarget('create')}
             onDelete={setDeleteTarget}
             onUpdate={handleOpenUpdate}
           />
@@ -391,7 +354,9 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
               onChange={handleFilterChange}
             />
 
-            <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, minWidth: 0 }}>
+            <Box
+              sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1.5, minWidth: 0 }}
+            >
               <ScreenerResultToolbar
                 total={result?.total ?? 0}
                 loading={loading}
@@ -400,7 +365,10 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
                 onSortChange={handleSortChange}
               />
               <Box sx={{ px: 2, pb: 1.5 }}>
-                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 0.75 }}>
+                <Typography
+                  variant="caption"
+                  sx={{ color: 'text.secondary', display: 'block', mb: 0.75 }}
+                >
                   最近一次已执行条件
                 </Typography>
                 {executedSummary.length === 0 ? (
@@ -470,17 +438,16 @@ export function ScreenerDialog({ open, onClose }: ScreenerDialogProps) {
         </DialogActions>
       </Dialog>
 
-      <ScreenerSaveDialog
-        open={saveDialogOpen}
-        onClose={() => {
-          setSaveDialogOpen(false);
-          setUpdateTargetId(null);
-        }}
-        onSave={updateTargetId !== null ? handleUpdate : handleSave}
-        loading={saveLoading}
-        defaultName={editTarget?.name ?? ''}
-        defaultDescription={editTarget?.description ?? ''}
-      />
+      {open && saveTarget && (
+        <ScreenerSaveDialog
+          key={editTarget?.id ?? 'create'}
+          onClose={() => setSaveTarget(null)}
+          onSave={handleSave}
+          onSaved={handleSaved}
+          defaultName={editTarget?.name}
+          defaultDescription={editTarget?.description ?? ''}
+        />
+      )}
 
       <ConfirmDialog
         open={deleteTarget !== null}

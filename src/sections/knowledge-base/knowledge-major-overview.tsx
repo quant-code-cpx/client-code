@@ -27,7 +27,12 @@ export function KnowledgeMajorOverview({ major }: Props) {
     <DashboardContent maxWidth="xl">
       <Box sx={pageHeaderSx}>
         <Breadcrumbs aria-label="知识库面包屑" sx={{ mb: 1.5 }}>
-          <Link component={RouterLink} href={paths.knowledge.root} color="inherit" underline="hover">
+          <Link
+            component={RouterLink}
+            href={paths.knowledge.root}
+            color="inherit"
+            underline="hover"
+          >
             知识库
           </Link>
           <Typography color="text.primary">{major.title}</Typography>
@@ -89,7 +94,13 @@ export function KnowledgeMajorOverview({ major }: Props) {
                       {topic.knowledgePointIds.length} 个知识点 · 已完成专业校对
                     </Typography>
                   </Stack>
-                  <Stack component="span" direction="row" spacing={0.5} alignItems="center" sx={{ color: 'primary.main' }}>
+                  <Stack
+                    component="span"
+                    direction="row"
+                    spacing={0.5}
+                    alignItems="center"
+                    sx={{ color: 'primary.main' }}
+                  >
                     <Box component="span" sx={{ typography: 'button', whiteSpace: 'nowrap' }}>
                       阅读
                     </Box>

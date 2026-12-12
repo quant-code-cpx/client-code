@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AgentResponse } from 'src/api/agent';
 
-import { screen, within, waitFor } from '@testing-library/react';
+import { screen, within, waitFor, fireEvent } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 
@@ -23,8 +23,7 @@ vi.mock('src/components/scrollbar', () => ({
 }));
 
 type NotificationChannel = AgentResponse<'/agent/notification-channels/list'>['items'][number];
-type NotificationDelivery =
-  AgentResponse<'/agent/notification-deliveries/list'>['items'][number];
+type NotificationDelivery = AgentResponse<'/agent/notification-deliveries/list'>['items'][number];
 
 const webhookChannel: NotificationChannel = {
   channelId: 'channel_webhook_1',
@@ -83,11 +82,35 @@ describe('NotificationChannelSettings', () => {
     expect(document.body).not.toHaveTextContent('webhook-secret-must-never-appear');
   });
 
+  it('渠道读取到末页，历史投递按需加载并保留重试入口', async () => {
+    mocks.listNotificationChannels
+      .mockResolvedValueOnce({ items: [webhookChannel], nextCursor: 'channels-2' })
+      .mockResolvedValueOnce({
+        items: [{ ...webhookChannel, channelId: 'second', name: '早盘通知' }],
+        nextCursor: null,
+      });
+    mocks.listNotificationDeliveries
+      .mockResolvedValueOnce({ items: [failedDelivery], nextCursor: 'deliveries-2' })
+      .mockRejectedValueOnce(new Error('暂时不能加载历史投递'))
+      .mockResolvedValueOnce({
+        items: [{ ...failedDelivery, deliveryId: 'second', errorClass: 'EARLY_FAILURE' }],
+        nextCursor: null,
+      });
+    const { user } = renderWithProviders(<NotificationChannelSettings open onClose={vi.fn()} />);
+    expect(await screen.findByText('早盘通知')).toBeVisible();
+    expect(mocks.listNotificationChannels.mock.calls[1][0].cursor).toBe('channels-2');
+    await user.click(screen.getByRole('button', { name: '加载更早的投递记录' }));
+    expect(await screen.findByText('暂时不能加载历史投递')).toBeVisible();
+    expect(screen.getByText('WEBHOOK_TIMEOUT')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '重试加载投递记录' }));
+    expect(await screen.findByText('EARLY_FAILURE')).toBeVisible();
+    expect(mocks.listNotificationDeliveries.mock.calls[2][0].cursor).toBe('deliveries-2');
+    expect(screen.queryByRole('button', { name: '加载更早的投递记录' })).not.toBeInTheDocument();
+  });
+
   it('删除操作必须经过确认，确认后按当前版本删除渠道', async () => {
     mocks.deleteNotificationChannel.mockResolvedValue(webhookChannel);
-    const { user } = renderWithProviders(
-      <NotificationChannelSettings open onClose={vi.fn()} />
-    );
+    const { user } = renderWithProviders(<NotificationChannelSettings open onClose={vi.fn()} />);
 
     await screen.findByText('研究完成 Webhook');
     await user.click(screen.getByRole('button', { name: '删除 研究完成 Webhook' }));
@@ -120,9 +143,7 @@ describe('NotificationChannelSettings', () => {
       verifiedAt: null,
     };
     mocks.createNotificationChannel.mockResolvedValue(savedChannel);
-    const { user } = renderWithProviders(
-      <NotificationChannelSettings open onClose={vi.fn()} />
-    );
+    const { user } = renderWithProviders(<NotificationChannelSettings open onClose={vi.fn()} />);
 
     await screen.findByText('研究完成 Webhook');
     await user.click(screen.getByRole('button', { name: '添加通知渠道' }));
@@ -154,9 +175,7 @@ describe('NotificationChannelSettings', () => {
   it('编辑 Webhook 时保留未填写的地址和 Secret', async () => {
     const savedChannel = { ...webhookChannel, name: '研究通知', version: 8 };
     mocks.updateNotificationChannel.mockResolvedValue(savedChannel);
-    const { user } = renderWithProviders(
-      <NotificationChannelSettings open onClose={vi.fn()} />
-    );
+    const { user } = renderWithProviders(<NotificationChannelSettings open onClose={vi.fn()} />);
 
     await screen.findByText('研究完成 Webhook');
     await user.click(screen.getByRole('button', { name: '编辑 研究完成 Webhook' }));
@@ -165,6 +184,24 @@ describe('NotificationChannelSettings', () => {
     expect(within(editor).getByLabelText('渠道类型')).toBeDisabled();
     await user.clear(within(editor).getByLabelText('名称'));
     await user.type(within(editor).getByLabelText('名称'), '研究通知');
+    const secret = within(editor).getByLabelText('签名 Secret');
+    const save = within(editor).getByRole('button', { name: '保存' });
+    for (const [length, valid] of [
+      [15, false],
+      [16, true],
+      [512, true],
+      [513, false],
+    ] as const) {
+      fireEvent.change(secret, { target: { value: 'a'.repeat(length) } });
+      if (valid) {
+        expect(save).toBeEnabled();
+      } else {
+        expect(save).toBeDisabled();
+        expect(within(editor).getByText('签名密钥须为 16 至 512 个字符')).toBeVisible();
+      }
+    }
+    await user.clear(secret);
+    expect(save).toBeEnabled();
     await user.click(within(editor).getByRole('button', { name: '保存' }));
 
     await waitFor(() =>
@@ -197,9 +234,7 @@ describe('NotificationChannelSettings', () => {
       status: 'DISABLED',
       version: 8,
     });
-    const { user } = renderWithProviders(
-      <NotificationChannelSettings open onClose={vi.fn()} />
-    );
+    const { user } = renderWithProviders(<NotificationChannelSettings open onClose={vi.fn()} />);
 
     expect(await screen.findByText('待验证')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '测试 研究完成 Webhook' }));
@@ -222,7 +257,10 @@ describe('NotificationChannelSettings', () => {
   });
 
   it('失败投递可重试，并用服务端返回状态更新记录', async () => {
-    mocks.listNotificationDeliveries.mockResolvedValue({ items: [failedDelivery], nextCursor: null });
+    mocks.listNotificationDeliveries.mockResolvedValue({
+      items: [failedDelivery],
+      nextCursor: null,
+    });
     mocks.retryNotificationDelivery.mockResolvedValue({
       ...failedDelivery,
       status: 'DELIVERED',
@@ -230,9 +268,7 @@ describe('NotificationChannelSettings', () => {
       deliveredAt: '2026-07-22T02:05:00.000Z',
       errorClass: null,
     });
-    const { user } = renderWithProviders(
-      <NotificationChannelSettings open onClose={vi.fn()} />
-    );
+    const { user } = renderWithProviders(<NotificationChannelSettings open onClose={vi.fn()} />);
 
     expect(await screen.findByText('WEBHOOK_TIMEOUT')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '重试投递' }));
@@ -248,9 +284,7 @@ describe('NotificationChannelSettings', () => {
     mocks.listNotificationChannels
       .mockRejectedValueOnce(new Error('通知配置暂时不可用'))
       .mockResolvedValueOnce({ items: [webhookChannel], nextCursor: null });
-    const { user } = renderWithProviders(
-      <NotificationChannelSettings open onClose={vi.fn()} />
-    );
+    const { user } = renderWithProviders(<NotificationChannelSettings open onClose={vi.fn()} />);
 
     expect(await screen.findByText('通知配置暂时不可用')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '重试' }));

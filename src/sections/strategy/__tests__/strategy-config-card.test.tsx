@@ -55,7 +55,9 @@ beforeEach(() => {
 
 describe('StrategyConfigCard', () => {
   it('展示均线配置，编辑后仅提交 strategyConfig 与资源 ID', async () => {
-    const updated = strategy({ strategyConfig: { tsCode: '600000.SH', shortWindow: 8, longWindow: 20 } });
+    const updated = strategy({
+      strategyConfig: { tsCode: '600000.SH', shortWindow: 8, longWindow: 20 },
+    });
     mockUpdateStrategy.mockResolvedValue(updated);
     const onUpdate = vi.fn();
     const { user } = renderWithProviders(
@@ -80,7 +82,9 @@ describe('StrategyConfigCard', () => {
 
   it('保存失败保留编辑草稿和错误，取消后可重新从最新 props 载入', async () => {
     mockUpdateStrategy.mockRejectedValue(new Error('版本冲突，请刷新'));
-    const view = renderWithProviders(<StrategyConfigCard strategy={strategy()} onUpdate={vi.fn()} />);
+    const view = renderWithProviders(
+      <StrategyConfigCard strategy={strategy()} onUpdate={vi.fn()} />
+    );
 
     await view.user.click(screen.getByRole('button', { name: '编辑' }));
     await view.user.click(screen.getByRole('button', { name: '短均线改为8' }));
@@ -91,7 +95,9 @@ describe('StrategyConfigCard', () => {
     await view.user.click(screen.getByRole('button', { name: '取消' }));
     view.rerender(
       <StrategyConfigCard
-        strategy={strategy({ strategyConfig: { tsCode: '000001.SZ', shortWindow: 10, longWindow: 30 } })}
+        strategy={strategy({
+          strategyConfig: { tsCode: '000001.SZ', shortWindow: 10, longWindow: 30 },
+        })}
         onUpdate={vi.fn()}
       />
     );
@@ -102,7 +108,10 @@ describe('StrategyConfigCard', () => {
   it('未知策略类型退化为只读 JSON，保留后端扩展字段', () => {
     renderWithProviders(
       <StrategyConfigCard
-        strategy={strategy({ strategyType: 'FUTURE_TYPE', strategyConfig: { threshold: null, flag: true } })}
+        strategy={strategy({
+          strategyType: 'FUTURE_TYPE',
+          strategyConfig: { threshold: null, flag: true },
+        })}
         onUpdate={vi.fn()}
       />
     );

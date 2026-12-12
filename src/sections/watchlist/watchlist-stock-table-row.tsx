@@ -17,12 +17,13 @@ import Typography from '@mui/material/Typography';
 
 import { RouterLink } from 'src/routes/components';
 
+import { fmtTradeDate } from 'src/utils/format-time';
 import { fWanYi, fPctChg } from 'src/utils/format-number';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
-import { computeTargetDistance } from './utils';
+import { isQuoteStale, isQuoteMissing, computeTargetDistance } from './utils';
 
 // ----------------------------------------------------------------------
 
@@ -79,7 +80,13 @@ export function WatchlistStockTableRow({
 
   const distance = computeTargetDistance(row);
   const distanceColor = distance ? (distance.hit ? 'error.main' : 'text.primary') : 'text.disabled';
-  const quoteStatus = !quote || close == null ? 'MISSING' : distance?.hit ? 'HIT' : 'OK';
+  const quoteStatus = isQuoteMissing(row)
+    ? 'MISSING'
+    : isQuoteStale(row)
+      ? 'STALE'
+      : distance?.hit
+        ? 'HIT'
+        : 'OK';
 
   const dragSx = {
     width: 36,
@@ -106,7 +113,12 @@ export function WatchlistStockTableRow({
 
         <TableCell padding="checkbox">
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
-            <Checkbox checked={selected} onChange={() => onSelect(row.id)} size="small" />
+            <Checkbox
+              slotProps={{ input: { 'aria-label': `选择自选股 ${row.tsCode}` } }}
+              checked={selected}
+              onChange={() => onSelect(row.id)}
+              size="small"
+            />
             {hasDetail && (
               <Tooltip title="展开行">
                 <IconButton aria-label="展开行" size="small" onClick={() => setOpen((v) => !v)}>
@@ -199,6 +211,16 @@ export function WatchlistStockTableRow({
                   </Label>
                 </Box>
               </Tooltip>
+            )}
+            {quoteStatus === 'STALE' && (
+              <Stack alignItems="flex-end" spacing={0.5}>
+                <Label color="warning" variant="soft">
+                  行情陈旧
+                </Label>
+                <Typography variant="caption" color="text.secondary" noWrap>
+                  {fmtTradeDate(quote?.tradeDate ?? '')}
+                </Typography>
+              </Stack>
             )}
             {quoteStatus === 'MISSING' && (
               <Tooltip title="暂无最新行情，可能停牌或数据未同步">

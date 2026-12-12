@@ -71,7 +71,7 @@ export function AlertLimitStockDrawer({ open, item, onClose, onCreateAlert }: Pr
         {/* Header */}
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ p: 2 }}>
           <Box>
-            <Typography variant="h6">{item.stockName}</Typography>
+            <Typography variant="h6">{item.stockName ?? '—'}</Typography>
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
               {item.tsCode}
               {item.industry ? ` · ${item.industry}` : ''}
@@ -115,7 +115,7 @@ export function AlertLimitStockDrawer({ open, item, onClose, onCreateAlert }: Pr
                 variant="body2"
                 sx={{ mt: 0.5, fontFeatureSettings: '"tnum"', color: theme.palette.text.primary }}
               >
-                {item.close.toFixed(2)}
+                {item.close?.toFixed(2) ?? '—'}
               </Typography>
             </Box>
           </Stack>
@@ -123,17 +123,15 @@ export function AlertLimitStockDrawer({ open, item, onClose, onCreateAlert }: Pr
           {/* 连板 / 形态 */}
           <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
             <Label
-              color={item.limitType === 'BROKEN' ? 'warning' : streakDays >= 3 ? 'warning' : 'default'}
+              color={
+                item.limitType === 'BROKEN' ? 'warning' : streakDays >= 3 ? 'warning' : 'default'
+              }
               variant="filled"
             >
               {streakLabel}
             </Label>
-            {streakStatusLabel ? (
-              <Label variant="outlined">{streakStatusLabel}</Label>
-            ) : null}
-            {sealPatternLabel ? (
-              <Label variant="outlined">{sealPatternLabel}</Label>
-            ) : null}
+            {streakStatusLabel ? <Label variant="outlined">{streakStatusLabel}</Label> : null}
+            {sealPatternLabel ? <Label variant="outlined">{sealPatternLabel}</Label> : null}
           </Stack>
 
           <Divider sx={{ my: 2 }} />
@@ -173,7 +171,7 @@ export function AlertLimitStockDrawer({ open, item, onClose, onCreateAlert }: Pr
               </Typography>
               <Typography variant="body2" sx={{ fontFeatureSettings: '"tnum"' }}>
                 {item.sealAmount != null ? `${fNumber(Math.round(item.sealAmount))} 万` : '—'}
-                {item.sealRatio != null ? ` · 占流通 ${fPercent(item.sealRatio * 100)}` : ''}
+                {item.fdPercent != null ? ` · 占流通 ${fPercent(item.fdPercent)}` : ''}
               </Typography>
             </Stack>
             {item.recentLimitCount60d != null ? (

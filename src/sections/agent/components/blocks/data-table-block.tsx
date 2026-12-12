@@ -74,7 +74,9 @@ export function DataTableBlock({ block }: { block: TableBlock }) {
           {block.totalRows ? `，原始结果共 ${block.totalRows} 行` : ''}。
         </Alert>
       ) : null}
-      <TableContainer sx={{ maxWidth: '100%', maxHeight: 440, border: '1px solid', borderColor: 'divider' }}>
+      <TableContainer
+        sx={{ maxWidth: '100%', maxHeight: 440, border: '1px solid', borderColor: 'divider' }}
+      >
         <Table size="small" stickyHeader aria-label={block.title ?? 'Agent 数据表'}>
           <TableHead>
             <TableRow>

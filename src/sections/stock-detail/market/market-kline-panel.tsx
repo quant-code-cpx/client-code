@@ -9,11 +9,7 @@ import Typography from '@mui/material/Typography';
 import { MarketKlineTable } from './market-kline-table';
 import { MarketKlineLegend } from './market-kline-legend';
 
-import type {
-  MarketPeriod,
-  MarketKLineData,
-  MarketChartStatus,
-} from './market-kline.types';
+import type { MarketPeriod, MarketKLineData, MarketChartStatus } from './market-kline.types';
 
 type Props = {
   tsCode: string;

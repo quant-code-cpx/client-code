@@ -67,10 +67,10 @@ export const SORT_BY = {
 // 快捷条件阈值（业务约定）
 // ----------------------------------------------------------------------
 
-/** 高流动性：成交额 > 1 亿（千元单位 → 100,000） */
+/** 高流动性：成交额 ≥ 1 亿（千元单位 → 100,000） */
 export const QUICK_HIGH_LIQUIDITY_MIN_AMOUNT = 100_000;
 /** 高股息：股息率(TTM) ≥ 3% */
-export const QUICK_HIGH_DIVIDEND_MIN_DV = 0.03;
+export const QUICK_HIGH_DIVIDEND_MIN_DV = 3;
 /** 大市值：总市值 ≥ 100 亿（万元单位 → 1,000,000） */
 export const QUICK_LARGE_CAP_MIN_TOTAL_MV = 1_000_000;
 
@@ -94,15 +94,12 @@ export const ALL_COLUMN_IDS = [
   'dvTtm',
 ] as const;
 
-/** 默认显示的列 */
+/** 展开侧栏时优先展示行情和估值，交易所、板块、流通市值可在列配置中添加 */
 export const DEFAULT_VISIBLE_COLUMNS: ReadonlyArray<(typeof ALL_COLUMN_IDS)[number]> = [
   'close',
   'pctChg',
-  'exchange',
-  'market',
   'industry',
   'totalMv',
-  'circMv',
   'turnoverRate',
   'amount',
   'peTtm',
@@ -120,18 +117,18 @@ export const COLUMN_PREFS_STORAGE_KEY = 'stock-list:columns:v1';
 
 export const HEAD_LABELS: HeadCell[] = [
   { id: 'name', label: '股票名称/代码', sortable: false, minWidth: 180, sticky: true },
-  { id: 'close', label: '最新价', sortable: false, align: 'right', minWidth: 90 },
-  { id: 'pctChg', label: '涨跌幅', sortable: true, align: 'right', minWidth: 90 },
+  { id: 'close', label: '最新价', sortable: false, align: 'right', minWidth: 80 },
+  { id: 'pctChg', label: '涨跌幅', sortable: true, align: 'right', minWidth: 82 },
   { id: 'exchange', label: '交易所', sortable: false, minWidth: 90 },
   { id: 'market', label: '板块', sortable: false, minWidth: 90 },
-  { id: 'industry', label: '行业', sortable: false, minWidth: 90 },
-  { id: 'totalMv', label: '总市值', sortable: true, align: 'right', minWidth: 100 },
-  { id: 'circMv', label: '流通市值', sortable: false, align: 'right', minWidth: 100 },
-  { id: 'turnoverRate', label: '换手率', sortable: true, align: 'right', minWidth: 90 },
-  { id: 'amount', label: '成交额', sortable: true, align: 'right', minWidth: 100 },
-  { id: 'peTtm', label: '市盈率(TTM)', sortable: true, align: 'right', minWidth: 110 },
-  { id: 'pb', label: '市净率', sortable: true, align: 'right', minWidth: 90 },
-  { id: 'dvTtm', label: '股息率(TTM)', sortable: true, align: 'right', minWidth: 110 },
+  { id: 'industry', label: '行业', sortable: false, minWidth: 84 },
+  { id: 'totalMv', label: '总市值(亿)', sortable: true, align: 'right', minWidth: 104 },
+  { id: 'circMv', label: '流通市值(亿)', sortable: false, align: 'right', minWidth: 100 },
+  { id: 'turnoverRate', label: '换手率', sortable: true, align: 'right', minWidth: 80 },
+  { id: 'amount', label: '成交额', sortable: true, align: 'right', minWidth: 88 },
+  { id: 'peTtm', label: '市盈率(TTM)', sortable: true, align: 'right', minWidth: 100 },
+  { id: 'pb', label: '市净率', sortable: true, align: 'right', minWidth: 76 },
+  { id: 'dvTtm', label: '股息率(TTM)', sortable: true, align: 'right', minWidth: 104 },
 ];
 
 /** 列 ID → 中文展示名（用于列配置 Popover） */

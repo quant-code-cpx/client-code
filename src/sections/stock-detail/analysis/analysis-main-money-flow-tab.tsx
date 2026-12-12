@@ -29,7 +29,7 @@ import { Chart, useChart } from 'src/components/chart';
 
 // ----------------------------------------------------------------------
 
-type StatCardProps = { label: string; value: string | null; positive?: boolean };
+type StatCardProps = { label: string; value: string | number | null; positive?: boolean };
 
 function StatCard({ label, value, positive }: StatCardProps) {
   const color = positive == null ? 'text.primary' : positive ? 'error.main' : 'success.main';
@@ -90,7 +90,7 @@ export function AnalysisMainMoneyFlowTab({ tsCode }: Props) {
       {
         opposite: true,
         seriesName: '主力净流入',
-        title: { text: '净流入（万元）' },
+        title: { text: '净流入' },
         labels: { formatter: (v: number) => fWanYuan(v) },
       },
     ],
@@ -107,10 +107,7 @@ export function AnalysisMainMoneyFlowTab({ tsCode }: Props) {
     },
     stroke: { curve: 'smooth', width: [2, 0] },
     tooltip: {
-      y: [
-        { formatter: (v: number) => v.toFixed(2) },
-        { formatter: (v: number) => fWanYuan(v) + ' 万' },
-      ],
+      y: [{ formatter: (v: number) => v.toFixed(2) }, { formatter: (v: number) => fWanYuan(v) }],
     },
   });
 
@@ -218,9 +215,9 @@ export function AnalysisMainMoneyFlowTab({ tsCode }: Props) {
                     <TableCell>日期</TableCell>
                     <TableCell align="right">收盘价</TableCell>
                     <TableCell align="right">涨跌幅</TableCell>
-                    <TableCell align="right">主力净流入（万）</TableCell>
-                    <TableCell align="right">超大单净流入（万）</TableCell>
-                    <TableCell align="right">大单净流入（万）</TableCell>
+                    <TableCell align="right">主力净流入</TableCell>
+                    <TableCell align="right">超大单净流入</TableCell>
+                    <TableCell align="right">大单净流入</TableCell>
                     <TableCell align="right">主力占比</TableCell>
                   </TableRow>
                 </TableHead>

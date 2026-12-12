@@ -7,7 +7,7 @@ import type {
 
 import dayjs from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
-import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Grid from '@mui/material/Grid';
@@ -25,6 +25,9 @@ import ButtonGroup from '@mui/material/ButtonGroup';
 
 import { useRouter } from 'src/routes/hooks';
 
+import { preferredScrollBehavior } from 'src/utils/scroll-behavior';
+
+import { fetchIndexDaily } from 'src/api/index-detail';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { getLatestSignals, listSignalActivations } from 'src/api/signal';
 
@@ -59,6 +62,31 @@ export function SignalLatestView() {
 
   const [selectedStrategyId, setSelectedStrategyId] = useState<string>(queryStrategyId);
   const [tradeDate, setTradeDate] = useState<Dayjs | null>(tradeDateToDayjs(queryTradeDate));
+
+  const [sessions, setSessions] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const end = dayjs();
+    fetchIndexDaily({
+      ts_code: '000300.SH',
+      start_date: end.subtract(30, 'day').format(SIGNAL_DATE_FORMAT),
+      end_date: end.format(SIGNAL_DATE_FORMAT),
+    })
+      .then((rows) => {
+        if (cancelled) return;
+        const dates = new Set(
+          rows.map((row) => row.tradeDate.replace(/-/g, '')).filter((date) => /^\d{8}$/.test(date))
+        );
+        setSessions([...dates].sort().reverse().slice(0, 2));
+      })
+      .catch(() => {
+        // 交易日无法确认时仍可指定日期或读取最新信号。
+        if (!cancelled) setSessions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [latestSignals, setLatestSignals] = useState<LatestSignalResponse | null>(null);
   const [loadingSignals, setLoadingSignals] = useState(false);
@@ -116,7 +144,7 @@ export function SignalLatestView() {
 
   const handleJumpToAction = useCallback((action: 'BUY' | 'SELL' | 'HOLD') => {
     const el = anchorRefs.current[action];
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (el) el.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' });
   }, []);
 
   useEffect(() => {
@@ -138,7 +166,10 @@ export function SignalLatestView() {
     setLoadingActivations(true);
     setActivationsError('');
     try {
-      const data = await listSignalActivations();
+      const data = [...(await listSignalActivations())].sort((a, b) => {
+        if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+        return (b.lastSignalDate ?? '').localeCompare(a.lastSignalDate ?? '');
+      });
       if (activationsRequestIdRef.current !== requestId) return;
       setActivations(data);
       if (data.length > 0 && !selectedStrategyIdRef.current) {
@@ -197,7 +228,7 @@ export function SignalLatestView() {
           ...(td ? { tradeDate: td } : {}),
         });
         if (signalsRequestIdRef.current !== requestId) return;
-        const head = data.length > 0 ? data[0] : null;
+        const head = data.find((item) => item.strategyId === strategyId) ?? null;
         setLatestSignals(head);
 
         // 后端无 diff 时前端兜底；主请求和兜底请求共享同一 generation。
@@ -211,9 +242,11 @@ export function SignalLatestView() {
               tradeDate: prevDate.format(SIGNAL_DATE_FORMAT),
             });
             if (signalsRequestIdRef.current !== requestId) return;
-            const prev = prevResp.length > 0 ? prevResp[0] : null;
+            const prev = prevResp.find((item) => item.strategyId === strategyId);
             if (prev) {
-              setFallbackDiff(computeFrontendSignalDiff(head.signals, prev.signals, prev.tradeDate));
+              setFallbackDiff(
+                computeFrontendSignalDiff(head.signals, prev.signals, prev.tradeDate)
+              );
             }
           } catch {
             /* 兜底失败不阻塞主流程 */
@@ -275,18 +308,13 @@ export function SignalLatestView() {
   // ── 派生数据 ─────────────────────────────────────────
   const diff = latestSignals?.diffFromPrev ?? fallbackDiff;
   const diffIsFallback = Boolean(!latestSignals?.diffFromPrev && fallbackDiff);
-  const hasPortfolio = Boolean(latestSignals?.portfolioId);
-
-  const orderedActivations = useMemo(
-    () =>
-      [...activations].sort((a, b) => {
-        if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-        return (b.lastSignalCount ?? 0) - (a.lastSignalCount ?? 0);
-      }),
-    [activations]
+  const activation = activations.find((item) => item.strategyId === latestSignals?.strategyId);
+  const portfolioId = activation ? activation.portfolioId : latestSignals?.portfolioId;
+  const hasPortfolioWeights = Boolean(
+    portfolioId && latestSignals?.signals.some((item) => item.currentWeight != null)
   );
 
-  const useGrid = orderedActivations.length <= 6;
+  const useGrid = activations.length <= 6;
 
   // ── 渲染 ─────────────────────────────────────────────
   return (
@@ -302,7 +330,9 @@ export function SignalLatestView() {
         }}
       >
         <Box>
-          <Typography variant="h4">最新信号</Typography>
+          <Typography component="h1" variant="h4">
+            最新信号
+          </Typography>
           <Typography variant="caption" color="text.secondary">
             T 日收盘后跑批，面向 T+1 开盘的执行清单
           </Typography>
@@ -318,7 +348,7 @@ export function SignalLatestView() {
             sx={{ minWidth: 180 }}
             disabled={loadingActivations}
           >
-            {orderedActivations.map((a) => (
+            {activations.map((a) => (
               <MenuItem key={a.strategyId} value={a.strategyId} disabled={!a.isActive}>
                 {a.strategyName}
                 {!a.isActive ? ' (已停用)' : ''}
@@ -334,11 +364,12 @@ export function SignalLatestView() {
           />
 
           <ButtonGroup size="medium" variant="outlined">
-            <Button onClick={() => selectTradeDate(lastTradingDayjs())}>今日</Button>
-            <Button onClick={() => selectTradeDate(lastTradingDayjs(dayjs().subtract(1, 'day')))}>
-              昨日
-            </Button>
-            <Button onClick={() => selectTradeDate(null)}>最近</Button>
+            {sessions.map((date, i) => (
+              <Button key={date} onClick={() => selectTradeDate(tradeDateToDayjs(date))}>
+                {i === 0 ? '最近交易日' : '上一交易日'} {dayjs(date).format('MM-DD')}
+              </Button>
+            ))}
+            <Button onClick={() => selectTradeDate(null)}>最新信号</Button>
           </ButtonGroup>
 
           <Tooltip title="刷新">
@@ -363,6 +394,7 @@ export function SignalLatestView() {
       {latestSignals ? (
         <SignalStatusBanner
           status={latestSignals.status}
+          historical={tradeDate != null}
           lastRunAt={latestSignals.lastRunAt}
           lastRunError={latestSignals.lastRunError}
           onRetry={fetchLatestSignals}
@@ -397,7 +429,7 @@ export function SignalLatestView() {
         <>
           {useGrid ? (
             <Grid container spacing={2} sx={{ mb: 3 }}>
-              {orderedActivations.map((a) => (
+              {activations.map((a) => (
                 <Grid key={a.strategyId} size={{ xs: 12, sm: 6, md: 4 }}>
                   <SignalActivationCard
                     activation={a}
@@ -422,7 +454,7 @@ export function SignalLatestView() {
                 pr: 1,
               }}
             >
-              {orderedActivations.map((a) => (
+              {activations.map((a) => (
                 <SignalActivationCard
                   key={a.strategyId}
                   activation={a}
@@ -460,7 +492,14 @@ export function SignalLatestView() {
 
           {!loadingSignals && !signalsError && latestSignals ? (
             <>
-              <SignalLatestSummary data={latestSignals} onJumpToAction={handleJumpToAction} />
+              <SignalLatestSummary
+                data={{
+                  ...latestSignals,
+                  portfolioId,
+                  benchmarkTsCode: activation?.benchmarkTsCode ?? latestSignals.benchmarkTsCode,
+                }}
+                onJumpToAction={handleJumpToAction}
+              />
 
               {latestSignals.signals.length === 0 ? (
                 <SignalEmptyState variant="no-signal" strategyId={selectedStrategyId} />
@@ -468,8 +507,9 @@ export function SignalLatestView() {
                 <>
                   <SignalDiffSection diff={diff ?? null} fallback={diffIsFallback} />
                   <SignalDetailPanel
+                    tradeDate={latestSignals.tradeDate}
                     signals={latestSignals.signals}
-                    hasPortfolio={hasPortfolio}
+                    hasPortfolio={hasPortfolioWeights}
                     registerAnchor={registerAnchor}
                     onCopyOrders={handleCopyOrders}
                   />

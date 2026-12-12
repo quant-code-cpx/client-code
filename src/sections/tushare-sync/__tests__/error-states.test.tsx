@@ -1,7 +1,7 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, within, waitFor } from '@testing-library/react';
 
 import { tushareSyncApi } from 'src/api/tushare-sync';
-import { renderWithProviders } from 'src/test/test-utils';
+import { render, userEvent, renderWithProviders } from 'src/test/test-utils';
 
 import { SyncLogTab } from '../sync-log-tab';
 import { DataGapsPanel } from '../data-gaps-panel';
@@ -19,7 +19,7 @@ vi.mock('src/components/date-picker', () => ({
 }));
 
 vi.mock('src/contexts/sync-notification-context', () => ({
-  useSyncNotification: () => ({ lastQualitySummary: null }),
+  useLastQualitySummary: () => null,
 }));
 
 vi.mock('src/api/tushare-sync', async (importOriginal) => {
@@ -72,6 +72,60 @@ describe('[OPS-B07] local request errors', () => {
 
     expect(await screen.findByText('health down')).toBeInTheDocument();
     expect(await screen.findByText('summary down')).toBeInTheDocument();
+  });
+
+  it('天数只刷新质量报告，全局刷新重新请求所有质量分区', async () => {
+    const others = [
+      api.getQualityHealth,
+      api.getQualitySummary,
+      api.getValidationLogs,
+      api.getRepairQueueStatus,
+    ];
+    others.forEach((request) => request.mockResolvedValue(null));
+    api.getValidationLogs.mockResolvedValue([]);
+    api.getQualityReport.mockResolvedValue([]);
+    const user = userEvent.setup();
+    const { rerender } = render(<DataQualityTab focusPanel="tools" focusRequest={1} />);
+    await user.click(await screen.findByRole('button', { name: '14天' }));
+    await user.click(screen.getByRole('button', { name: '30天' }));
+    expect(api.getQualityReport.mock.calls.map(([days]) => days)).toEqual([7, 14, 30]);
+    others.forEach((request) => expect(request).toHaveBeenCalledTimes(1));
+    rerender(<DataQualityTab focusPanel="tools" focusRequest={1} refreshKey={1} />);
+    await waitFor(() => expect(api.getQualityReport).toHaveBeenCalledTimes(4));
+    others.forEach((request) => expect(request).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole('button', { name: '刷新补数队列状态' }));
+    expect(api.getRepairQueueStatus).toHaveBeenCalledTimes(3);
+    expect(api.getQualityReport).toHaveBeenCalledTimes(4);
+  });
+
+  it('即时对账不覆盖历史，质量检查保留编号并按任务查询状态', async () => {
+    api.getQualityHealth.mockResolvedValue(null);
+    api.getQualitySummary.mockResolvedValue(null);
+    api.getValidationLogs.mockResolvedValue([]);
+    api.getRepairQueueStatus.mockResolvedValue(null);
+    const row = { dataSet: 'C-01', checkType: 'cross-table', status: 'pass', message: '即时通过' };
+    api.getQualityReport.mockResolvedValue([
+      { ...row, id: 12, checkDate: '2026-12-10T00:00:00.000Z', message: '上周记录' },
+    ]);
+    api.runCrossTableCheck.mockResolvedValue([row]);
+    api.triggerQualityCheck.mockResolvedValue({ jobId: 'job-7' });
+    api.getQualityJob
+      .mockRejectedValueOnce(new Error('刷新失败'))
+      .mockResolvedValueOnce({ id: 'job-7', status: 'COMPLETED' });
+    const { user } = renderWithProviders(<DataQualityTab focusPanel="tools" focusRequest={1} />);
+    await user.click(await screen.findByRole('button', { name: '立即执行对账' }));
+    const table = await screen.findByRole('table', { name: '即时对账结果' });
+    expect(within(table).getByText('即时通过')).toBeInTheDocument();
+    expect(within(table).queryByText('检查时间')).not.toBeInTheDocument();
+    expect(screen.getByText('上周记录')).toBeInTheDocument();
+    expect(screen.getByText(/即时结果 · 近期 · 1 项/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '触发质量检查' }));
+    expect(await screen.findByText(/job-7 · 已提交/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '查询任务状态' }));
+    expect(await screen.findByText(/刷新失败/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '查询任务状态' }));
+    expect(await screen.findByText(/job-7 · 已完成/)).toBeInTheDocument();
+    expect(api.getQualityJob).toHaveBeenCalledWith('job-7');
   });
 
   it('quality focus request expands the data-gap tools panel', async () => {

@@ -59,13 +59,7 @@ describe('useScreenerSubscriptionRefresh', () => {
     unmount();
 
     expect(socket.off).toHaveBeenCalledTimes(2);
-    expect(socket.off).toHaveBeenCalledWith(
-      'screener_subscription_alert',
-      expect.any(Function)
-    );
-    expect(socket.off).toHaveBeenCalledWith(
-      'screener_subscription_failed',
-      expect.any(Function)
-    );
+    expect(socket.off).toHaveBeenCalledWith('screener_subscription_alert', expect.any(Function));
+    expect(socket.off).toHaveBeenCalledWith('screener_subscription_failed', expect.any(Function));
   });
 });

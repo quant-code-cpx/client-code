@@ -10,6 +10,7 @@ import type {
 
 import { act, screen, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 import {
   fetchMoneyFlow,
@@ -106,6 +107,14 @@ describe('CapitalFlowSummaryCard', () => {
     expect(screen.getByText('11200.50')).toBeInTheDocument();
   });
 
+  it('资金缺失结束加载并同步清除父级摘要', async () => {
+    vi.mocked(fetchMoneyFlow).mockResolvedValueOnce(null);
+    const notify = vi.fn();
+    renderWithProviders(<CapitalFlowSummaryCard onDataResolved={notify} />);
+    expect(await screen.findByText('暂无大盘资金数据')).toBeInTheDocument();
+    expect(notify).toHaveBeenCalledWith(null);
+  });
+
   it('任一核心请求失败时显示明确错误', async () => {
     vi.mocked(fetchMoneyFlow).mockRejectedValue(new Error('资金接口不可用'));
     vi.mocked(fetchIndexQuote).mockResolvedValue([]);
@@ -144,6 +153,19 @@ describe('PulseHeadline', () => {
     expect(screen.getByText('超大单')).toBeInTheDocument();
   });
 
+  it.each([
+    ['20260811', -100_000_000],
+    ['20260812', 0],
+  ] as const)('异日或零值不提示连续净流出 %s', async (date, net) => {
+    vi.mocked(fetchMoneyFlowTrend).mockResolvedValue({
+      data: [trendItem('20260810', -100_000_000), trendItem(date, net)],
+    });
+    renderWithProviders(
+      <PulseHeadline data={moneyFlow({ netMfAmount: net })} tradeDate="20260812" />
+    );
+    await waitFor(() => expect(fetchMoneyFlowTrend).toHaveBeenCalled());
+    expect(screen.queryByText(/连续|较昨日/)).not.toBeInTheDocument();
+  });
   it('趋势缺失时保持主卡可用，并对全空档位显示未知', async () => {
     vi.mocked(fetchMoneyFlowTrend).mockRejectedValue(new Error('辅助趋势失败'));
     const emptyTiers = tier(null, null);
@@ -194,17 +216,14 @@ describe('MainFlowRankingTable', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('兼容单榜响应并在当前前100名内本地重排与切换流向', async () => {
+  it('兼容单榜响应并在已返回记录内本地重排与切换流向', async () => {
     vi.mocked(fetchMainFlowRanking).mockResolvedValue({
       tradeDate: '20260812',
-      data: [
-        ranking('A.SZ', '低流入', 100, -1),
-        ranking('B.SZ', '高流入', 500, 3),
-      ],
+      data: [ranking('A.SZ', '低流入', 100, -1), ranking('B.SZ', '高流入', 500, 3)],
     });
     const { user } = renderWithProviders(<MainFlowRankingTable />);
 
-    expect(await screen.findAllByText('※ 本地排序（前 100 名内）')).toHaveLength(2);
+    expect(await screen.findAllByText('※ 本地排序（仅含返回的 2 条）')).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: '净流入', pressed: false }));
     expect(screen.getByText('主力净流入 Top 20')).toBeInTheDocument();
     expect(screen.queryByText('主力净流出 Top 20')).not.toBeInTheDocument();
@@ -215,6 +234,11 @@ describe('MainFlowRankingTable', () => {
         expect.objectContaining({ sort_by: 'pct_chg' })
       )
     );
+    expect(await screen.findByText('涨幅 Top 20')).toBeInTheDocument();
+    expect(screen.queryByText('低流入')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '跌幅' }));
+    expect(screen.getByText('低流入')).toBeInTheDocument();
+    expect(screen.queryByText('高流入')).not.toBeInTheDocument();
   });
 
   it('请求失败时显示错误而不残留旧榜单', async () => {
@@ -317,6 +341,46 @@ describe('ConceptExplorer', () => {
     );
   });
 
+  it('新关键词优先于迟到的旧结果，清空移除已选概念', async () => {
+    type List = Awaited<ReturnType<typeof fetchConceptList>>;
+    let complete!: (items: List) => void;
+    const page = (name: string): List => ({
+      page: 1,
+      pageSize: 30,
+      total: 1,
+      items: [{ code: name, name, count: 1, listDate: null }],
+    });
+    vi.mocked(fetchConceptList)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          complete = resolve;
+        })
+      )
+      .mockResolvedValueOnce(page('乙'));
+    vi.mocked(fetchConceptMembers).mockResolvedValue({
+      conceptCode: '乙',
+      conceptName: '乙',
+      total: 0,
+      members: [],
+    });
+    const { user } = renderWithProviders(<ConceptExplorer initialConcept={null} />);
+    const input = screen.getByRole('combobox');
+    await user.type(input, '甲');
+    await waitFor(() =>
+      expect(fetchConceptList).toHaveBeenCalledWith(expect.objectContaining({ keyword: '甲' }))
+    );
+    await user.clear(input);
+    await user.type(input, '乙');
+    await screen.findByRole('option', { name: /乙/ });
+    await act(async () => {
+      complete(page('甲'));
+    });
+    expect(screen.queryByRole('option', { name: /甲/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: /乙/ }));
+    expect(await screen.findByText('暂无成分股数据')).toBeInTheDocument();
+    await user.clear(input);
+    expect(await screen.findByText('请选择一个概念')).toBeInTheDocument();
+  });
   it('外部板块选择变化时同步新的概念并避免无意义搜索', async () => {
     vi.mocked(fetchConceptMembers).mockResolvedValue({
       conceptCode: 'BK-A',
@@ -418,12 +482,4 @@ function ranking(
     pctChg,
     amount: null,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
 }

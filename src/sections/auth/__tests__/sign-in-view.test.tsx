@@ -14,11 +14,13 @@ vi.mock('src/api/auth', () => ({
   },
 }));
 
+let passwordChanged = false;
 const mockSignIn = vi.fn();
 const mockLoadProfile = vi.fn();
 
 vi.mock('src/auth', () => ({
   useAuth: () => ({
+    passwordChanged,
     signIn: mockSignIn,
     loadProfile: mockLoadProfile,
     isAuthenticated: false,
@@ -51,10 +53,17 @@ const defaultCaptcha = createMockCaptchaResponse();
 describe('SignInView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    passwordChanged = false;
     mockGetCaptcha.mockResolvedValue(defaultCaptcha);
   });
 
   describe('表单渲染', () => {
+    it('刚修改过密码时在新登录页提示必须使用新密码', async () => {
+      passwordChanged = true;
+      renderWithProviders(<SignInView />);
+      expect(await screen.findByText('密码已修改，请使用新密码重新登录')).toBeInTheDocument();
+    });
+
     it('渲染账号输入框', async () => {
       renderWithProviders(<SignInView />);
       await waitFor(() => {
@@ -320,7 +329,23 @@ describe('SignInView', () => {
       );
     });
 
-  it('提交中按钮显示"登录中…"并禁用', async () => {
+    it('初始密码登录先进入改密流程，不拉取资料', async () => {
+      mockLogin.mockResolvedValue({ accessToken: 'initial', mustChangePassword: true });
+      const { user } = renderWithProviders(<SignInView />);
+      await fillAndSubmit(user);
+      expect(mockSignIn).toHaveBeenCalledWith('initial', true);
+      expect(mockLoadProfile).not.toHaveBeenCalled();
+    });
+
+    it('提交中连续回车只登录一次', async () => {
+      mockLogin.mockImplementation(() => new Promise(() => {}));
+      const { user } = renderWithProviders(<SignInView />);
+      await fillAndSubmit(user);
+      await user.type(screen.getByLabelText('验证码'), '{Enter}{Enter}');
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('提交中按钮显示"登录中…"并禁用', async () => {
       // login never resolves
       mockLogin.mockImplementation(() => new Promise(() => {}));
 

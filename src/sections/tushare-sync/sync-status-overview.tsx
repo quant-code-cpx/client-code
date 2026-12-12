@@ -110,11 +110,7 @@ export function SyncStatusOverviewPanel({ refreshKey = 0, onGoLogs, onGoQuality 
 
       <SyncStatusSummaryCards overview={overview} onGoLogs={onGoLogs} />
       <SyncFreshnessTable freshness={overview.freshness} onGoLogs={onGoLogs} />
-      <SyncStatusActivityCards
-        overview={overview}
-        onGoLogs={onGoLogs}
-        onGoQuality={onGoQuality}
-      />
+      <SyncStatusActivityCards overview={overview} onGoLogs={onGoLogs} onGoQuality={onGoQuality} />
     </Box>
   );
 }

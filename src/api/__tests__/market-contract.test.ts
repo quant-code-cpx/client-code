@@ -257,7 +257,7 @@ describe('Market API contract', () => {
       rank: null,
     });
     expect(result.industry[0]).not.toHaveProperty('amount');
-    expectTypeOf<SectorFlowItem>().toEqualTypeOf<typeof result.industry[number]>();
+    expectTypeOf<SectorFlowItem>().toEqualTypeOf<(typeof result.industry)[number]>();
   });
 
   it('keeps concept nulls and does not fabricate trading fields', async () => {

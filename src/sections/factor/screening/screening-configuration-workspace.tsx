@@ -1,8 +1,4 @@
-import type {
-  FactorDef,
-  FactorCondition,
-  FactorScreeningResult,
-} from 'src/api/factor';
+import type { FactorDef, FactorCondition, FactorScreeningResult } from 'src/api/factor';
 
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -32,6 +28,7 @@ type Props = {
   allFactors: FactorDef[];
   validation: ConditionValidation;
   onConditionsChange: (next: FactorCondition[]) => void;
+  universeSize?: number;
   conditionPassCounts: FactorScreeningResult['conditionPassCounts'];
   error: string;
 };
@@ -51,6 +48,7 @@ export function ScreeningConfigurationWorkspace({
   allFactors,
   validation,
   onConditionsChange,
+  universeSize,
   conditionPassCounts,
   error,
 }: Props) {
@@ -59,10 +57,8 @@ export function ScreeningConfigurationWorkspace({
       <ScreeningQueryBar
         tradeDate={state.tradeDate}
         universe={state.universe}
-        sortMode={state.sortMode}
         sortBy={state.sortBy}
         sortOrder={state.sortOrder}
-        tradeConstraints={state.tradeConstraints}
         factorOptions={factorOptions}
         loading={loading}
         isStale={isStale}
@@ -96,9 +92,13 @@ export function ScreeningConfigurationWorkspace({
         />
       )}
 
-      <ScreeningFunnelPreview data={conditionPassCounts} allFactors={allFactors} />
+      <ScreeningFunnelPreview
+        universeSize={universeSize}
+        data={conditionPassCounts}
+        allFactors={allFactors}
+      />
 
-      {error !== '' && (
+      {error !== '' && !validation.global.includes(error) && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {error}
         </Alert>

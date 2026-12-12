@@ -4,15 +4,17 @@ import { renderWithProviders } from 'src/test/test-utils';
 
 import { AnalysisMainMoneyFlowTab } from '../analysis-main-money-flow-tab';
 
+const chartOptions = vi.hoisted(() => vi.fn());
 const mainMoneyFlow = vi.hoisted(() => vi.fn());
 
 vi.mock('src/api/stock', () => ({ stockDetailApiExtra: { mainMoneyFlow } }));
 vi.mock('src/components/chart', () => ({
-  useChart: (options: unknown) => options,
+  useChart: (options: unknown) => {
+    chartOptions(options);
+    return options;
+  },
   Chart: ({ options }: { options: { xaxis?: { categories?: string[] } } }) => (
-    <div data-testid="money-flow-chart">
-      {(options.xaxis?.categories ?? []).join('|')}
-    </div>
+    <div data-testid="money-flow-chart">{(options.xaxis?.categories ?? []).join('|')}</div>
   ),
 }));
 
@@ -22,7 +24,7 @@ const fixture = {
     mainNetInflow5d: 12000,
     mainNetInflow10d: -8000,
     mainNetInflow20d: null,
-    controlDegree: '中度控盘',
+    controlDegree: null,
     trend: null,
   },
   history: [
@@ -57,10 +59,11 @@ describe('AnalysisMainMoneyFlowTab', () => {
     renderWithProviders(<AnalysisMainMoneyFlowTab tsCode="600519.SH" />);
 
     expect(await screen.findByText('主力资金流向趋势')).toBeInTheDocument();
+    const formatter = chartOptions.mock.calls.at(-1)?.[0].tooltip.y[1].formatter;
+    expect(formatter(500)).toBe('500.00万');
+    expect(formatter(20000)).toBe('2.00亿');
     expect(mainMoneyFlow).toHaveBeenCalledWith('600519.SH', 60);
-    expect(screen.getByTestId('money-flow-chart')).toHaveTextContent(
-      '2026-08-11|2026-08-12'
-    );
+    expect(screen.getByTestId('money-flow-chart')).toHaveTextContent('2026-08-11|2026-08-12');
     expect(screen.queryByText('20260811')).not.toBeInTheDocument();
     expect(screen.getByText('+1.25%')).toBeInTheDocument();
     const missingRow = screen.getByText('2026-08-11').closest('tr')!;
@@ -73,7 +76,7 @@ describe('AnalysisMainMoneyFlowTab', () => {
     const zero = await screen.findByText('0.00万');
     const positive = screen.getByText('1.50亿');
     expect(zero).toHaveStyle({ color: 'var(--palette-text-secondary)' });
-    expect(positive).toHaveStyle({ color: 'var(--palette-error-main)' });
+    expect(positive).toHaveStyle({ color: 'var(--palette-text-rise)' });
   });
 
   it('失败时展示原因并支持局部重试', async () => {

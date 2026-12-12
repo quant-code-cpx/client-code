@@ -55,6 +55,8 @@ const FIELD_LABELS: Record<string, string> = {
   tsCode: '股票代码',
   stockName: '股票名称',
   annDate: '公告日期',
+  actualDate: '实际披露日',
+  preDate: '预计披露日',
   endDate: '报告期',
   exDate: '除权除息日',
   floatDate: '解禁日期',

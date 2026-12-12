@@ -24,6 +24,7 @@ import { EmptyContent } from 'src/components/empty-content';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 
 // ----------------------------------------------------------------------
+import { TRIGGER_WINDOW_OPTIONS } from './calendar/event-type-config';
 
 type RuleTypeConfig = { text: string; color: 'error' | 'success' | 'info' | 'warning' };
 
@@ -46,6 +47,9 @@ const RULE_TYPE_CONFIG: Record<PriceAlertRuleType, RuleTypeConfig> = {
 
 function formatThreshold(rule: PriceAlertRule): string {
   if (rule.threshold === null) return '—';
+  if (rule.ruleType.startsWith('EVENT_')) {
+    return TRIGGER_WINDOW_OPTIONS.find((option) => option.value === rule.threshold)?.label ?? '—';
+  }
   if (rule.ruleType === 'PCT_CHANGE_UP' || rule.ruleType === 'PCT_CHANGE_DOWN') {
     return `${rule.threshold}%`;
   }
@@ -154,7 +158,7 @@ export function AlertPriceRuleTable({ rules, loading, onEdit, onDelete, onToggle
                         display: 'block',
                       }}
                     >
-                      {rule.memo ?? '—'}
+                      {rule.memo || '—'}
                     </Typography>
                   </TableCell>
                   <TableCell align="center">
@@ -164,7 +168,11 @@ export function AlertPriceRuleTable({ rules, loading, onEdit, onDelete, onToggle
                       </IconButton>
                     </Tooltip>
                     <Tooltip title={rule.status === 'ACTIVE' ? '暂停' : '恢复'}>
-                      <IconButton size="small" aria-label={rule.status === 'ACTIVE' ? '暂停' : '恢复'} onClick={() => onToggleStatus(rule)}>
+                      <IconButton
+                        size="small"
+                        aria-label={rule.status === 'ACTIVE' ? '暂停' : '恢复'}
+                        onClick={() => onToggleStatus(rule)}
+                      >
                         <Iconify
                           icon={rule.status === 'ACTIVE' ? 'solar:pause-bold' : 'solar:play-bold'}
                           width={16}
@@ -172,7 +180,12 @@ export function AlertPriceRuleTable({ rules, loading, onEdit, onDelete, onToggle
                       </IconButton>
                     </Tooltip>
                     <Tooltip title="删除">
-                      <IconButton size="small" aria-label="删除" color="error" onClick={() => setDeleteTarget(rule)}>
+                      <IconButton
+                        size="small"
+                        aria-label="删除"
+                        color="error"
+                        onClick={() => setDeleteTarget(rule)}
+                      >
                         <Iconify icon="solar:trash-bin-trash-bold" width={16} />
                       </IconButton>
                     </Tooltip>

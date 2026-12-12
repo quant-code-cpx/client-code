@@ -171,7 +171,7 @@ const formatConditionRecord = (record: FilterRecord, fallbackKey: string): strin
 
   const compareValue = record.value ?? record.max ?? record.min ?? record.percent;
   const compareText = formatFilterValue(compareValue);
-  const operatorText = operator ? OPERATOR_LABELS[operator] ?? operator : '';
+  const operatorText = operator ? (OPERATOR_LABELS[operator] ?? operator) : '';
 
   return [factorLabel, operatorText, compareText].filter(Boolean).join(' ');
 };

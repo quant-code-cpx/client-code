@@ -96,8 +96,15 @@ export function TechnicalSignalMetaAlert({ error, meta, onDisableBenchmark, onRe
           gap: 1,
         }}
       >
-        <Chip label={`数据截至 ${formatTradeDate(meta.dataAsOf)}`} size="small" variant="outlined" />
-        <Chip label={meta.entryMode === 'SIGNAL_CLOSE' ? '信号日收盘入场' : '次日开盘入场'} size="small" />
+        <Chip
+          label={`数据截至 ${formatTradeDate(meta.dataAsOf)}`}
+          size="small"
+          variant="outlined"
+        />
+        <Chip
+          label={meta.entryMode === 'SIGNAL_CLOSE' ? '信号日收盘入场' : '次日开盘入场'}
+          size="small"
+        />
         <Chip label={meta.adjustment} size="small" variant="outlined" />
         {meta.benchmarkTsCode && <Chip label={`基准 ${meta.benchmarkTsCode}`} size="small" />}
         <Chip label={meta.cacheHit ? '缓存命中' : '实时计算'} size="small" variant="outlined" />

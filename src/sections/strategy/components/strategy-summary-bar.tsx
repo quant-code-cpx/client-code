@@ -21,7 +21,11 @@ interface SummaryStat {
   color?: string;
 }
 
-export function StrategySummaryBar() {
+export function StrategySummaryBar({
+  activeStrategyCount,
+}: {
+  activeStrategyCount: number | null;
+}) {
   const [summary, setSummary] = useState<StrategySummary | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -59,7 +63,10 @@ export function StrategySummaryBar() {
 
   const stats: SummaryStat[] = [
     { label: '策略总数', value: String(summary.totalCount) },
-    { label: '已激活信号', value: String(summary.activeSignalCount) },
+    {
+      label: '已激活信号的策略',
+      value: activeStrategyCount == null ? '—' : String(activeStrategyCount),
+    },
     { label: '近 7 日回测', value: String(summary.recent7dRunCount) },
     {
       label: '近 7 日最佳',

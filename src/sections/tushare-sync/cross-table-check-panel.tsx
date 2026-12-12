@@ -1,4 +1,4 @@
-import type { DataQualityCheckItem } from 'src/api/tushare-sync';
+import type { ManualCrossCheck, DataQualityCheckItem } from 'src/api/tushare-sync';
 
 import Box from '@mui/material/Box';
 import Table from '@mui/material/Table';
@@ -15,7 +15,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import TableContainer from '@mui/material/TableContainer';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
-import { fDate } from 'src/utils/format-time';
+import { fDateTime } from 'src/utils/format-time';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -46,7 +46,16 @@ const STATUS_LABEL: Record<string, string> = {
   fail: '失败',
 };
 
+export type ManualCheckResult = {
+  mode: 'recent' | 'full';
+  receivedAt: Date;
+  rows: ManualCrossCheck[];
+};
+
 type Props = {
+  manualResult?: ManualCheckResult | null;
+  historyError?: string;
+  onRetryHistory?: () => void;
   rows: DataQualityCheckItem[];
   loading: boolean;
   triggering: boolean;
@@ -59,6 +68,9 @@ type Props = {
 
 export function CrossTableCheckPanel({
   rows,
+  manualResult,
+  historyError,
+  onRetryHistory,
   loading,
   triggering,
   mode,
@@ -71,12 +83,12 @@ export function CrossTableCheckPanel({
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
         <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
-          跨表一致性对账（最近 N 个交易日，对 8 组跨表关系逐项校验）
+          跨表一致性对账（近期 6 项，全量 8 项）
         </Typography>
         <ToggleButtonGroup
           value={mode}
           exclusive
-          disabled={disabled}
+          disabled={disabled || triggering}
           onChange={(_, v) => v && onModeChange(v)}
           size="small"
         >
@@ -100,77 +112,96 @@ export function CrossTableCheckPanel({
         </Tooltip>
       </Box>
 
-      <Scrollbar>
-        <TableContainer sx={{ overflow: 'unset' }}>
-          <Table sx={{ minWidth: 600 }}>
-            <TableHead>
-              <TableRow>
-                <TableCell>对账项</TableCell>
-                <TableCell>状态</TableCell>
-                <TableCell>消息</TableCell>
-                <TableCell>检查时间</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {loading
-                ? Array.from({ length: 8 }).map((_, i) => (
-                    <TableRow key={i}>
-                      <TableCell>
-                        <Skeleton width={180} />
-                      </TableCell>
-                      <TableCell>
-                        <Skeleton width={60} />
-                      </TableCell>
-                      <TableCell>
-                        <Skeleton width={240} />
-                      </TableCell>
-                      <TableCell>
-                        <Skeleton width={80} />
-                      </TableCell>
-                    </TableRow>
-                  ))
-                : rows.map((row) => (
-                    <TableRow key={row.id} hover>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {CROSS_CHECK_LABEL[row.dataSet] ?? row.dataSet}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Label color={STATUS_COLOR[row.status] ?? 'default'} variant="soft">
-                          {STATUS_LABEL[row.status] ?? row.status}
-                        </Label>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ color: 'text.secondary', maxWidth: 320 }}>
-                          {row.message ?? '—'}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                          {fDate(row.checkDate, 'MM-DD')}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-              {!loading && rows.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={4} align="center" sx={{ py: 3 }}>
-                    <Typography variant="body2" sx={{ color: 'text.disabled' }}>
-                      暂无跨表对账记录，点击上方按钮执行
-                    </Typography>
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Scrollbar>
+      {manualResult && (
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="subtitle2">
+            即时结果 · {manualResult.mode === 'recent' ? '近期' : '全量'} ·{' '}
+            {manualResult.rows.length} 项
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            收到结果时间 {fDateTime(manualResult.receivedAt)}，本次结果不写入历史记录。
+          </Typography>
+          <CheckTable rows={manualResult.rows} history={false} />
+        </Box>
+      )}
+
+      <Typography variant="subtitle2">历史对账记录</Typography>
+      {historyError ? (
+        <Alert
+          severity="error"
+          action={
+            <Button size="small" onClick={onRetryHistory}>
+              重试
+            </Button>
+          }
+        >
+          {historyError}
+        </Alert>
+      ) : (
+        <CheckTable rows={rows} loading={loading} history />
+      )}
 
       <Alert severity="info" variant="outlined" sx={{ mt: 2 }}>
-        跨表对账每日同步后自动以 recent 模式执行；full
-        模式建议在业务低谷期手动触发，检查范围更广但耗时更长。
+        每日同步后自动执行近期对账。全量对账范围更广，建议在业务低谷期手动执行。
       </Alert>
     </Box>
+  );
+}
+
+function CheckTable({
+  rows,
+  history,
+  loading = false,
+}: {
+  rows: Array<ManualCrossCheck | DataQualityCheckItem>;
+  history: boolean;
+  loading?: boolean;
+}) {
+  const columns = history ? 4 : 3;
+  return (
+    <Scrollbar>
+      <TableContainer sx={{ overflow: 'unset' }}>
+        <Table sx={{ minWidth: 600 }} aria-label={history ? '历史对账记录' : '即时对账结果'}>
+          <TableHead>
+            <TableRow>
+              <TableCell>对账项</TableCell>
+              <TableCell>状态</TableCell>
+              <TableCell>消息</TableCell>
+              {history && <TableCell>检查时间</TableCell>}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={columns}>
+                  <Skeleton />
+                </TableCell>
+              </TableRow>
+            ) : rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={columns} align="center">
+                  {history ? '所选期间暂无跨表对账记录' : '本次未返回对账结果'}
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((row) => (
+                <TableRow key={'id' in row ? row.id : row.dataSet} hover>
+                  <TableCell>{CROSS_CHECK_LABEL[row.dataSet] ?? row.dataSet}</TableCell>
+                  <TableCell>
+                    <Label color={STATUS_COLOR[row.status] ?? 'default'} variant="soft">
+                      {STATUS_LABEL[row.status] ?? row.status}
+                    </Label>
+                  </TableCell>
+                  <TableCell sx={{ color: 'text.secondary', maxWidth: 320 }}>
+                    {row.message ?? '—'}
+                  </TableCell>
+                  {'checkDate' in row && <TableCell>{fDateTime(row.checkDate)}</TableCell>}
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Scrollbar>
   );
 }

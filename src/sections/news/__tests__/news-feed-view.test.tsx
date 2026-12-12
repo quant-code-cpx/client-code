@@ -273,6 +273,19 @@ describe.runIf(targetExists)('NewsFeedView 业务场景', () => {
     expect(screen.getByTestId('location-search')).toHaveTextContent('');
   });
 
+  it('刷新期间禁用翻页，游标中断时不冒充末页', () => {
+    mocks.useNewsFeed.mockReturnValue(feedResult({ hasMore: true, refreshing: true }));
+    const view = renderView();
+    expect(screen.getByRole('button', { name: '加载更多' })).toBeDisabled();
+    view.unmount();
+    mocks.useNewsFeed.mockReturnValue(
+      feedResult({ hasMore: false, loadMoreError: new Error('cursor') })
+    );
+    renderView();
+    expect(screen.getByText(/分页中断/)).toBeInTheDocument();
+    expect(screen.queryByText(/已加载至当前筛选范围末尾/)).not.toBeInTheDocument();
+  });
+
   it('存在 nextCursor 时“加载更多”只调用 feed hook 动作', async () => {
     mocks.useNewsFeed.mockReturnValue(feedResult({ hasMore: true }));
     const { user } = renderView();

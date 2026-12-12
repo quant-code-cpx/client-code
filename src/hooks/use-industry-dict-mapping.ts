@@ -19,17 +19,10 @@ function loadDictMapping(): Promise<void> {
 
   fetchPromise = fetchIndustryDictMapping()
     .then((res) => {
-      cachedItems = res?.items ?? [];
-      cachedCoverage = res?.coverage ?? undefined;
-      cachedIndexes = buildIndustryMappingIndexes(cachedItems);
-    })
-    .catch(() => {
-      // Keep previous cache if exists; mark as failed on first attempt
-      if (!cachedItems) {
-        cachedItems = [];
-        cachedCoverage = undefined;
-        cachedIndexes = undefined;
-      }
+      if (!Array.isArray(res?.items)) throw new Error('行业字典格式不正确');
+      cachedIndexes = buildIndustryMappingIndexes(res.items);
+      cachedItems = res.items;
+      cachedCoverage = res.coverage;
     })
     .finally(() => {
       fetchPromise = null;
@@ -75,7 +68,7 @@ export function useIndustryDictMapping(): UseIndustryDictMappingResult {
         setItems(cachedItems);
         setCoverage(cachedCoverage);
         setIndexes(cachedIndexes ?? null);
-        setStatus(cachedItems && cachedItems.length > 0 ? 'success' : 'error');
+        setStatus('success');
       })
       .catch(() => {
         if (!mountedRef.current) return;
@@ -96,7 +89,6 @@ export function useIndustryDictMapping(): UseIndustryDictMappingResult {
     cachedItems = undefined;
     cachedCoverage = undefined;
     cachedIndexes = undefined;
-    fetchPromise = null;
     load();
   }, [load]);
 

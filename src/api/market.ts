@@ -104,8 +104,8 @@ export type SectorRankingItem = {
   tsCode: string;
   name: string | null;
   pctChange: number | null;
-  netAmount: number;
-  netAmountRate: number;
+  netAmount: number | null;
+  netAmountRate: number | null;
 };
 
 export type VolumeOverviewItem = {
@@ -113,9 +113,9 @@ export type VolumeOverviewItem = {
   /** 全A股合计成交额（亿元） */
   totalAmount: number;
   /** 上证指数成交额（亿元） */
-  shAmount: number;
+  shAmount: number | null;
   /** 深证成指成交额（亿元） */
-  szAmount: number;
+  szAmount: number | null;
 };
 
 export type ValuationResult = {
@@ -306,23 +306,23 @@ export type SectorFlowTrendItem = {
 
 export type HsgtFlowHistoryItem = {
   tradeDate: string | null;
-  /** 北向当日成交额（百万元，非净流入） */
+  /** 北向当日净买入（百万元），2024-08-19 起停止披露 */
   northMoney: number | null;
-  /** 南向当日成交额（百万元，非净流入） */
+  /** 南向原始值，单位及统计口径待核实，不直接展示 */
   southMoney: number | null;
-  /** 沪股通当日成交额（百万元） */
+  /** 沪股通当日净流入（百万元） */
   hgt: number | null;
-  /** 深股通当日成交额（百万元） */
+  /** 深股通当日净流入（百万元） */
   sgt: number | null;
-  /** 港股通（上海）当日成交额（百万元） */
+  /** 港股通（上海）原始值，口径待核实 */
   ggtSs: number | null;
-  /** 港股通（深圳）当日成交额（百万元） */
+  /** 港股通（深圳）原始值，口径待核实 */
   ggtSz: number | null;
 };
 
 export type HsgtTrendItem = Omit<HsgtFlowHistoryItem, 'tradeDate'> & {
   tradeDate: string;
-  cumulativeNorth: number;
+  cumulativeNorth: number | null;
   cumulativeSouth: number;
 };
 
@@ -436,7 +436,11 @@ export function fetchHsgtTrend(query?: { period?: '1m' | '3m' | '6m' | '1y' }) {
 
 export type MainFlowRankingResponse =
   | { tradeDate: string | null; data: MainFlowRankingItem[] }
-  | { tradeDate: string | null; topInflow: MainFlowRankingItem[]; topOutflow: MainFlowRankingItem[] };
+  | {
+      tradeDate: string | null;
+      topInflow: MainFlowRankingItem[];
+      topOutflow: MainFlowRankingItem[];
+    };
 
 export function fetchMainFlowRanking(query?: {
   trade_date?: string;
@@ -483,7 +487,7 @@ export type RotationHeatmapResult = {
 
 export type MomentumRankingItem = {
   name: string;
-  momentum: number;
+  momentum: number | null;
   rank: number;
 };
 
@@ -506,6 +510,20 @@ type BackendReturnComparisonResponse = {
   industries: BackendReturnComparisonIndustry[];
 };
 
+type ReturnComparisonQuery = {
+  trade_date?: string;
+  periods?: number[];
+  sort_period?: number;
+  order?: 'asc' | 'desc';
+};
+
+function requestReturnComparison(query: ReturnComparisonQuery) {
+  return postOnce<BackendReturnComparisonResponse>(
+    '/api/industry-rotation/return-comparison',
+    query
+  );
+}
+
 function readReturnValue(
   returns: Record<string, number | null> | undefined,
   period: string | number
@@ -527,22 +545,12 @@ export async function fetchRotationOverview(query?: {
   period_days?: number;
 }): Promise<RotationOverviewResult> {
   const periodDays = query?.period_days ?? 20;
-  const payload: {
-    trade_date?: string;
-    periods: number[];
-    sort_period: number;
-    order: 'desc';
-  } = {
+  const res = await requestReturnComparison({
+    trade_date: query?.trade_date,
     periods: [periodDays],
     sort_period: periodDays,
     order: 'desc',
-  };
-  if (query?.trade_date) payload.trade_date = query.trade_date;
-
-  const res = await postOnce<BackendReturnComparisonResponse>(
-    '/api/industry-rotation/return-comparison',
-    payload
-  );
+  });
 
   const returns = (res?.industries ?? [])
     .map((ind) => ({
@@ -576,7 +584,11 @@ export async function fetchRotationHeatmap(query?: {
   const res = await postOnce<{
     tradeDate: string;
     periods: number[];
-    industries: Array<{ tsCode: string; name: string | null; returns: Record<string, number | null> }>;
+    industries: Array<{
+      tsCode: string;
+      name: string | null;
+      returns: Record<string, number | null>;
+    }>;
   }>('/api/industry-rotation/heatmap', query ?? {});
 
   const firstPeriod = String(res?.periods?.[0] ?? '');
@@ -605,7 +617,7 @@ export async function fetchMomentumRanking(query?: {
     industries: Array<{
       tsCode: string;
       name: string | null;
-      momentumScore: number;
+      momentumScore: number | null;
       return5d: number | null;
       return20d: number | null;
       return60d: number | null;
@@ -628,12 +640,14 @@ export async function fetchMomentumRanking(query?: {
 // Batch 2 types
 
 export type ReturnComparisonSeries = {
+  tsCode?: string;
   name: string;
-  data: Array<{ tradeDate: string; cumReturn: number | null }>;
+  data: Array<{ periodDays: number; cumReturn: number | null }>;
 };
 
 export type ReturnComparisonResult = {
-  period: string;
+  tradeDate: string | null;
+  periods: number[];
   /** 后端当前不返回基准收益序列；上线前保持 null，禁止用 0 伪造。 */
   benchmark: ReturnComparisonSeries | null;
   sectors: ReturnComparisonSeries[];
@@ -695,7 +709,7 @@ export type RotationDetailResult = {
     tradeDate: string;
     close: number | null;
     pctChange: number | null;
-    cumReturn: number;
+    cumReturn: number | null;
     /** 后端当前不返回基准收益；上线前保持 null。 */
     benchmarkReturn: number | null;
   }>;
@@ -703,34 +717,28 @@ export type RotationDetailResult = {
   topStocks: RotationDetailTopStock[];
 };
 
-/** BE returns { industries: [{tsCode, name, returns: Record<period, number>}] };
- *  adapter creates time-series format expected by FE */
-export async function fetchReturnComparison(query?: {
-  trade_date?: string;
-  periods?: number[];
-  sort_period?: number;
-  order?: 'asc' | 'desc';
-}): Promise<ReturnComparisonResult> {
-  const res = await postOnce<{
-    tradeDate: string;
-    industries: BackendReturnComparisonIndustry[];
-  }>('/api/industry-rotation/return-comparison', query ?? {});
-
-  const industries = res?.industries ?? [];
-  // Sort period keys numerically (e.g., ['5','20','60'] not lexicographic ['20','5','60'])
-  const periodKeys =
-    industries.length > 0
-      ? Object.keys(industries[0].returns ?? {}).sort((a, b) => Number(a) - Number(b))
-      : [];
-
+export async function fetchReturnComparison(
+  query: ReturnComparisonQuery = {}
+): Promise<ReturnComparisonResult> {
+  const res = await requestReturnComparison(query);
+  const periods = [
+    ...new Set(
+      query.periods ??
+        res.industries.flatMap((sector) => Object.keys(sector.returns ?? {}).map(Number))
+    ),
+  ]
+    .filter((p) => Number.isInteger(p) && p > 0)
+    .sort((a, b) => a - b);
   return {
-    period: periodKeys.join(','),
+    tradeDate: res.tradeDate || null,
+    periods,
     benchmark: null,
-    sectors: industries.map((ind) => ({
-      name: ind.name ?? ind.tsCode,
-      data: periodKeys.map((pk) => ({
-        tradeDate: `${pk}d`,
-        cumReturn: readReturnValue(ind.returns, pk),
+    sectors: res.industries.map((sector) => ({
+      tsCode: sector.tsCode,
+      name: sector.name ?? sector.tsCode,
+      data: periods.map((periodDays) => ({
+        periodDays,
+        cumReturn: readReturnValue(sector.returns, periodDays),
       })),
     })),
   };
@@ -1088,10 +1096,10 @@ export type DailyInfoResult = {
 
 export type MarketBreadthResult = {
   tradeDate: string;
-  /** 涨停家数 (pct_chg ≥ 9.5) */
-  limitUp: number;
-  /** 跌停家数 (pct_chg ≤ -9.5) */
-  limitDown: number;
+  limitListStatus?: 'CURRENT' | 'STALE' | 'MISSING';
+  limitListTradeDate?: string | null;
+  limitUp: number | null;
+  limitDown: number | null;
   /** 大涨家数 (pct_chg ≥ 5%) */
   bigRise: number;
   /** 上涨家数 (0.001% ≤ pct_chg < 5%) */
@@ -1105,9 +1113,9 @@ export type MarketBreadthResult = {
   /** 当日有行情 A 股总数 */
   total: number;
   /** 炸板家数 */
-  limitUpBroken: number;
+  limitUpBroken: number | null;
   /** 连板梯队 */
-  consecutiveLimitGroups: Array<{ board: number; count: number }>;
+  consecutiveLimitGroups: Array<{ board: number; count: number }> | null;
 };
 
 export function fetchMarketBreadth(query?: MarketQueryBase) {

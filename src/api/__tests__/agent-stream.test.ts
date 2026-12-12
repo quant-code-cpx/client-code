@@ -24,9 +24,7 @@ function agentEvent(type: AgentSseEvent['type'], sequence: number): AgentSseEven
 }
 
 function sseFrame(event: AgentSseEvent, id = event.eventId): Uint8Array {
-  return encoder.encode(
-    `id: ${id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
-  );
+  return encoder.encode(`id: ${id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
 }
 
 function streamResponse(events: AgentSseEvent[], chunks?: number[]): Response {
@@ -86,7 +84,10 @@ describe('streamAgentRun', () => {
   it('opens a POST Fetch SSE stream and returns only after a terminal event', async () => {
     tokenStorage.set('stream-token');
     mockFetch.mockResolvedValueOnce(
-      streamResponse([agentEvent('message.created', 1), agentEvent('agent.completed', 2)], [1, 2, 5])
+      streamResponse(
+        [agentEvent('message.created', 1), agentEvent('agent.completed', 2)],
+        [1, 2, 5]
+      )
     );
     const cb = callbacks();
 
@@ -255,10 +256,9 @@ describe('streamAgentRun', () => {
       traceId: 'trace_safe',
     };
     mockFetch.mockResolvedValueOnce(
-      new Response(
-        `event: agent.completed\ndata: ${JSON.stringify(invalid)}\n\n`,
-        { headers: { 'Content-Type': 'text/event-stream' } }
-      )
+      new Response(`event: agent.completed\ndata: ${JSON.stringify(invalid)}\n\n`, {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
     );
 
     await expect(
@@ -290,7 +290,10 @@ describe('streamAgentRun', () => {
     const event = agentEvent('agent.completed', 1);
     const data = JSON.stringify(event);
 
-    for (const frame of [`event: ${event.type}\ndata: ${data}\n\n`, `id: ${event.eventId}\ndata: ${data}\n\n`]) {
+    for (const frame of [
+      `event: ${event.type}\ndata: ${data}\n\n`,
+      `id: ${event.eventId}\ndata: ${data}\n\n`,
+    ]) {
       mockFetch.mockResolvedValueOnce(
         new Response(frame, { headers: { 'Content-Type': 'text/event-stream' } })
       );
@@ -480,9 +483,7 @@ describe('streamAgentRun', () => {
   });
 
   it('fails with RETRY_EXHAUSTED after the bounded recovery budget', async () => {
-    mockFetch
-      .mockResolvedValueOnce(streamResponse([]))
-      .mockResolvedValueOnce(streamResponse([]));
+    mockFetch.mockResolvedValueOnce(streamResponse([])).mockResolvedValueOnce(streamResponse([]));
 
     await expect(
       streamAgentRun({

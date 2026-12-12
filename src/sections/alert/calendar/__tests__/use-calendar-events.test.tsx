@@ -1,6 +1,9 @@
+import type { Deferred } from 'src/test/deferred';
 import type { CalendarResponse } from 'src/api/alert';
 
 import { act, renderHook } from '@testing-library/react';
+
+import { deferred } from 'src/test/deferred';
 
 import { useCalendarEvents } from '../use-calendar-events';
 
@@ -11,11 +14,6 @@ const mocks = vi.hoisted(() => ({ getCalendar: vi.fn() }));
 vi.mock('src/api/alert', () => ({
   alertApi: { getCalendar: mocks.getCalendar },
 }));
-
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-};
 
 const BASE_FILTERS: FilterState = {
   startDate: '20260808',
@@ -30,14 +28,6 @@ const BASE_FILTERS: FilterState = {
   sortOrder: 'asc',
   view: 'grid',
 };
-
-function deferred<T>(): Deferred<T> {
-  let resolvePromise!: (value: T) => void;
-  const promise = new Promise<T>((resolve) => {
-    resolvePromise = resolve;
-  });
-  return { promise, resolve: resolvePromise };
-}
 
 function response(title: string): CalendarResponse {
   return {
@@ -90,6 +80,11 @@ describe('useCalendarEvents 请求管理', () => {
     });
 
     await advanceDebounce();
+    expect(mocks.getCalendar.mock.calls[0][0]).toEqual({
+      startDate: '20260808',
+      endDate: '20260821',
+      scope: 'ALL',
+    });
     const signalA = mocks.getCalendar.mock.calls[0][1] as AbortSignal;
     hook.rerender({ filters: { ...BASE_FILTERS, keyword: '银行' } });
     expect(signalA.aborted).toBe(true);

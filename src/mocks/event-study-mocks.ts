@@ -6,7 +6,9 @@ import type {
   EventType,
   AnalysisPlan,
   ScanJobResult,
+  ScanJobReceipt,
   SignalRuleStats,
+  EventSchemaField,
   EventSchemaResult,
   EventAnalyzeResult,
   EventCalendarResult,
@@ -68,112 +70,48 @@ const MOCK_STOCKS = [
 
 // ── event schemas ───────────────────────────────────────────────────────────
 
-const SCHEMAS: Record<EventType, EventSchemaResult> = {
-  FORECAST: {
-    eventType: 'FORECAST',
-    fields: [
-      {
-        name: 'p_change_min',
-        label: '预计变动幅度下限',
-        type: 'number',
-        unit: '%',
-        hint: '业绩预告下限同比变动百分比',
-      },
-      {
-        name: 'p_change_max',
-        label: '预计变动幅度上限',
-        type: 'number',
-        unit: '%',
-        hint: '业绩预告上限同比变动百分比',
-      },
-      {
-        name: 'type',
-        label: '预告类型',
-        type: 'enum',
-        enumValues: [
-          { value: '预增', label: '预增' },
-          { value: '预减', label: '预减' },
-          { value: '扭亏', label: '扭亏' },
-          { value: '续亏', label: '续亏' },
-          { value: '首亏', label: '首亏' },
-          { value: '略增', label: '略增' },
-          { value: '略减', label: '略减' },
-        ],
-      },
-    ],
-  },
-  HOLDER_INCREASE: {
-    eventType: 'HOLDER_INCREASE',
-    fields: [
-      { name: 'change_vol', label: '变动数量', type: 'number', unit: '万股' },
-      { name: 'change_ratio', label: '变动比例', type: 'number', unit: '%' },
-      { name: 'holder_name', label: '股东名称', type: 'string' },
-    ],
-  },
-  HOLDER_DECREASE: {
-    eventType: 'HOLDER_DECREASE',
-    fields: [
-      { name: 'change_vol', label: '变动数量', type: 'number', unit: '万股' },
-      { name: 'change_ratio', label: '变动比例', type: 'number', unit: '%' },
-      { name: 'holder_name', label: '股东名称', type: 'string' },
-    ],
-  },
-  DIVIDEND_EX: {
-    eventType: 'DIVIDEND_EX',
-    fields: [
-      { name: 'cash_div', label: '每股派息', type: 'number', unit: '元' },
-      { name: 'stk_div', label: '每股送转', type: 'number' },
-    ],
-  },
-  SHARE_FLOAT: {
-    eventType: 'SHARE_FLOAT',
-    fields: [
-      { name: 'float_share', label: '解禁数量', type: 'number', unit: '万股' },
-      { name: 'float_ratio', label: '解禁比例', type: 'number', unit: '%' },
-    ],
-  },
-  REPURCHASE: {
-    eventType: 'REPURCHASE',
-    fields: [
-      { name: 'vol', label: '回购数量', type: 'number', unit: '万股' },
-      { name: 'amount', label: '回购金额', type: 'number', unit: '万元' },
-    ],
-  },
-  AUDIT_QUALIFIED: {
-    eventType: 'AUDIT_QUALIFIED',
-    fields: [
-      {
-        name: 'audit_result',
-        label: '审计结果',
-        type: 'enum',
-        enumValues: [
-          { value: '保留意见', label: '保留意见' },
-          { value: '无法表示意见', label: '无法表示意见' },
-          { value: '否定意见', label: '否定意见' },
-        ],
-      },
-    ],
-  },
-  DISCLOSURE: {
-    eventType: 'DISCLOSURE',
-    fields: [
-      {
-        name: 'report_type',
-        label: '报告类型',
-        type: 'enum',
-        enumValues: [
-          { value: '一季报', label: '一季报' },
-          { value: '中报', label: '中报' },
-          { value: '三季报', label: '三季报' },
-          { value: '年报', label: '年报' },
-        ],
-      },
-    ],
-  },
+function field(name: string, label: string, type: EventSchemaField['type']): EventSchemaField {
+  const operators =
+    type === 'date'
+      ? ['gte', 'lte']
+      : type === 'number'
+        ? ['gte', 'lte', 'gt', 'lt']
+        : ['eq', 'in'];
+  return { name, label, type, operators };
+}
+
+const announcement = field('annDate', '公告日期', 'date');
+const holderFields = [
+  announcement,
+  field('changeVol', '变动数量', 'number'),
+  field('changeRatio', '变动比例(%)', 'number'),
+];
+
+const SCHEMAS: Record<EventType, EventSchemaField[]> = {
+  FORECAST: [
+    announcement,
+    field('type', '预告类型', 'string'),
+    field('pChangeMin', '净利润变动下限(%)', 'number'),
+    field('pChangeMax', '净利润变动上限(%)', 'number'),
+  ],
+  HOLDER_INCREASE: holderFields,
+  HOLDER_DECREASE: holderFields,
+  DIVIDEND_EX: [
+    field('exDate', '除权除息日', 'date'),
+    field('stkDiv', '送转股比例', 'number'),
+    field('cashDivTax', '税前现金分红', 'number'),
+  ],
+  SHARE_FLOAT: [
+    field('floatDate', '解禁日期', 'date'),
+    field('floatRatio', '解禁比例(%)', 'number'),
+  ],
+  REPURCHASE: [announcement, field('amount', '回购金额', 'number')],
+  AUDIT_QUALIFIED: [announcement, field('auditResult', '审计意见', 'string')],
+  DISCLOSURE: [field('actualDate', '实际披露日', 'date'), field('period', '报告期', 'string')],
 };
 
 export function getMockEventSchema(eventType: EventType): EventSchemaResult {
-  return SCHEMAS[eventType] ?? { eventType, fields: [] };
+  return { eventType, fields: SCHEMAS[eventType] ?? [] };
 }
 
 // ── event calendar ──────────────────────────────────────────────────────────
@@ -212,17 +150,17 @@ export function getMockAnalyze(
   const caarSeries: number[] = [];
   for (let i = 0; i < len; i += 1) {
     const offset = i - preDays;
-    const drift = offset >= 0 ? 0.0006 + (rand() - 0.4) * 0.004 : (rand() - 0.5) * 0.0035;
+    const drift = offset >= 0 ? 0.06 + (rand() - 0.4) * 0.4 : (rand() - 0.5) * 0.35;
     aar.push(Number(drift.toFixed(6)));
-    aarStd.push(Number((0.008 + rand() * 0.005).toFixed(6)));
+    aarStd.push(Number((0.8 + rand() * 0.5).toFixed(6)));
     caar += drift;
     caarSeries.push(Number(caar.toFixed(6)));
   }
   const significantSegments =
     eventType === 'FORECAST'
-      ? [{ from: preDays, to: preDays + 5, direction: 'pos' as const }]
+      ? [{ from: 0, to: Math.min(postDays, 5), direction: 'pos' as const }]
       : eventType === 'HOLDER_DECREASE'
-        ? [{ from: preDays, to: preDays + 8, direction: 'neg' as const }]
+        ? [{ from: 0, to: Math.min(postDays, 8), direction: 'neg' as const }]
         : [];
 
   const today = new Date();
@@ -232,8 +170,8 @@ export function getMockAnalyze(
       tsCode: stock.tsCode,
       name: stock.name,
       eventDate: shiftDate(today, -10 - idx * 3),
-      car: Number((delta + (rand() - 0.5) * 0.01).toFixed(6)),
-      arSeries: Array.from({ length: len }, (_, k) => Number(((rand() - 0.45) * 0.012).toFixed(6))),
+      car: Number((delta + (rand() - 0.5)).toFixed(6)),
+      arSeries: Array.from({ length: len }, (_, k) => Number(((rand() - 0.45) * 1.2).toFixed(6))),
     };
   };
 
@@ -241,7 +179,7 @@ export function getMockAnalyze(
     eventType,
     eventLabel: eventType,
     sampleCount: 213,
-    window: `${preDays}/${postDays}`,
+    window: `[-${preDays}, +${postDays}]`,
     benchmark: '沪深300',
     aarSeries: aar,
     caarSeries,
@@ -251,8 +189,8 @@ export function getMockAnalyze(
     tStatistic: Number((caar / (Math.max(...aarStd) / Math.sqrt(213))).toFixed(3)),
     pValue: significantSegments.length > 0 ? 0.001 : 0.182,
     significantSampleRatio: 0.182,
-    topSamples: Array.from({ length: 8 }, (_, i) => sample(0.06, i)),
-    bottomSamples: Array.from({ length: 8 }, (_, i) => sample(-0.05, i + 10)),
+    topSamples: Array.from({ length: 8 }, (_, i) => sample(6, i)),
+    bottomSamples: Array.from({ length: 8 }, (_, i) => sample(-5, i + 10)),
   };
 }
 
@@ -331,6 +269,8 @@ export function getMockRuleStats(id: number): SignalRuleStats {
 export function getMockPreview(): SignalRulePreviewResult {
   const rand = mulberry(2026);
   return {
+    total: 300,
+    sampledCount: 200,
     matchCount: 17,
     distribution: { FORECAST: 17 },
     samples: Array.from({ length: 10 }, (_, i) => {
@@ -355,38 +295,34 @@ export function getMockBacktest(): SignalRuleBacktestResult {
   };
 }
 
-const scanJobs = new Map<string, { startedAt: number; total: number }>();
+const scanJobs = new Map<string, { startedAt: number; tradeDate: string }>();
 
-export function startMockScanJob(): { jobId: string; status: 'PENDING' } {
-  const jobId = `scan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  scanJobs.set(jobId, { startedAt: Date.now(), total: 50 });
-  return { jobId, status: 'PENDING' };
+export function startMockScanJob(tradeDate = shiftDate(new Date(), 0)): ScanJobReceipt {
+  const jobId = 'scan-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  scanJobs.set(jobId, { startedAt: Date.now(), tradeDate });
+  return { jobId, status: 'QUEUED', tradeDate };
 }
 
-export function getMockScanJob(jobId: string): ScanJobResult {
+export function getMockScanJob(jobId: string): ScanJobResult | null {
   const job = scanJobs.get(jobId);
-  if (!job) {
-    return {
-      jobId,
-      status: 'COMPLETED',
-      progress: { processed: 50, total: 50 },
-      signalsGenerated: 7,
-    };
-  }
-  const elapsed = (Date.now() - job.startedAt) / 1000;
-  const processed = Math.min(job.total, Math.floor(elapsed * 12));
-  if (processed >= job.total) {
-    return {
-      jobId,
-      status: 'COMPLETED',
-      progress: { processed: job.total, total: job.total },
-      signalsGenerated: 7,
-    };
-  }
+  if (!job) return null;
+  const elapsed = Date.now() - job.startedAt;
+  const startedAt = new Date(job.startedAt).toISOString();
+  const finishedAt = new Date(job.startedAt + 4000).toISOString();
+  const done = elapsed >= 4000;
   return {
     jobId,
-    status: 'RUNNING',
-    progress: { processed, total: job.total },
+    status: done ? 'COMPLETED' : 'RUNNING',
+    state: done ? 'completed' : 'active',
+    tradeDate: job.tradeDate,
+    progress: done ? 100 : 10,
+    result: done
+      ? { tradeDate: job.tradeDate, signalsGenerated: 7, completedAt: finishedAt }
+      : null,
+    failedReason: null,
+    createdAt: startedAt,
+    processedAt: startedAt,
+    finishedAt: done ? finishedAt : null,
   };
 }
 
@@ -403,8 +339,6 @@ const planStore: AnalysisPlan[] = [
       preDays: 10,
       postDays: 30,
       benchmarkCode: '000300.SH',
-      filters: { industry: '半导体', marketCapBucket: 'mid', excludeSt: true, minListingDays: 180 },
-      clusterWindow: 10,
     },
     ownerId: 1,
     ownerName: 'Demo Admin',
@@ -445,58 +379,77 @@ export function deleteMockAnalysisPlan(id: number) {
 
 // ── events query (richer items so the table renders something) ──────────────
 
-export function getMockEvents(eventType: EventType, page: number, pageSize: number) {
-  const rand = mulberry(eventType.length * 23 + page);
-  const items = Array.from({ length: pageSize }, (_, i) => {
-    const stock = MOCK_STOCKS[(i + page) % MOCK_STOCKS.length];
-    const annDate = shiftDate(new Date(), -i - 1);
+export function getMockEvents(
+  eventType: EventType,
+  page: number,
+  pageSize: number,
+  filters: Record<string, unknown> = {}
+) {
+  const rand = mulberry(eventType.length * 23);
+  const today = new Date();
+  const items = Array.from({ length: 200 }, (_, i) => {
+    const stock = MOCK_STOCKS[i % MOCK_STOCKS.length];
+    const annDate = shiftDate(today, -i - 1);
     const base: Record<string, unknown> = {
-      ts_code: stock.tsCode,
+      tsCode: stock.tsCode,
       name: stock.name,
-      ann_date: annDate,
+      annDate,
       industry: MOCK_INDUSTRIES[i % MOCK_INDUSTRIES.length],
     };
     if (eventType === 'FORECAST') {
-      base.end_date = shiftDate(new Date(), -90);
+      base.endDate = shiftDate(today, -90 - i);
       base.type = ['预增', '扭亏', '略增'][i % 3];
-      base.p_change_min = Number((20 + rand() * 80).toFixed(2));
-      base.p_change_max = Number((40 + rand() * 100).toFixed(2));
+      base.pChangeMin = Number((20 + rand() * 80).toFixed(2));
+      base.pChangeMax = Number((40 + rand() * 100).toFixed(2));
       base.summary = `${stock.name} 业绩预告同比增长`;
     } else if (eventType === 'HOLDER_INCREASE' || eventType === 'HOLDER_DECREASE') {
-      base.holder_name = `${stock.name} 股东 ${(i % 3) + 1}`;
-      base.change_vol = Number((rand() * 1000).toFixed(2));
-      base.change_ratio = Number((rand() * 5).toFixed(3));
+      base.holderName = `${stock.name} 股东 ${(i % 3) + 1}`;
+      base.changeVol = Number((rand() * 1000).toFixed(2));
+      base.changeRatio = Number((rand() * 5).toFixed(3));
     } else if (eventType === 'DIVIDEND_EX') {
-      base.ex_date = annDate;
-      base.cash_div = Number((rand() * 2).toFixed(2));
-      base.stk_div = Number((rand() * 0.5).toFixed(2));
+      base.exDate = annDate;
+      base.cashDiv = Number((rand() * 2).toFixed(2));
+      base.cashDivTax = base.cashDiv;
+      base.stkDiv = Number((rand() * 0.5).toFixed(2));
     } else if (eventType === 'SHARE_FLOAT') {
-      base.float_date = annDate;
-      base.float_share = Number((rand() * 5000).toFixed(2));
-      base.float_ratio = Number((rand() * 8).toFixed(3));
+      base.floatDate = annDate;
+      base.floatShare = Number((rand() * 5000).toFixed(2));
+      base.floatRatio = Number((rand() * 8).toFixed(3));
     } else if (eventType === 'REPURCHASE') {
-      base.exp_date = shiftDate(new Date(), 90);
+      base.expDate = shiftDate(today, 90 - i);
       base.vol = Number((rand() * 800).toFixed(2));
       base.amount = Number((rand() * 30000).toFixed(2));
     } else if (eventType === 'AUDIT_QUALIFIED') {
-      base.end_date = shiftDate(new Date(), -90);
-      base.audit_result = ['保留意见', '无法表示意见', '否定意见'][i % 3];
-      base.audit_agency = '安永华明会计师事务所';
+      base.endDate = shiftDate(today, -90 - i);
+      base.auditResult = ['保留意见', '无法表示意见', '否定意见'][i % 3];
+      base.auditAgency = '安永华明会计师事务所';
     } else if (eventType === 'DISCLOSURE') {
-      base.end_date = shiftDate(new Date(), -90);
-      base.report_type = ['一季报', '中报', '三季报', '年报'][i % 4];
+      base.endDate = shiftDate(today, -90 - i);
+      base.actualDate = annDate;
     }
     return base;
   });
-  return { total: 200, items };
+  const matches = items.filter((row) => {
+    const date = String(row.actualDate ?? row.floatDate ?? row.exDate ?? row.annDate);
+    return (
+      (!filters.tsCode || row.tsCode === filters.tsCode) &&
+      (!filters.startDate || date >= String(filters.startDate)) &&
+      (!filters.endDate || date <= String(filters.endDate))
+    );
+  });
+  return { total: matches.length, items: matches.slice(page * pageSize, (page + 1) * pageSize) };
 }
 
 // ── signal history (richer) ─────────────────────────────────────────────────
 
-export function getMockSignalHistory(page: number, pageSize: number) {
-  const items = Array.from({ length: pageSize }, (_, i) => {
-    const stock = MOCK_STOCKS[(i + page) % MOCK_STOCKS.length];
-    const id = page * pageSize + i + 1;
+export function getMockSignalHistory(
+  page: number,
+  pageSize: number,
+  body: Record<string, unknown> = {}
+) {
+  const items = Array.from({ length: 80 }, (_, i) => {
+    const stock = MOCK_STOCKS[i % MOCK_STOCKS.length];
+    const id = i + 1;
     return {
       id,
       ruleId: 1,
@@ -506,13 +459,26 @@ export function getMockSignalHistory(page: number, pageSize: number) {
       signalType: (['BUY', 'SELL', 'WATCH'] as const)[i % 3],
       eventDetail: {
         type: '预增',
-        p_change_min: 30 + i,
-        p_change_max: 60 + i,
+        pChangeMin: 30 + i,
+        pChangeMax: 60 + i,
         summary: `${stock.name} 业绩预增 ${30 + i}%-${60 + i}%`,
       },
       triggeredAt: new Date(Date.now() - i * 3600_000).toISOString(),
       rule: { name: '业绩预增 BUY', eventType: 'FORECAST' },
     };
   });
-  return { items, total: 80, page: page + 1, pageSize };
+  const matches = items.filter(
+    (row) =>
+      (!body.ruleId || row.ruleId === body.ruleId) &&
+      (!body.tsCode || row.tsCode === body.tsCode) &&
+      (!body.signalType || row.signalType === body.signalType) &&
+      (!body.startDate || row.eventDate >= String(body.startDate)) &&
+      (!body.endDate || row.eventDate <= String(body.endDate))
+  );
+  return {
+    items: matches.slice(page * pageSize, (page + 1) * pageSize),
+    total: matches.length,
+    page: page + 1,
+    pageSize,
+  };
 }

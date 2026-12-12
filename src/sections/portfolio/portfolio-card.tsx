@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
-import type { PortfolioListItem, PortfolioSparklinePoint } from 'src/api/portfolio';
+import type { PortfolioListItem } from 'src/api/portfolio';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -19,14 +19,8 @@ import CardActionArea from '@mui/material/CardActionArea';
 
 import { RouterLink } from 'src/routes/components';
 
-import {
-  fSignedRatio,
-  fNullableRatio,
-  fSignedCurrency,
-  fNullableCurrency,
-  fPortfolioUpdatedAt,
-  getPortfolioValueTone,
-} from 'src/utils/format-portfolio';
+import { fDate } from 'src/utils/format-time';
+import { fNullableCurrency, fPortfolioUpdatedAt } from 'src/utils/format-portfolio';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -39,74 +33,11 @@ interface PortfolioCardProps {
   onDelete: (portfolio: PortfolioListItem) => void;
 }
 
-function toSparklineValues(points: PortfolioSparklinePoint[] | undefined): number[] {
-  return (points ?? [])
-    .map((point) => point.nav)
-    .filter((value): value is number => value !== null && !Number.isNaN(value));
-}
-
-function MiniSparkline({ points, color }: { points?: PortfolioSparklinePoint[]; color: string }) {
-  const values = useMemo(() => toSparklineValues(points), [points]);
-
-  const polyline = useMemo(() => {
-    if (values.length < 2) return '';
-
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const range = max - min || 1;
-
-    return values
-      .map((value, index) => {
-        const x = (index / (values.length - 1)) * 100;
-        const y = 36 - ((value - min) / range) * 32;
-        return `${x.toFixed(2)},${y.toFixed(2)}`;
-      })
-      .join(' ');
-  }, [values]);
-
-  if (!polyline) {
-    return (
-      <Box
-        sx={{
-          height: 44,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: 1,
-          bgcolor: 'action.hover',
-        }}
-      >
-        <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-          等待净值曲线
-        </Typography>
-      </Box>
-    );
-  }
-
-  return (
-    <Box
-      component="svg"
-      aria-hidden="true"
-      viewBox="0 0 100 40"
-      preserveAspectRatio="none"
-      sx={{ width: 1, height: 44, color }}
-    >
-      <polyline fill="none" points={polyline} stroke="currentColor" strokeWidth={2.4} />
-    </Box>
-  );
-}
-
 export function PortfolioCard({ portfolio, onEdit, onDelete }: PortfolioCardProps) {
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const isArchived = Boolean(portfolio.isArchived);
-  const todayPnl = portfolio.todayPnl ?? null;
-  const todayPnlPct = portfolio.todayPnlPct ?? null;
-  const pnlFallback = portfolio.isTradingDay === false ? '非交易日' : '--';
-  const valueTone = getPortfolioValueTone(todayPnl);
   const accentColor = isArchived ? 'text.disabled' : 'info.main';
   const updatedAt = portfolio.lastUpdated ?? portfolio.updatedAt ?? portfolio.createdAt;
-  const totalMarketValue = portfolio.totalMarketValue ?? portfolio.initialCash;
-  const cumulativeReturn = portfolio.cumulativeReturn ?? null;
   const portfolioPath = `/portfolio/${portfolio.id}`;
 
   const handleMenuOpen = (event: MouseEvent<HTMLElement>) => {
@@ -141,7 +72,9 @@ export function PortfolioCard({ portfolio, onEdit, onDelete }: PortfolioCardProp
           aria-label={`查看投资组合 ${portfolio.name} 的详情`}
           sx={{ display: 'flex', flex: 1, alignItems: 'stretch', textAlign: 'left' }}
         >
-          <CardContent sx={{ flex: 1, pb: 1 }}>
+          <CardContent
+            sx={{ flex: 1, pb: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}
+          >
             <Stack direction="row" alignItems="flex-start" spacing={1}>
               <Box sx={{ minWidth: 0 }}>
                 <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
@@ -183,53 +116,38 @@ export function PortfolioCard({ portfolio, onEdit, onDelete }: PortfolioCardProp
               </Typography>
             )}
 
-            <Stack spacing={2} sx={{ mt: 2 }}>
+            <Stack
+              direction="row"
+              spacing={2}
+              useFlexGap
+              sx={{
+                mt: 'auto',
+                pt: 2,
+                justifyContent: 'space-between',
+                alignItems: 'flex-end',
+                flexWrap: 'wrap',
+              }}
+            >
               <Box>
-                <Typography variant="h4" sx={{ color: valueTone, fontWeight: 700 }}>
-                  {fSignedCurrency(todayPnl, pnlFallback)}
+                <Typography variant="caption" color="text.secondary">
+                  初始资金
                 </Typography>
-                <Stack direction="row" spacing={1.5} sx={{ mt: 0.5 }}>
-                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                    今日盈亏
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: valueTone, fontWeight: 600 }}>
-                    {fSignedRatio(todayPnlPct, pnlFallback)}
-                  </Typography>
-                </Stack>
+                <Typography
+                  variant="h5"
+                  component="p"
+                  sx={{ fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}
+                >
+                  {fNullableCurrency(portfolio.initialCash)}
+                </Typography>
               </Box>
-
-              <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-                <Box>
-                  <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-                    总市值
-                  </Typography>
-                  <Typography variant="body2" fontWeight={600}>
-                    {fNullableCurrency(totalMarketValue)}
-                  </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-                    累计收益
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    fontWeight={600}
-                    sx={{ color: getPortfolioValueTone(cumulativeReturn) }}
-                  >
-                    {fNullableRatio(cumulativeReturn)}
-                  </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-                    持仓
-                  </Typography>
-                  <Typography variant="body2" fontWeight={600}>
-                    {portfolio.holdingCount} 只
-                  </Typography>
-                </Box>
-              </Stack>
-
-              <MiniSparkline points={portfolio.sparkline} color={valueTone} />
+              <Box sx={{ textAlign: 'right' }}>
+                <Typography variant="caption" color="text.secondary">
+                  持仓数量
+                </Typography>
+                <Typography variant="h5" component="p" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {portfolio.holdingCount} 只
+                </Typography>
+              </Box>
             </Stack>
           </CardContent>
         </CardActionArea>
@@ -248,7 +166,7 @@ export function PortfolioCard({ portfolio, onEdit, onDelete }: PortfolioCardProp
           查看详情
         </Button>
         <Typography variant="caption" sx={{ color: 'text.secondary', pr: 1 }}>
-          {fNullableCurrency(portfolio.initialCash)} 初始资金
+          创建于 {fDate(portfolio.createdAt, 'YYYY-MM-DD')}
         </Typography>
       </CardActions>
 

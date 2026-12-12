@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { escape as escapeHtml } from 'es-toolkit/string';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -10,8 +11,9 @@ import CardContent from '@mui/material/CardContent';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
-import { yuanToYi } from 'src/utils/format-number';
 import { periodToDays } from 'src/utils/format-time';
+import { getAShareChartColor } from 'src/utils/market-color';
+import { fPctChg, yuanToYi, fSignedFlowYi } from 'src/utils/format-number';
 
 import {
   fetchFlowAnalysis,
@@ -55,6 +57,8 @@ export function RotationHeatmapChart({ tradeDate, period, onSectorClick, refresh
     setFlowError('');
     setLoading(true);
     setError('');
+    setSectors([]);
+    setFlowMap(new Map());
 
     const periodDays = period ? periodToDays(period) : undefined;
 
@@ -118,20 +122,13 @@ export function RotationHeatmapChart({ tradeDate, period, onSectorClick, refresh
     .flatMap((sector): HeatmapChartPoint[] => {
       const netInflowYuan = flowMap.get(sector.name) ?? null;
       const rawValue = colorMode === 'pctChange' ? sector.pctChange : netInflowYuan;
-      if (!Number.isFinite(rawValue)) return [];
-
-      const y =
-        colorMode === 'pctChange'
-          ? Math.round((rawValue as number) * 100) / 100
-          : Math.round(yuanToYi(rawValue as number) * 100) / 100;
-
+      if (rawValue == null || !Number.isFinite(rawValue)) return [];
+      const y = colorMode === 'pctChange' ? rawValue : yuanToYi(rawValue);
       return [{ sector, x: sector.name, y, netInflowYuan }];
     })
     .sort((a, b) => b.y - a.y);
 
-  const series = [
-    { data: chartData.map(({ x, y, netInflowYuan }) => ({ x, y, netInflowYuan })) },
-  ];
+  const series = [{ data: chartData.map(({ x, y, netInflowYuan }) => ({ x, y, netInflowYuan })) }];
 
   // A-share convention: 红涨绿跌 (red = gain/inflow, green = drop/outflow)
   const pctRanges = [
@@ -145,12 +142,17 @@ export function RotationHeatmapChart({ tradeDate, period, onSectorClick, refresh
   ];
 
   // Net flow ranges in 亿 (same color convention)
+  const palette = {
+    positive: theme.palette.error.main,
+    negative: theme.palette.success.dark,
+    muted: theme.palette.text.secondary,
+  };
   const flowRanges = [
     { from: -1e6, to: -50, color: theme.palette.success.darker },
     { from: -50, to: -10, color: theme.palette.success.dark },
-    { from: -10, to: -2, color: theme.palette.success.light },
-    { from: -2, to: 2, color: theme.palette.grey[500] },
-    { from: 2, to: 10, color: theme.palette.error.light },
+    { from: -10, to: -Number.EPSILON, color: theme.palette.success.light },
+    { from: 0, to: 0, color: theme.palette.grey[500] },
+    { from: Number.EPSILON, to: 10, color: theme.palette.error.light },
     { from: 10, to: 50, color: theme.palette.error.main },
     { from: 50, to: 1e6, color: theme.palette.error.dark },
   ];
@@ -188,9 +190,7 @@ export function RotationHeatmapChart({ tradeDate, period, onSectorClick, refresh
             | undefined
         )?.data?.[opts?.dataPointIndex ?? -1];
         if (!item) return '';
-        const sign = item.y > 0 ? '+' : '';
-        const unit = colorMode === 'pctChange' ? '%' : '亿';
-        return [`${item.x}`, `${sign}${item.y.toFixed(2)}${unit}`];
+        return [item.x, colorMode === 'pctChange' ? fPctChg(item.y) : fSignedFlowYi(item.y)];
       },
     },
     tooltip: {
@@ -201,29 +201,13 @@ export function RotationHeatmapChart({ tradeDate, period, onSectorClick, refresh
         const sector = item?.sector;
         if (!sector) return '';
         const netInflowYuan = item.netInflowYuan;
-        const pctText =
-          sector.pctChange == null
-            ? '—'
-            : `${sector.pctChange > 0 ? '+' : ''}${sector.pctChange.toFixed(2)}%`;
-        const netText =
-          netInflowYuan == null
-            ? '—'
-            : `${netInflowYuan > 0 ? '+' : ''}${yuanToYi(netInflowYuan).toFixed(2)} 亿`;
-        const pctColor =
-          sector.pctChange == null
-            ? theme.palette.text.secondary
-            : sector.pctChange >= 0
-              ? theme.palette.error.main
-              : theme.palette.success.dark;
-        const flowColor =
-          netInflowYuan == null
-            ? theme.palette.text.secondary
-            : netInflowYuan >= 0
-              ? theme.palette.error.main
-              : theme.palette.success.dark;
+        const pctText = sector.pctChange == null ? '—' : fPctChg(sector.pctChange);
+        const netText = fSignedFlowYi(yuanToYi(netInflowYuan));
+        const pctColor = getAShareChartColor(sector.pctChange, palette);
+        const flowColor = getAShareChartColor(netInflowYuan, palette);
         return [
           '<div style="padding:8px 12px;font-size:13px;">',
-          `<b>${sector.name}</b><br/>`,
+          `<b>${escapeHtml(sector.name)}</b><br/>`,
           `涨跌幅：<span style="color:${pctColor}">${pctText}</span><br/>`,
           `区间净流入：<span style="color:${flowColor}">${netText}</span>`,
           '</div>',

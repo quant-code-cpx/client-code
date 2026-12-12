@@ -31,7 +31,9 @@ vi.mock('../technical-signal-performance-chart', () => ({
   TechnicalSignalPerformanceChart: () => <div>表现图</div>,
 }));
 
-vi.mock('@mui/material/Tooltip', () => ({ default: ({ children }: { children: ReactNode }) => children }));
+vi.mock('@mui/material/Tooltip', () => ({
+  default: ({ children }: { children: ReactNode }) => children,
+}));
 
 vi.mock('src/components/scrollbar', () => ({
   Scrollbar: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -183,7 +185,10 @@ describe('TechnicalSignalStatisticsPanel', () => {
 
     await vi.waitFor(() => expect(screen.getByText('信号表现矩阵')).toBeInTheDocument());
 
-    expect(mocks.listDefinitions).toHaveBeenCalledWith({ includeDeprecated: false }, expect.any(AbortSignal));
+    expect(mocks.listDefinitions).toHaveBeenCalledWith(
+      { includeDeprecated: false },
+      expect.any(AbortSignal)
+    );
     expect(mocks.queryStatistics).toHaveBeenCalledWith(
       {
         tsCode: '600519.SH',
@@ -311,7 +316,9 @@ describe('TechnicalSignalStatisticsPanel', () => {
       await Promise.resolve();
     });
 
-    await vi.waitFor(() => expect(screen.getByText('标准信号目录暂不可用，请稍后重试。')).toBeInTheDocument());
+    await vi.waitFor(() =>
+      expect(screen.getByText('标准信号目录暂不可用，请稍后重试。')).toBeInTheDocument()
+    );
     expect(screen.queryByText(/Cannot POST/)).not.toBeInTheDocument();
     expect(mocks.queryStatistics).not.toHaveBeenCalled();
 

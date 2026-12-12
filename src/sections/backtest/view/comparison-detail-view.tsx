@@ -56,6 +56,7 @@ export function ComparisonDetailView() {
     setError('');
     try {
       const d = await getComparisonDetail(groupId);
+      if (!d) throw new Error('对比任务不存在');
       setDetail(d);
 
       if (d.status === 'COMPLETED' || d.status === 'PARTIAL') {
@@ -94,6 +95,7 @@ export function ComparisonDetailView() {
   }, [groupId]);
 
   useBacktestJob(jobId, {
+    onReconnect: loadDetail,
     onProgress: () => {
       // no-op for comparison; just reload on complete
     },
@@ -118,7 +120,16 @@ export function ComparisonDetailView() {
   if (error || !detail) {
     return (
       <DashboardContent>
-        <Alert severity="error">{error || '对比任务不存在'}</Alert>
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" onClick={loadDetail}>
+              重试
+            </Button>
+          }
+        >
+          {error || '对比任务不存在'}
+        </Alert>
       </DashboardContent>
     );
   }
@@ -141,7 +152,9 @@ export function ComparisonDetailView() {
         </Button>
         <Box sx={{ flex: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-            <Typography variant="h5">{detail.name || '未命名策略对比'}</Typography>
+            <Typography component="h1" variant="h5">
+              {detail.name || '未命名策略对比'}
+            </Typography>
             <Label color={STATUS_COLOR[detail.status] ?? 'default'}>
               {STATUS_LABEL[detail.status] ?? detail.status}
             </Label>

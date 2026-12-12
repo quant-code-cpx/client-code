@@ -71,9 +71,27 @@ const latest: LatestSignalResponse = {
   tradeDate: '20260812',
   generatedAt: '2026-08-12T16:00:00.000Z',
   signals: [
-    { tsCode: '600000.SH', stockName: '浦发银行', action: 'BUY', targetWeight: 0.2, confidence: 0.8 },
-    { tsCode: '000001.SZ', stockName: '平安银行', action: 'SELL', targetWeight: 0, confidence: 0.7 },
-    { tsCode: '000002.SZ', stockName: '万科A', action: 'HOLD', targetWeight: 0.1, confidence: null },
+    {
+      tsCode: '600000.SH',
+      stockName: '浦发银行',
+      action: 'BUY',
+      targetWeight: 0.2,
+      confidence: 0.8,
+    },
+    {
+      tsCode: '000001.SZ',
+      stockName: '平安银行',
+      action: 'SELL',
+      targetWeight: 0,
+      confidence: 0.7,
+    },
+    {
+      tsCode: '000002.SZ',
+      stockName: '万科A',
+      action: 'HOLD',
+      targetWeight: 0.1,
+      confidence: null,
+    },
   ],
 };
 
@@ -125,7 +143,9 @@ describe('StrategySignalCard', () => {
       benchmarkTsCode: '000905.SH',
       alertThreshold: 0.35,
     });
-    await waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
+    );
 
     await user.click(screen.getByRole('button', { name: '停用' }));
     expect(mockDeactivateSignal).toHaveBeenCalledWith({ strategyId: 'strategy-alpha' });
@@ -181,9 +201,9 @@ describe('StrategySignalCard', () => {
 
   it('组合列表失败显示可重试错误，不把失败伪装成空列表', async () => {
     mockListSignalActivations.mockResolvedValue([]);
-    mockListPortfolios.mockRejectedValueOnce(new Error('组合服务不可用')).mockResolvedValueOnce([
-      portfolio,
-    ]);
+    mockListPortfolios
+      .mockRejectedValueOnce(new Error('组合服务不可用'))
+      .mockResolvedValueOnce([portfolio]);
     const { user } = renderWithProviders(
       <StrategySignalCard strategyId="strategy-alpha" strategyName="Alpha 策略" />
     );

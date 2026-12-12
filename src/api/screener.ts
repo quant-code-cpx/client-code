@@ -166,17 +166,18 @@ export function fetchScreenerConcepts(): Promise<{ concepts: ScreenerConceptItem
 // 用户自定义策略
 // ----------------------------------------------------------------------
 
-export type ScreenerStrategy = {
+export type SavedScreenerStrategy = {
   id: number;
   name: string;
   description: string | null;
   filters: Partial<ScreenerFilters>;
   sortBy: string | null;
   sortOrder: string | null;
-  type: 'user';
   createdAt: string;
   updatedAt: string;
 };
+
+export type ScreenerStrategy = SavedScreenerStrategy & { type: 'user' };
 
 export type ScreenerPresetWithType = ScreenerPreset & { type: 'builtin' };
 
@@ -192,8 +193,8 @@ export function createStrategy(data: {
   filters: Partial<ScreenerFilters>;
   sortBy?: string;
   sortOrder?: string;
-}): Promise<ScreenerStrategy> {
-  return apiClient.post<ScreenerStrategy>('/api/stock/screener/strategies', data);
+}): Promise<SavedScreenerStrategy> {
+  return apiClient.post<SavedScreenerStrategy>('/api/stock/screener/strategies', data);
 }
 
 export function updateStrategy(
@@ -205,8 +206,11 @@ export function updateStrategy(
     sortBy?: string;
     sortOrder?: string;
   }
-): Promise<ScreenerStrategy> {
-  return apiClient.post<ScreenerStrategy>('/api/stock/screener/strategies/update', { id, ...data });
+): Promise<SavedScreenerStrategy> {
+  return apiClient.post<SavedScreenerStrategy>('/api/stock/screener/strategies/update', {
+    id,
+    ...data,
+  });
 }
 
 export function deleteStrategy(id: number): Promise<{ message: string }> {

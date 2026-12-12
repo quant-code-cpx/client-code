@@ -1,8 +1,10 @@
-import type { AuditAction, AuditResult, AuditLogItem } from 'src/api/user-manage';
+import type { AuditAction, AuditLogItem } from 'src/api/user-manage';
 
 import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 
 import { userManageApi } from 'src/api/user-manage';
 
@@ -16,6 +18,7 @@ export function AuditLogTab() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -23,7 +26,6 @@ export function AuditLogTab() {
   const [filterOperatorId, setFilterOperatorId] = useState<number | ''>('');
   const [filterTargetId, setFilterTargetId] = useState<number | ''>('');
   const [filterAction, setFilterAction] = useState<AuditAction | ''>('');
-  const [filterResult, setFilterResult] = useState<AuditResult | ''>('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -32,7 +34,6 @@ export function AuditLogTab() {
     operatorId: '' as number | '',
     targetId: '' as number | '',
     action: '' as AuditAction | '',
-    result: '' as AuditResult | '',
     startDate: '',
     endDate: '',
   });
@@ -43,6 +44,7 @@ export function AuditLogTab() {
     abortRef.current = ctrl;
 
     setLoading(true);
+    setError('');
     try {
       const result = await userManageApi.getAuditLogs(
         {
@@ -53,9 +55,12 @@ export function AuditLogTab() {
             : {}),
           ...(appliedFilter.targetId !== '' ? { targetId: appliedFilter.targetId as number } : {}),
           ...(appliedFilter.action ? { action: appliedFilter.action } : {}),
-          ...(appliedFilter.result ? { result: appliedFilter.result } : {}),
-          ...(appliedFilter.startDate ? { startDate: appliedFilter.startDate } : {}),
-          ...(appliedFilter.endDate ? { endDate: appliedFilter.endDate } : {}),
+          ...(appliedFilter.startDate
+            ? { startDate: appliedFilter.startDate + 'T00:00:00.000+08:00' }
+            : {}),
+          ...(appliedFilter.endDate
+            ? { endDate: appliedFilter.endDate + 'T23:59:59.999+08:00' }
+            : {}),
         },
         ctrl.signal
       );
@@ -63,8 +68,9 @@ export function AuditLogTab() {
         setLogs(result.items);
         setTotal(result.total);
       }
-    } catch {
+    } catch (err) {
       if (!ctrl.signal.aborted) {
+        setError(err instanceof Error ? err.message : '审计日志加载失败');
         setLogs([]);
         setTotal(0);
       }
@@ -84,7 +90,6 @@ export function AuditLogTab() {
       operatorId: filterOperatorId,
       targetId: filterTargetId,
       action: filterAction,
-      result: filterResult,
       startDate,
       endDate,
     });
@@ -94,7 +99,6 @@ export function AuditLogTab() {
     setFilterOperatorId('');
     setFilterTargetId('');
     setFilterAction('');
-    setFilterResult('');
     setStartDate('');
     setEndDate('');
     setPage(0);
@@ -102,7 +106,6 @@ export function AuditLogTab() {
       operatorId: '',
       targetId: '',
       action: '',
-      result: '',
       startDate: '',
       endDate: '',
     });
@@ -114,31 +117,43 @@ export function AuditLogTab() {
         filterOperatorId={filterOperatorId}
         filterTargetId={filterTargetId}
         filterAction={filterAction}
-        filterResult={filterResult}
         startDate={startDate}
         endDate={endDate}
         onFilterOperatorId={setFilterOperatorId}
         onFilterTargetId={setFilterTargetId}
         onFilterAction={setFilterAction}
-        onFilterResult={setFilterResult}
         onStartDate={setStartDate}
         onEndDate={setEndDate}
         onSearch={handleSearch}
         onReset={handleReset}
       />
 
-      <AuditLogTable
-        rows={logs}
-        total={total}
-        page={page}
-        pageSize={pageSize}
-        loading={loading}
-        onPageChange={(p) => setPage(p)}
-        onPageSizeChange={(ps) => {
-          setPageSize(ps);
-          setPage(0);
-        }}
-      />
+      {error ? (
+        <Alert
+          severity="error"
+          sx={{ m: 2 }}
+          action={
+            <Button color="inherit" onClick={() => void fetchLogs()}>
+              重试
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
+      ) : (
+        <AuditLogTable
+          rows={logs}
+          total={total}
+          page={page}
+          pageSize={pageSize}
+          loading={loading}
+          onPageChange={(p) => setPage(p)}
+          onPageSizeChange={(ps) => {
+            setPageSize(ps);
+            setPage(0);
+          }}
+        />
+      )}
     </Card>
   );
 }

@@ -10,6 +10,8 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import { ChatMessageSources } from '@mui/x-chat/ChatMessageSources';
 
+import { fDateTime } from 'src/utils/format-time';
+
 import { Iconify } from 'src/components/iconify';
 
 import { CitationItems } from './citation-list';
@@ -21,6 +23,8 @@ import type { AgentMessageEntity } from '../state/agent-state.types';
 
 type EvidenceRailProps = {
   message: AgentMessageEntity;
+  question?: string | null;
+  historical?: boolean;
   drawer?: boolean;
   onClose?: () => void;
 };
@@ -40,7 +44,13 @@ function collectProvenance(message: AgentMessageEntity): DataProvenanceValue[] {
   });
 }
 
-export function EvidenceRail({ message, drawer = false, onClose }: EvidenceRailProps) {
+export function EvidenceRail({
+  message,
+  question,
+  historical = false,
+  drawer = false,
+  onClose,
+}: EvidenceRailProps) {
   const provenance = useMemo(() => collectProvenance(message), [message]);
   const citationSourceCount = useMemo(
     () => groupCitationSources(message.citations).length,
@@ -79,7 +89,7 @@ export function EvidenceRail({ message, drawer = false, onClose }: EvidenceRailP
               variant="caption"
               sx={{ display: 'block', color: 'text.disabled', letterSpacing: 0.7 }}
             >
-              EVIDENCE LEDGER
+              {historical ? '历史回答' : '当前回答'} · V{message.version}
             </Typography>
           </Box>
         </Stack>
@@ -93,39 +103,40 @@ export function EvidenceRail({ message, drawer = false, onClose }: EvidenceRailP
       </Stack>
 
       <Box sx={{ minHeight: 0, flex: 1, overflowY: 'auto', p: 2 }}>
-        <Stack direction="row" justifyContent="space-between" sx={{ mb: 1.5 }}>
-          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            引用来源
+        <Typography variant="body2" sx={{ mb: 1.5, overflowWrap: 'anywhere' }}>
+          {question
+            ? question.length > 80
+              ? `${question.slice(0, 80)}…`
+              : question
+            : fDateTime(message.createdAt)}
+        </Typography>
+        {message.citations.length ? (
+          <ChatMessageSources
+            label={`${citationSourceCount} 项已关联证据来源`}
+            sx={{
+              mt: 0,
+              gap: 1,
+              '& .MuiChatMessageSources-label': {
+                color: 'text.primary',
+                fontWeight: 500,
+              },
+              '& .MuiChatMessageSources-list': { gap: 1 },
+            }}
+          >
+            <CitationItems
+              citations={message.citations}
+              variant="rail"
+              idPrefix="evidence-citation"
+            />
+          </ChatMessageSources>
+        ) : (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            本次回答暂无引用
           </Typography>
-          <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-            与正文联动
-          </Typography>
-        </Stack>
-        <ChatMessageSources
-          label={`${citationSourceCount} 项已关联证据来源`}
-          sx={{
-            mt: 0,
-            gap: 1,
-            '& .MuiChatMessageSources-label': {
-              color: 'text.primary',
-              fontWeight: 500,
-            },
-            '& .MuiChatMessageSources-list': { gap: 1 },
-          }}
-        >
-          <CitationItems
-            citations={message.citations}
-            variant="rail"
-            idPrefix="evidence-citation"
-          />
-        </ChatMessageSources>
+        )}
 
         {provenance.length > 0 ? (
-          <Box
-            component="section"
-            aria-label="数据口径"
-            sx={{ mt: message.citations.length > 0 ? 3 : 0 }}
-          >
+          <Box component="section" aria-label="数据口径" sx={{ mt: 3 }}>
             <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 1 }}>
               <Iconify icon="solar:layers-bold" width={18} />
               <Typography variant="subtitle2" sx={{ fontWeight: 500 }}>

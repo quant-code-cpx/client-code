@@ -7,15 +7,12 @@ import { agentApi } from 'src/api/agent';
 
 import { AGENT_EVENT_FIXTURES } from 'src/types/agent/generated';
 
+import { mergeSortedEvents } from '../lib/ordered-run-events';
 import { useAgentRunEvents } from '../hooks/use-agent-run-events';
 import { useAgentToolCalls } from '../hooks/use-agent-tool-calls';
 import { AGENT_THINKING_EVENT_TYPES } from '../state/agent-state.types';
 
-import type { AgentThinkingEvent } from '../state/agent-state.types';
-
-function event(
-  sequence: number
-): Extract<AgentSseEvent, { type: 'model.reasoning.delta' }> {
+function event(sequence: number): Extract<AgentSseEvent, { type: 'model.reasoning.delta' }> {
   const fixture = AGENT_EVENT_FIXTURES.find((item) => item.type === 'model.reasoning.delta');
   if (!fixture) throw new Error('缺少 model.reasoning.delta fixture');
   return {
@@ -100,12 +97,9 @@ describe('Agent Run 历史分页', () => {
       nextAfterSequence: null,
     });
 
-    const { result } = renderHook(() =>
-      useAgentRunEvents('run_1', 2, true, [activity as unknown as AgentThinkingEvent])
-    );
-
+    const { result } = renderHook(() => useAgentRunEvents('run_1', 2, true));
     await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.items).toEqual([reasoning]);
+    expect(mergeSortedEvents(result.current.items, [activity])).toEqual([reasoning]);
   });
 
   it('超过 10,000 条后仍加载到事件末页且保留尾事件', async () => {
@@ -114,9 +108,8 @@ describe('Agent Run 历史分页', () => {
       const firstSequence = (input.afterSequence ?? 0) + 1;
       const lastSequence = Math.min(total, firstSequence + 99);
       return {
-        items: Array.from(
-          { length: lastSequence - firstSequence + 1 },
-          (_, index) => event(firstSequence + index)
+        items: Array.from({ length: lastSequence - firstSequence + 1 }, (_, index) =>
+          event(firstSequence + index)
         ),
         nextAfterSequence: lastSequence < total ? lastSequence : null,
       };
@@ -159,7 +152,10 @@ describe('Agent Run 历史分页', () => {
   });
 
   it('长历史逐页展示，并在折叠后保留已完成缓存', async () => {
-    let resolveLastPage: (value: { items: AgentSseEvent[]; nextAfterSequence: null }) => void = () => undefined;
+    let resolveLastPage: (value: {
+      items: AgentSseEvent[];
+      nextAfterSequence: null;
+    }) => void = () => undefined;
     const lastPage = new Promise<{ items: AgentSseEvent[]; nextAfterSequence: null }>((resolve) => {
       resolveLastPage = resolve;
     });
@@ -186,9 +182,9 @@ describe('Agent Run 历史分页', () => {
   });
 
   it('历史响应缺少游标时显式报错，不把缺页误判成完整历史', async () => {
-    vi.spyOn(agentApi, 'listRunEvents').mockResolvedValueOnce(
-      { items: [event(1)] } as unknown as AgentResponse<'/agent/runs/events/list'>
-    );
+    vi.spyOn(agentApi, 'listRunEvents').mockResolvedValueOnce({
+      items: [event(1)],
+    } as unknown as AgentResponse<'/agent/runs/events/list'>);
 
     const { result } = renderHook(() => useAgentRunEvents('run_1', 2, true));
 
@@ -201,8 +197,16 @@ describe('Agent Run 历史分页', () => {
   it('自动加载全部 Tool Call 页，不截断首 50 条', async () => {
     const request = vi
       .spyOn(agentApi, 'listToolCalls')
-      .mockResolvedValueOnce({ items: [toolCall('tool_1')], nextCursor: 'cursor_1', payloadIncluded: false })
-      .mockResolvedValueOnce({ items: [toolCall('tool_2')], nextCursor: null, payloadIncluded: false });
+      .mockResolvedValueOnce({
+        items: [toolCall('tool_1')],
+        nextCursor: 'cursor_1',
+        payloadIncluded: false,
+      })
+      .mockResolvedValueOnce({
+        items: [toolCall('tool_2')],
+        nextCursor: null,
+        payloadIncluded: false,
+      });
 
     const { result } = renderHook(() => useAgentToolCalls('run_1', 2, true));
 
@@ -277,5 +281,45 @@ describe('Agent Run 历史分页', () => {
     expect(result.current.items.map((item) => item.toolCallId)).toEqual(['tool_1']);
     expect(result.current.error).toBe('Tool 历史页暂不可用');
     expect(result.current.partial).toBe(true);
+  });
+});
+
+describe('切换运行时的历史隔离', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('取消旧请求，切换至新任务后晚到的事件与工具不能覆盖新缓存', async () => {
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const events = vi.spyOn(agentApi, 'listRunEvents').mockImplementation(async ({ runId }) => {
+      if (runId === 'run_1') await delayed;
+      return { items: [{ ...event(runId === 'run_1' ? 1 : 2), runId }], nextAfterSequence: null };
+    });
+    const tools = vi.spyOn(agentApi, 'listToolCalls').mockImplementation(async ({ runId }) => {
+      if (runId === 'run_1') await delayed;
+      return { items: [toolCall(runId)], nextCursor: null, payloadIncluded: false };
+    });
+    const { result, rerender } = renderHook(
+      ({ id, enabled }) => ({
+        events: useAgentRunEvents(id, 1, enabled),
+        tools: useAgentToolCalls(id, 1, enabled),
+      }),
+      { initialProps: { id: 'run_1', enabled: true } }
+    );
+    rerender({ id: 'run_2', enabled: true });
+    expect(events.mock.calls[0][1]?.aborted).toBe(true);
+    expect(tools.mock.calls[0][1]?.aborted).toBe(true);
+    await waitFor(() => expect(result.current.events.loaded).toBe(true));
+    release();
+    await delayed;
+    rerender({ id: 'run_2', enabled: false });
+    rerender({ id: 'run_2', enabled: true });
+    expect(result.current.events.items.map((item) => item.sequence)).toEqual([2]);
+    expect(result.current.tools.items.map((item) => item.toolCallId)).toEqual(['run_2']);
+    expect(events).toHaveBeenCalledTimes(2);
+    expect(tools).toHaveBeenCalledTimes(2);
+    rerender({ id: 'run_3', enabled: false });
+    expect(result.current.events.items).toEqual([]);
+    expect(result.current.tools.items).toEqual([]);
   });
 });

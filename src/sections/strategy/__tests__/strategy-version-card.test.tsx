@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import type { StrategyVersionItem, CompareVersionsResponse } from 'src/api/strategy';
 
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 const { mockListStrategyVersions, mockCompareStrategyVersions } = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ vi.mock('src/components/scrollbar', () => ({
 }));
 
 import { StrategyVersionCard } from '../strategy-version-card';
+import { VersionDiffDialog } from '../components/version-diff-dialog';
 
 function version(versionNumber: number, current = false): StrategyVersionItem {
   return {
@@ -43,7 +45,12 @@ const diff: CompareVersionsResponse = {
   versionB: versions[2],
   configDiff: [
     { path: 'strategyConfig.topN', oldValue: 20, newValue: 30, changeType: 'CHANGED' },
-    { path: 'strategyConfig.rankBy', oldValue: undefined, newValue: 'totalMv', changeType: 'ADDED' },
+    {
+      path: 'strategyConfig.rankBy',
+      oldValue: undefined,
+      newValue: 'totalMv',
+      changeType: 'ADDED',
+    },
   ],
 };
 
@@ -103,4 +110,29 @@ describe('StrategyVersionCard', () => {
     expect(await screen.findByText('对比接口失败')).toBeInTheDocument();
     expect(screen.queryByText('strategyConfig.topN')).not.toBeInTheDocument();
   });
+});
+
+it('版本改变时，旧对比返回不能覆盖新结果，当前失败可重试', async () => {
+  const old = deferred<CompareVersionsResponse>();
+  mockCompareStrategyVersions
+    .mockReturnValueOnce(old.promise)
+    .mockRejectedValueOnce(new Error('版本读取失败'))
+    .mockResolvedValueOnce(diff);
+  const dialog = (versionA: number) => (
+    <VersionDiffDialog
+      open
+      strategyId="strategy-alpha"
+      versionA={versionA}
+      versionB={versionA + 1}
+      onClose={vi.fn()}
+    />
+  );
+  const { user, rerender } = renderWithProviders(dialog(1));
+  rerender(dialog(2));
+  expect(await screen.findByRole('alert')).toHaveTextContent('版本读取失败');
+  await user.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByText('strategyConfig.topN');
+  await act(async () => old.resolve({ ...diff, configDiff: [] }));
+  expect(screen.getByText('strategyConfig.topN')).toBeInTheDocument();
+  expect(screen.queryByText('两个版本配置完全一致')).not.toBeInTheDocument();
 });

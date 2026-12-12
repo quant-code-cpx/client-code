@@ -10,7 +10,13 @@ export type StoredResearchNoteDraft = ResearchNoteDraftPayload & {
   savedAt: string;
 };
 
-type DraftScope = number | 'new';
+export type DraftScope = number | 'new' | `new:${string}`;
+
+export type DraftEntry = { scope: DraftScope; draft: StoredResearchNoteDraft };
+
+export function createDraftScope(): DraftScope {
+  return `new:${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
+}
 
 const DRAFT_PREFIX = 'research-note-draft:v2:';
 const LEGACY_DRAFT_PREFIX = 'research-note-draft-';
@@ -50,20 +56,46 @@ export function readResearchNoteDraft(
   return null;
 }
 
+/** 每个新建编辑器独立暂存，同时接纳旧版本共用的 new 草稿。 */
+export function listNewNoteDrafts(userId: number): DraftEntry[] {
+  const prefix = draftKey(userId, 'new');
+  const entries: DraftEntry[] = [];
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (!key || (key !== prefix && !key.startsWith(`${prefix}:`))) continue;
+      const scope: DraftScope = key === prefix ? 'new' : `new:${key.slice(prefix.length + 1)}`;
+      const draft = readResearchNoteDraft(userId, scope);
+      if (draft) entries.push({ scope, draft });
+    }
+  } catch {
+    // 禁用浏览器存储时仍可在线编辑。
+  }
+  return entries.sort((a, b) => b.draft.savedAt.localeCompare(a.draft.savedAt));
+}
+
 export function writeResearchNoteDraft(
   userId: number,
   scope: DraftScope,
   payload: ResearchNoteDraftPayload
-): void {
+): StoredResearchNoteDraft | null {
+  const entry = { ...payload, savedAt: new Date().toISOString() };
   try {
-    localStorage.setItem(draftKey(userId, scope), JSON.stringify({ ...payload, savedAt: new Date().toISOString() }));
+    localStorage.setItem(draftKey(userId, scope), JSON.stringify(entry));
+    return entry;
   } catch {
-    // 配额不足或无存储权限时不影响编辑。
+    return null;
   }
 }
 
-export function removeResearchNoteDraft(userId: number, scope: DraftScope): void {
+export function removeResearchNoteDraft(
+  userId: number,
+  scope: DraftScope,
+  expected: StoredResearchNoteDraft
+): void {
   try {
+    // 另一标签页在请求期间更新同一笔记时，保留它的新版本。
+    if (JSON.stringify(readResearchNoteDraft(userId, scope)) !== JSON.stringify(expected)) return;
     localStorage.removeItem(draftKey(userId, scope));
   } catch {
     // 无存储权限时忽略。

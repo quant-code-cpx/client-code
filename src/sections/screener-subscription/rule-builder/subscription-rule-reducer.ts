@@ -106,8 +106,8 @@ export function validateBuilderState(state: SubscriptionBuilderState): string[] 
   if (state.ruleType === 'SIGNAL_EVENT' && state.minSatisfied > count) {
     errors.push('至少满足数量不能超过技术信号条件数');
   }
-  if (state.universe.type === 'FIXED' && state.universe.tsCodes.length === 0) {
-    errors.push('固定股票范围至少需要一只股票');
+  if (state.universe.type !== 'ALL_A') {
+    errors.push('当前仅支持全 A 股范围，已保留原范围。');
   }
   return errors;
 }

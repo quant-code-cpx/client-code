@@ -96,9 +96,9 @@ function RunCard({ run }: RunCardProps) {
               sx={{
                 color:
                   run.annualizedReturn > 0
-                    ? 'error.main'
+                    ? 'text.rise'
                     : run.annualizedReturn < 0
-                      ? 'success.main'
+                      ? 'text.fall'
                       : 'text.secondary',
               }}
             >
@@ -112,7 +112,7 @@ function RunCard({ run }: RunCardProps) {
             <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
               最大回撤
             </Typography>
-            <Typography variant="body2" sx={{ color: 'success.main' }}>
+            <Typography variant="body2" sx={{ color: 'text.fall' }}>
               {fPctChg(run.maxDrawdown * 100)}
             </Typography>
           </Box>
@@ -128,7 +128,7 @@ function RunCard({ run }: RunCardProps) {
         )}
       </Box>
 
-      <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+      <Typography variant="caption" sx={{ color: 'text.muted' }}>
         {fToNow(run.createdAt)}前
       </Typography>
     </ButtonBase>

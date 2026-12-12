@@ -1,4 +1,8 @@
-import type { PrecomputeStatusItem, AdminBackfillResponse } from 'src/api/factor';
+import type {
+  PrecomputeStatusItem,
+  AdminBackfillResponse,
+  AdminPrecomputeResponse,
+} from 'src/api/factor';
 
 import { useSearchParams } from 'react-router';
 import { useRef, useState, useEffect, useCallback } from 'react';
@@ -27,13 +31,10 @@ import { FactorAdminKpiRow } from '../admin/factor-admin-kpi-row';
 import { FactorAdminJobsTable } from '../admin/factor-admin-jobs-table';
 import { FactorAdminAuditTable } from '../admin/factor-admin-audit-table';
 import { FactorAdminStatusTable } from '../admin/factor-admin-status-table';
+import { FactorAdminBackfillForm } from '../admin/factor-admin-backfill-form';
 import { FactorAdminSchedulePanel } from '../admin/factor-admin-schedule-panel';
 import { FactorAdminBulkActionBar } from '../admin/factor-admin-bulk-action-bar';
 import { FactorAdminFilterBar, DEFAULT_ADMIN_FILTERS } from '../admin/factor-admin-filter-bar';
-import {
-  formatBackfillSuccess,
-  FactorAdminBackfillForm,
-} from '../admin/factor-admin-backfill-form';
 
 import type { AdminStatusFilters } from '../admin/factor-admin-filter-bar';
 
@@ -47,18 +48,27 @@ const TABS = [
 
 type TabValue = (typeof TABS)[number]['value'];
 
-export function formatPrecomputeSuccess(response: {
-  tradeDate: string;
-  factorsProcessed: number;
-  factorsFailed: number;
-  totalRows: number;
-}) {
+export function formatPrecomputeSuccess(
+  response: Pick<
+    AdminPrecomputeResponse,
+    'tradeDate' | 'factorsProcessed' | 'factorsFailed' | 'totalRows'
+  > | null
+) {
+  if (
+    !response ||
+    ![response.factorsProcessed, response.factorsFailed, response.totalRows].every(Number.isFinite)
+  ) {
+    return '预计算请求成功，暂无统计数据';
+  }
   return `预计算完成（${fmtTradeDate(response.tradeDate)}）：成功 ${response.factorsProcessed}，失败 ${response.factorsFailed}，写入 ${response.totalRows.toLocaleString()} 行`;
 }
 
 export function FactorAdminAccessDenied() {
   return (
     <DashboardContent maxWidth="xl">
+      <Typography component="h1" variant="h4" sx={{ mb: 2 }}>
+        因子管理
+      </Typography>
       <Alert severity="warning">只有管理员可以访问因子管理控制台。</Alert>
     </DashboardContent>
   );
@@ -106,34 +116,30 @@ export function FactorAdminView() {
     []
   );
 
-  const fetchStatus = useCallback(async () => {
+  const fetchStatus = useCallback(async (signal: AbortSignal) => {
     if (!hasLoadedStatusRef.current) setStatusLoading(true);
     setStatusError('');
     try {
-      const response = await adminPrecomputeStatus();
+      const response = await adminPrecomputeStatus(signal);
+      if (signal.aborted) return;
       setStatusItems(Array.isArray(response.items) ? response.items : []);
       setTargetTradeDate(response.targetTradeDate);
       setLastRefreshTime(new Date());
       hasLoadedStatusRef.current = true;
     } catch (error) {
+      if (signal.aborted) return;
       setStatusError('加载因子状态失败');
       throw error;
     } finally {
-      setStatusLoading(false);
+      if (!signal.aborted) setStatusLoading(false);
     }
   }, []);
 
-  const statusHasRunning = useCallback(
-    () => statusItems.some((item) => item.status === 'RUNNING'),
-    [statusItems]
-  );
-
-  usePollingFetch(fetchStatus, {
-    interval: 30000,
-    fastInterval: 5000,
-    fastWhen: statusHasRunning,
+  const hasRunning = statusItems.some((item) => item.status === 'RUNNING');
+  const { refresh } = usePollingFetch(fetchStatus, {
+    interval: hasRunning ? 5_000 : 30_000,
     pauseWhenHidden: true,
-    enabled: activeTab === 'status',
+    enabled: activeTab === 'status' || activeTab === 'backfill',
   });
 
   const handleKpiClick = (status: string) => {
@@ -154,12 +160,12 @@ export function FactorAdminView() {
       try {
         const response = await adminPrecompute({ factorNames, tradeDate: targetTradeDate });
         showAction(formatPrecomputeSuccess(response));
-        await fetchStatus();
+        await refresh();
       } catch {
         showAction('预计算失败');
       }
     },
-    [fetchStatus, showAction, targetTradeDate]
+    [refresh, showAction, targetTradeDate]
   );
 
   const handleBulkBackfill = (factorNames: string[]) => {
@@ -170,9 +176,7 @@ export function FactorAdminView() {
     });
   };
 
-  const handleBackfillSubmitted = (response: AdminBackfillResponse) => {
-    showAction(formatBackfillSuccess(response));
-  };
+  const [backfill, setBackfill] = useState<AdminBackfillResponse | null>(null);
 
   const handleTabChange = (_: React.SyntheticEvent, value: TabValue) => {
     setSearchParams((previous) => {
@@ -185,7 +189,9 @@ export function FactorAdminView() {
     <DashboardContent>
       <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2.5 }}>
         <Box>
-          <Typography variant="h4">因子管理</Typography>
+          <Typography component="h1" variant="h4">
+            因子管理
+          </Typography>
           <Typography variant="caption" color="text.secondary">
             {lastRefreshTime
               ? `最后刷新：${lastRefreshTime.toLocaleTimeString('zh-CN')}`
@@ -196,7 +202,7 @@ export function FactorAdminView() {
           <Button
             variant="outlined"
             size="small"
-            onClick={() => void fetchStatus().catch(() => {})}
+            onClick={() => void refresh()}
             startIcon={<Iconify icon="solar:refresh-bold" />}
           >
             刷新
@@ -245,7 +251,7 @@ export function FactorAdminView() {
               selected={selected}
               onSelectedChange={setSelected}
               onPrecomputeOne={(factorName) => void handlePrecompute([factorName])}
-              onRefetch={() => void fetchStatus().catch(() => {})}
+              onRefetch={() => void refresh()}
             />
           </Box>
         ) : null}
@@ -258,10 +264,16 @@ export function FactorAdminView() {
 
         {activeTab === 'backfill' ? (
           <Box sx={{ p: 2 }}>
+            {statusError && (
+              <Alert severity="error" action={<Button onClick={() => void refresh()}>重试</Button>}>
+                {statusError}
+              </Alert>
+            )}
             <FactorAdminBackfillForm
+              receipt={backfill}
               statusItems={statusItems}
               injectedFactorNames={injectedForBackfill}
-              onSubmitted={handleBackfillSubmitted}
+              onSubmitted={setBackfill}
             />
           </Box>
         ) : null}

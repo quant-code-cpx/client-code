@@ -3,7 +3,7 @@
 import type { EventSchemaField } from 'src/api/event-study';
 
 import { vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 
@@ -91,11 +91,61 @@ describe('SignalRuleConditionForm', () => {
     await user.click(screen.getByRole('option', { name: '公告日期' }));
     expect(onChange).toHaveBeenLastCalledWith({ annDate: { gte: '' } });
     await user.type(screen.getByRole('textbox', { name: '值' }), '20260813');
-    expect(onChange).toHaveBeenLastCalledWith({ annDate: { gte: 20260813 } });
+    expect(onChange).toHaveBeenLastCalledWith({ annDate: { gte: '20260813' } });
+  });
+
+  it('只允许字段声明的操作符，字符串 in 序列化为数组', async () => {
+    const onChange = vi.fn();
+    const { user } = renderWithProviders(
+      <SignalRuleConditionForm
+        schemaFields={[
+          { name: 'type', label: '预告类型', type: 'string', operators: ['eq', 'in'] },
+        ]}
+        value={{ type: '预增' }}
+        onChange={onChange}
+      />
+    );
+    expect(screen.getByDisplayValue('预增')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('combobox')[1]);
+    expect(screen.queryByRole('option', { name: '包含' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: '属于' }));
+    await user.type(screen.getByRole('textbox', { name: '值' }), '预增，首亏');
+    expect(onChange).toHaveBeenLastCalledWith({ type: { in: ['预增', '首亏'] } });
   });
 
   it('无 schema 时禁用新增入口', () => {
-    renderWithProviders(<SignalRuleConditionForm schemaFields={[]} value={{}} onChange={vi.fn()} />);
+    renderWithProviders(
+      <SignalRuleConditionForm schemaFields={[]} value={{}} onChange={vi.fn()} />
+    );
     expect(screen.getByRole('button', { name: '添加条件' })).toBeDisabled();
+  });
+
+  it('多个条件表单各自关联字段、运算符和值，键盘可选择字段', async () => {
+    const onChange = vi.fn();
+    const { user } = renderWithProviders(
+      <>
+        <SignalRuleConditionForm
+          schemaFields={schemaFields}
+          value={{ forecastType: { in: ['UP'] } }}
+          onChange={onChange}
+        />
+        <SignalRuleConditionForm
+          schemaFields={schemaFields}
+          value={{ forecastType: { eq: 'UP' } }}
+          onChange={onChange}
+        />
+      </>
+    );
+    for (const name of ['字段', '运算符', '值']) {
+      const fields = screen.getAllByRole('combobox', { name });
+      expect(fields).toHaveLength(2);
+      const ids = fields.map((field) => field.getAttribute('aria-labelledby')?.split(' ')[0]);
+      expect(ids[0]).not.toBe(ids[1]);
+    }
+    act(() => screen.getAllByRole('combobox', { name: '字段' })[0].focus());
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findByRole('option', { name: '预计变动下限' })).toBeInTheDocument();
+    await user.keyboard('{Home}{Enter}');
+    expect(onChange).toHaveBeenCalledWith({ pChangeMin: { gte: '' } });
   });
 });

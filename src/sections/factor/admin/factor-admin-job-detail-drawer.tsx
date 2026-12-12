@@ -121,9 +121,7 @@ export function FactorAdminJobDetailDrawer({ open, job, onClose }: Props) {
 
       <Divider sx={{ my: 2 }} />
 
-      {detailLoading ? (
-        <CircularProgress size={24} sx={{ display: 'block', mx: 'auto' }} />
-      ) : null}
+      {detailLoading ? <CircularProgress size={24} sx={{ display: 'block', mx: 'auto' }} /> : null}
       {detailError ? <Alert severity="error">{detailError}</Alert> : null}
 
       {detail && detail.items.length === 0 ? (

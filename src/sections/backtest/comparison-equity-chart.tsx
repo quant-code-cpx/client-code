@@ -21,7 +21,9 @@ export function ComparisonEquityChart({ series }: Props) {
   const { categories, chartSeries } = useMemo(() => {
     const firstSeries = series[0];
     return {
-      categories: firstSeries ? firstSeries.points.map((point) => fmtTradeDate(point.tradeDate)) : [],
+      categories: firstSeries
+        ? firstSeries.points.map((point) => fmtTradeDate(point.tradeDate))
+        : [],
       chartSeries: series.map((item, index) => ({
         name: item.label ?? `策略 ${index + 1}`,
         data: item.points.map((point) => {

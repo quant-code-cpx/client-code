@@ -1,4 +1,10 @@
+import type { AgentRunStatus } from 'src/types/agent/generated';
+
+import { AGENT_RUN_STATUSES } from 'src/types/agent/generated';
+
 import { toolDisplayLabel } from '../lib/evidence-display';
+import { appendThinkingEvent } from '../lib/thinking-history';
+import { upsertDiagnostic, projectModelEvent } from '../lib/model-diagnostic';
 import {
   messageStatusForRun,
   isTerminalRunStatus,
@@ -13,7 +19,7 @@ import type {
   AgentToolActivity,
   AgentMessageEntity,
   AgentRunProjection,
-  AgentModelDiagnostic,
+  AgentMessageSnapshot,
   AgentConversationEntity,
   AgentConversationLoadState,
   AgentMessageProjectionState,
@@ -22,7 +28,10 @@ import type {
 const EMPTY_LOAD: AgentConversationLoadState = {
   detailStatus: 'idle',
   messagesStatus: 'idle',
-  error: null,
+  historyStatus: 'idle',
+  detailError: null,
+  messagesError: null,
+  historyError: null,
   detailGeneration: 0,
   messagesGeneration: 0,
   nextBeforeMessageId: null,
@@ -105,6 +114,56 @@ function replaceMessageIdentity(
   };
 }
 
+// 查询历史失败详情、停止回执与流终态都可能晚于同会话的新任务。
+function clearFinishedRun(
+  active: AgentState['runs']['activeRunIdByConversation'],
+  { runId, conversationId, status }: Pick<AgentRunProjection, 'runId' | 'conversationId' | 'status'>
+) {
+  if (active[conversationId] !== runId || !isTerminalRunStatus(status)) return active;
+  const next = { ...active };
+  delete next[conversationId];
+  return next;
+}
+
+function asRunStatus(status: string): AgentRunStatus | null {
+  return AGENT_RUN_STATUSES.includes(status as AgentRunStatus) ? (status as AgentRunStatus) : null;
+}
+
+function findActiveRun(items: AgentMessageSnapshot[]) {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    const status = item.run ? asRunStatus(item.run.status) : null;
+    if (item.run && status && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(status)) {
+      return { item, run: item.run, status };
+    }
+  }
+  return null;
+}
+
+function discoverRun(
+  runs: AgentState['runs'],
+  action: Extract<AgentAction, { type: 'RUN_DISCOVERED' }>
+): AgentState['runs'] {
+  const existing = runs.byId[action.runId];
+  if (existing && isTerminalRunStatus(existing.status) && !isTerminalRunStatus(action.status))
+    return runs;
+  const run =
+    existing ??
+    createRun(
+      action.runId,
+      action.conversationId,
+      action.assistantMessageId,
+      action.status,
+      action.statusVersion
+    );
+  return {
+    byId: { ...runs.byId, [run.runId]: run },
+    activeRunIdByConversation: isTerminalRunStatus(action.status)
+      ? clearFinishedRun(runs.activeRunIdByConversation, action)
+      : { ...runs.activeRunIdByConversation, [run.conversationId]: run.runId },
+  };
+}
+
 function createRun(
   runId: string,
   conversationId: string,
@@ -125,10 +184,11 @@ function createRun(
     connectionGeneration: 0,
     connectionState: 'IDLE',
     reconnects: 0,
-    stageLabel: status === 'QUEUED' ? '等待开始' : '正在研究',
+    stageLabel:
+      status === 'CANCEL_REQUESTED' ? '正在停止' : status === 'QUEUED' ? '等待开始' : '正在研究',
     needsFinalSnapshot: false,
     finalSnapshotError: null,
-    cancelRequested: false,
+    cancelRequested: status === 'CANCEL_REQUESTED',
   };
 }
 
@@ -293,30 +353,6 @@ function updateRunMessage(
   };
 }
 
-function upsertModelDiagnostic(
-  run: AgentRunProjection,
-  modelCallId: string,
-  patch: Partial<AgentModelDiagnostic>
-): AgentModelDiagnostic[] {
-  const diagnostics = run.modelDiagnostics ?? [];
-  const index = diagnostics.findIndex((item) => item.modelCallId === modelCallId);
-  const current =
-    index >= 0
-      ? diagnostics[index]
-      : {
-          modelCallId,
-          provider: 'unknown',
-          model: 'unknown',
-          purpose: 'UNKNOWN',
-          phase: 'STARTED' as const,
-          attempt: 1,
-          status: 'RUNNING' as const,
-        };
-  const next = { ...current, ...patch } satisfies AgentModelDiagnostic;
-  if (index < 0) return [...diagnostics, next];
-  return diagnostics.map((item, itemIndex) => (itemIndex === index ? next : item));
-}
-
 function updateToolActivity(
   run: AgentRunProjection,
   toolCallId: string,
@@ -347,6 +383,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           error: null,
           generation: action.generation,
           loadingMore: action.append,
+          failedAppend: false,
         },
       };
 
@@ -377,7 +414,13 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       if (state.list.generation !== action.generation) return state;
       return {
         ...state,
-        list: { ...state.list, status: 'error', error: action.error, loadingMore: false },
+        list: {
+          ...state.list,
+          status: 'error',
+          error: action.error,
+          failedAppend: state.list.loadingMore,
+          loadingMore: false,
+        },
       };
 
     case 'CONVERSATION_CREATED':
@@ -409,7 +452,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
             ...current,
             detailStatus: 'loading',
             detailGeneration: action.generation,
-            error: null,
+            detailError: null,
           },
         },
       };
@@ -434,7 +477,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         },
         loadsByConversation: {
           ...state.loadsByConversation,
-          [action.conversationId]: { ...current, detailStatus: 'ready', error: null },
+          [action.conversationId]: { ...current, detailStatus: 'ready', detailError: null },
         },
         staleConversationIds: state.staleConversationIds.filter(
           (id) => id !== action.conversationId
@@ -452,7 +495,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           [action.conversationId]: {
             ...current,
             detailStatus: 'error',
-            error: action.error,
+            detailError: action.error,
           },
         },
       };
@@ -466,9 +509,17 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           ...state.loadsByConversation,
           [action.conversationId]: {
             ...current,
-            messagesStatus: 'loading',
             messagesGeneration: action.generation,
-            error: null,
+            retryConflict: false,
+            ...(action.mode === 'prepend'
+              ? { historyStatus: 'loading', historyError: null }
+              : {
+                  messagesStatus: 'loading',
+                  messagesError: null,
+                  historyStatus: 'idle',
+                  historyError: null,
+                  failedRuns: undefined,
+                }),
           },
         },
       };
@@ -506,7 +557,9 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
             [action.conversationId]: {
               ...current,
               messagesStatus: 'error',
-              error: '消息快照与当前会话分支不一致，请重新加载',
+              historyStatus: 'idle',
+              retryConflict: action.retryConflict,
+              messagesError: '消息快照与当前会话分支不一致，请重新加载',
               nextBeforeMessageId: null,
             },
           },
@@ -516,7 +569,28 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         ...item,
         conversationId: action.conversationId,
       }));
-      const runs = reconcileFinalMessageSnapshots(state.runs, items);
+      let runs = reconcileFinalMessageSnapshots(state.runs, items);
+      let failedRuns = current.failedRuns;
+      if (action.discoverRuns) {
+        const active = findActiveRun(items);
+        const currentRunId = runs.activeRunIdByConversation[action.conversationId];
+        if (active && (!currentRunId || currentRunId === active.run.runId))
+          runs = discoverRun(runs, {
+            type: 'RUN_DISCOVERED',
+            conversationId: action.conversationId,
+            runId: active.run.runId,
+            assistantMessageId: active.item.messageId,
+            status: active.status,
+            statusVersion: active.run.statusVersion,
+          });
+        const failures = new Map<string, string>();
+        for (const item of items)
+          if (item.run?.status === 'FAILED') failures.set(item.run.runId, item.messageId);
+        failedRuns = Array.from(failures, ([runId, assistantMessageId]) => ({
+          runId,
+          assistantMessageId,
+        }));
+      }
       return {
         ...state,
         messages: mergeMessages(
@@ -545,8 +619,10 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           ...state.loadsByConversation,
           [action.conversationId]: {
             ...current,
-            messagesStatus: 'ready',
-            error: null,
+            ...(action.mode === 'prepend'
+              ? { historyStatus: 'ready', historyError: null }
+              : { messagesStatus: 'ready', messagesError: null }),
+            failedRuns,
             nextBeforeMessageId: action.nextBeforeMessageId,
             messageProjection: mergeProjection(current.messageProjection, projection, action.mode),
           },
@@ -563,8 +639,9 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           ...state.loadsByConversation,
           [action.conversationId]: {
             ...current,
-            messagesStatus: 'error',
-            error: action.error,
+            ...(action.mode === 'prepend'
+              ? { historyStatus: 'error', historyError: action.error }
+              : { messagesStatus: 'error', messagesError: action.error }),
           },
         },
       };
@@ -579,8 +656,8 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           ...state.loadsByConversation,
           [action.conversationId]: {
             ...current,
-            messagesStatus: 'ready',
-            error: null,
+            historyStatus: 'idle',
+            historyError: null,
             nextBeforeMessageId: null,
           },
         },
@@ -958,31 +1035,8 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       };
     }
 
-    case 'RUN_DISCOVERED': {
-      const existing = state.runs.byId[action.runId];
-      const run =
-        existing ??
-        createRun(
-          action.runId,
-          action.conversationId,
-          action.assistantMessageId,
-          action.status,
-          action.statusVersion
-        );
-      const active = { ...state.runs.activeRunIdByConversation };
-      if (TERMINAL_RUN_STATUSES.has(action.status)) {
-        if (active[action.conversationId] === action.runId) delete active[action.conversationId];
-      } else {
-        active[action.conversationId] = action.runId;
-      }
-      return {
-        ...state,
-        runs: {
-          byId: { ...state.runs.byId, [run.runId]: run },
-          activeRunIdByConversation: active,
-        },
-      };
-    }
+    case 'RUN_DISCOVERED':
+      return { ...state, runs: discoverRun(state.runs, action) };
 
     case 'RUN_STATUS_RECEIVED': {
       const existing = state.runs.byId[action.snapshot.runId];
@@ -993,6 +1047,11 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       const assistantMessageId = action.assistantMessageId ?? existing?.assistantMessageId;
       if (!assistantMessageId) return state;
       const snapshotTerminal = TERMINAL_RUN_STATUSES.has(action.snapshot.status);
+      const cancelRequested =
+        action.snapshot.status === 'CANCEL_REQUESTED' ||
+        (!snapshotTerminal &&
+          existing?.cancelRequested === true &&
+          existing.status !== 'CANCEL_REQUESTED');
       const existingTerminal = existing ? TERMINAL_RUN_STATUSES.has(existing.status) : false;
       const run: AgentRunProjection = {
         ...(existing ??
@@ -1007,6 +1066,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         status: action.snapshot.status,
         statusVersion: action.snapshot.statusVersion,
         canCancel: action.snapshot.canCancel,
+        canRetry: action.snapshot.status === 'FAILED' ? action.snapshot.canRetry : undefined,
         currentStep: action.snapshot.currentStep,
         latestEventSequence: existing?.latestEventSequence ?? 0,
         latestPersistedEventSequence: Math.max(
@@ -1018,7 +1078,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         failureDiagnostics: action.snapshot.failureDiagnostics,
         retryable: action.snapshot.errorRetryable ?? existing?.retryable,
         recommendedActions: action.snapshot.recommendedActions,
-        cancelRequested: action.snapshot.status === 'CANCEL_REQUESTED',
+        cancelRequested,
         needsFinalSnapshot: snapshotTerminal
           ? existingTerminal
             ? (existing?.needsFinalSnapshot ?? true)
@@ -1026,12 +1086,13 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           : false,
         finalSnapshotError:
           snapshotTerminal && existingTerminal ? (existing?.finalSnapshotError ?? null) : null,
-        stageLabel:
-          action.snapshot.currentStep?.stepKey ?? (snapshotTerminal ? '研究结束' : '正在研究'),
+        stageLabel: cancelRequested
+          ? '正在停止'
+          : (action.snapshot.currentStep?.stepKey ?? (snapshotTerminal ? '研究结束' : '正在研究')),
       };
-      const active = { ...state.runs.activeRunIdByConversation };
-      if (TERMINAL_RUN_STATUSES.has(run.status)) delete active[run.conversationId];
-      else active[run.conversationId] = run.runId;
+      const active = snapshotTerminal
+        ? clearFinishedRun(state.runs.activeRunIdByConversation, run)
+        : { ...state.runs.activeRunIdByConversation, [run.conversationId]: run.runId };
       return {
         ...state,
         messages: updateRunMessage(state.messages, run, {
@@ -1088,7 +1149,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       if (isAgentThinkingEvent(action.event)) {
         nextRun = {
           ...nextRun,
-          thinkingEvents: [...(nextRun.thinkingEvents ?? []), action.event],
+          thinkingEvents: appendThinkingEvent(nextRun.thinkingEvents, action.event),
         };
       }
       let messages = state.messages;
@@ -1228,14 +1289,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         case 'model.started':
           nextRun = {
             ...nextRun,
-            modelDiagnostics: upsertModelDiagnostic(nextRun, action.event.payload.modelCallId, {
-              ...action.event.payload,
-              phase: 'STARTED',
-              attempt: 1,
-              status: 'RUNNING',
-              error: undefined,
-              willFallback: undefined,
-            }),
+            modelDiagnostics: projectModelEvent(nextRun.modelDiagnostics ?? [], action.event),
             modelActivity: undefined,
             ...(action.event.payload.purpose === 'SYNTHESIZE' ? { draftPreview: undefined } : {}),
             stageLabel:
@@ -1252,29 +1306,9 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           break;
         case 'model.trace': {
           const trace = action.event.payload;
-          const patch: Partial<AgentModelDiagnostic> = {
-            phase: trace.phase,
-            attempt: trace.attempt,
-            status: 'RUNNING',
-          };
-          if (trace.phase === 'REQUEST_DISPATCHED') {
-            patch.messageCount = trace.messageCount;
-            patch.estimatedInputTokens = trace.estimatedInputTokens;
-            patch.maxOutputTokens = trace.maxOutputTokens;
-            patch.contextWindow = trace.contextWindow;
-            patch.inputTokenCountSource = trace.inputTokenCountSource;
-            patch.inputTokenCountExact = trace.inputTokenCountExact;
-            patch.inputTokenSafetyMarginTokens = trace.inputTokenSafetyMarginTokens;
-            patch.runInputReservationTokens = trace.runInputReservationTokens;
-            patch.runMaxCumulativeInputTokens = trace.runMaxCumulativeInputTokens;
-            patch.runInputTokensUsedBeforeCall = trace.runInputTokensUsedBeforeCall;
-            patch.runInputGuardrailSource = trace.runInputGuardrailSource;
-          }
-          if (trace.phase === 'FIRST_PROVIDER_CHUNK') patch.firstChunkType = trace.chunkType;
-          if (trace.phase === 'PROVIDER_COMPLETED') patch.finishReason = trace.finishReason;
           nextRun = {
             ...nextRun,
-            modelDiagnostics: upsertModelDiagnostic(nextRun, trace.modelCallId, patch),
+            modelDiagnostics: projectModelEvent(nextRun.modelDiagnostics ?? [], action.event),
             stageLabel:
               trace.phase === 'REQUEST_DISPATCHED'
                 ? '模型请求已发送，等待供应商响应'
@@ -1299,10 +1333,14 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         case 'model.activity':
           nextRun = {
             ...nextRun,
-            modelDiagnostics: upsertModelDiagnostic(nextRun, action.event.payload.modelCallId, {
-              phase: 'REASONING',
-              status: 'RUNNING',
-            }),
+            modelDiagnostics: upsertDiagnostic(
+              nextRun.modelDiagnostics ?? [],
+              action.event.payload.modelCallId,
+              {
+                phase: 'REASONING',
+                status: 'RUNNING',
+              }
+            ),
             stageLabel: nextRun.stageLabel.includes('历史会话')
               ? '模型正在整理历史会话'
               : '模型正在思考',
@@ -1313,11 +1351,15 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           if (!isAgentReasoningDeltaEvent(action.event)) break;
           nextRun = {
             ...nextRun,
-            modelDiagnostics: upsertModelDiagnostic(nextRun, action.event.payload.modelCallId, {
-              phase: 'REASONING',
-              attempt: action.event.payload.attempt,
-              status: 'RUNNING',
-            }),
+            modelDiagnostics: upsertDiagnostic(
+              nextRun.modelDiagnostics ?? [],
+              action.event.payload.modelCallId,
+              {
+                phase: 'REASONING',
+                attempt: action.event.payload.attempt,
+                status: 'RUNNING',
+              }
+            ),
             stageLabel: '模型正在思考',
             modelActivity: undefined,
           };
@@ -1325,11 +1367,15 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         case 'model.preview.reset':
           nextRun = {
             ...nextRun,
-            modelDiagnostics: upsertModelDiagnostic(nextRun, action.event.payload.modelCallId, {
-              phase: 'DRAFT_STREAMING',
-              attempt: action.event.payload.attempt,
-              status: 'RUNNING',
-            }),
+            modelDiagnostics: upsertDiagnostic(
+              nextRun.modelDiagnostics ?? [],
+              action.event.payload.modelCallId,
+              {
+                phase: 'DRAFT_STREAMING',
+                attempt: action.event.payload.attempt,
+                status: 'RUNNING',
+              }
+            ),
             stageLabel: '正在生成答案草稿',
             modelActivity: undefined,
             draftPreview: {
@@ -1348,11 +1394,15 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
             `${sameAttempt ? currentPreview.text : ''}${action.event.payload.delta}`.slice(0, 8000);
           nextRun = {
             ...nextRun,
-            modelDiagnostics: upsertModelDiagnostic(nextRun, action.event.payload.modelCallId, {
-              phase: 'DRAFT_STREAMING',
-              attempt: action.event.payload.attempt,
-              status: 'RUNNING',
-            }),
+            modelDiagnostics: upsertDiagnostic(
+              nextRun.modelDiagnostics ?? [],
+              action.event.payload.modelCallId,
+              {
+                phase: 'DRAFT_STREAMING',
+                attempt: action.event.payload.attempt,
+                status: 'RUNNING',
+              }
+            ),
             stageLabel: '正在生成答案草稿',
             modelActivity: undefined,
             draftPreview: {
@@ -1364,36 +1414,18 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           break;
         }
         case 'model.completed': {
-          const modelCallId = action.event.payload.modelCallId;
           nextRun = {
             ...nextRun,
-            modelDiagnostics: upsertModelDiagnostic(nextRun, modelCallId, {
-              ...action.event.payload,
-              phase: 'COMPLETED',
-              attempt:
-                nextRun.modelDiagnostics?.find((item) => item.modelCallId === modelCallId)
-                  ?.attempt ?? 1,
-              status: 'COMPLETED',
-              error: undefined,
-              willFallback: undefined,
-            }),
+            modelDiagnostics: projectModelEvent(nextRun.modelDiagnostics ?? [], action.event),
             stageLabel: '模型输出已通过结构化校验',
             modelActivity: undefined,
           };
           break;
         }
         case 'model.failed': {
-          const modelCallId = action.event.payload.modelCallId;
           nextRun = {
             ...nextRun,
-            modelDiagnostics: upsertModelDiagnostic(nextRun, modelCallId, {
-              ...action.event.payload,
-              phase: 'FAILED',
-              attempt:
-                nextRun.modelDiagnostics?.find((item) => item.modelCallId === modelCallId)
-                  ?.attempt ?? 1,
-              status: 'FAILED',
-            }),
+            modelDiagnostics: projectModelEvent(nextRun.modelDiagnostics ?? [], action.event),
             stageLabel: action.event.payload.willFallback
               ? '模型调用失败，正在切换'
               : '模型调用失败',
@@ -1486,14 +1518,20 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           break;
       }
 
+      if (nextRun.cancelRequested && !TERMINAL_RUN_STATUSES.has(nextRun.status)) {
+        nextRun.stageLabel = '正在停止';
+        if (run.status === 'CANCEL_REQUESTED') {
+          nextRun.status = run.status;
+          nextRun.canCancel = false;
+        }
+      }
       if (TERMINAL_RUN_STATUSES.has(nextRun.status)) {
         messages = updateRunMessage(messages, nextRun, {
           status: messageStatusForRun(nextRun.status),
           completedAt: action.event.occurredAt,
         });
       }
-      const active = { ...state.runs.activeRunIdByConversation };
-      if (TERMINAL_RUN_STATUSES.has(nextRun.status)) delete active[nextRun.conversationId];
+      const active = clearFinishedRun(state.runs.activeRunIdByConversation, nextRun);
       return {
         ...state,
         messages,
@@ -1538,6 +1576,30 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       };
     }
 
+    case 'RUN_CANCEL_FINISHED': {
+      const run = state.runs.byId[action.runId];
+      if (
+        !run?.cancelRequested ||
+        run.status === 'CANCEL_REQUESTED' ||
+        isTerminalRunStatus(run.status)
+      )
+        return state;
+      return {
+        ...state,
+        runs: {
+          ...state.runs,
+          byId: {
+            ...state.runs.byId,
+            [run.runId]: {
+              ...run,
+              cancelRequested: false,
+              stageLabel: run.currentStep?.stepKey ?? '正在研究',
+            },
+          },
+        },
+      };
+    }
+
     case 'RUN_CANCEL_RESOLVED': {
       const run = state.runs.byId[action.runId];
       if (!run || action.statusVersion < run.statusVersion) return state;
@@ -1550,7 +1612,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         status: action.status,
         statusVersion: action.statusVersion,
         canCancel: action.status === 'QUEUED' || action.status === 'RUNNING',
-        cancelRequested: action.cancellationAccepted && action.status === 'CANCEL_REQUESTED',
+        cancelRequested: action.status === 'CANCEL_REQUESTED',
         needsFinalSnapshot: terminal ? true : run.needsFinalSnapshot,
         finalSnapshotError: terminal ? null : run.finalSnapshotError,
         stageLabel:
@@ -1558,7 +1620,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
             ? '正在停止'
             : terminal
               ? '研究结束'
-              : run.stageLabel,
+              : (run.currentStep?.stepKey ?? '正在研究'),
       };
       return {
         ...state,
@@ -1566,7 +1628,10 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           status: messageStatusForRun(nextRun.status),
         }),
         runs: {
-          ...state.runs,
+          activeRunIdByConversation: clearFinishedRun(
+            state.runs.activeRunIdByConversation,
+            nextRun
+          ),
           byId: { ...state.runs.byId, [run.runId]: nextRun },
         },
       };

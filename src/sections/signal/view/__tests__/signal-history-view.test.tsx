@@ -1,8 +1,5 @@
 import type { ReactNode } from 'react';
-import type {
-  SignalActivationItem,
-  SignalHistoryResponse,
-} from 'src/api/signal';
+import type { SignalActivationItem, SignalHistoryResponse } from 'src/api/signal';
 
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
@@ -67,13 +64,13 @@ const history: SignalHistoryResponse = {
   page: 1,
   pageSize: 10,
   aggregateStats: {
-    totalSignals: 3,
+    total: 3,
     buyCount: 1,
     sellCount: 1,
     holdCount: 1,
     avgConfidence: 0.735,
-    accuracy: { window: 20, rate: 0.625, sampleSize: 8 },
-    avgExcessReturn: { window: 20, value: -1.25 },
+    avgForwardReturn: 2.7,
+    avgExcessReturn: -1.25,
   },
   groups: [
     {
@@ -90,8 +87,8 @@ const history: SignalHistoryResponse = {
           targetWeight: 0.125,
           confidence: 0.81,
           isFirstOccurrence: false,
-          forwardReturn: { d1: 0.01, d5: null, d20: -0.03 },
-          excessReturn: { d20: -0.02 },
+          forwardReturn: 3.5,
+          excessReturn: 1.8,
           reason: [
             { factor: '价值', contribution: 0.12 },
             { factor: '动量', contribution: -0.04 },
@@ -135,7 +132,9 @@ describe('SignalHistoryView', () => {
       '/strategy/signal/history?strategyId=strategy-alpha&startDate=20260801&endDate=20260812&actions=BUY,SELL&stockKeyword=%E9%93%B6%E8%A1%8C&confidenceMin=0.2&confidenceMax=0.9&forwardWindow=20&viewMode=position&pageSize=10'
     );
 
-    expect(await screen.findByText('Alpha 策略 · 2026-08-01 → 2026-08-12 · 最新信号 2026-08-12')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Alpha 策略 · 2026-08-01 → 2026-08-12 · 最新信号 2026-08-12')
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(mockGetSignalHistory).toHaveBeenCalledWith({
         strategyId: 'strategy-alpha',
@@ -146,8 +145,6 @@ describe('SignalHistoryView', () => {
         confidenceMin: 0.2,
         confidenceMax: 0.9,
         forwardWindow: 20,
-        viewMode: 'position',
-        showHold: false,
         page: 1,
         pageSize: 10,
       })
@@ -155,8 +152,12 @@ describe('SignalHistoryView', () => {
 
     expect(screen.getByText('2026-08-12')).toBeInTheDocument();
     expect(screen.queryByText('20260812')).not.toBeInTheDocument();
-    expect(screen.getByText('样本不足')).toBeInTheDocument();
-    expect(screen.getByText('62.5%')).toBeInTheDocument();
+    expect(screen.queryByText('持仓状态')).not.toBeInTheDocument();
+    expect(screen.getByText('本页信号总数')).toBeInTheDocument();
+    expect(screen.getByText('+2.7%')).toBeInTheDocument();
+    expect(screen.getByText('+3.5%')).toBeInTheDocument();
+    expect(screen.getByText('+1.8%')).toBeInTheDocument();
+    expect(screen.getByText('T+20 收益')).toBeInTheDocument();
     expect(screen.getByText('-1.3%')).toBeInTheDocument();
     expect(screen.getByText('持续信号')).toBeInTheDocument();
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
@@ -180,7 +181,7 @@ describe('SignalHistoryView', () => {
       '/strategy/signal/history?strategyId=strategy-alpha&startDate=20260801&endDate=20260812&pageSize=10'
     );
 
-    await screen.findByText('共 21 条 · 第 1 / 3 页');
+    await screen.findByText('共 21 个交易日 · 第 1 / 3 页');
     await user.click(screen.getByRole('button', { name: 'Go to page 2' }));
 
     await waitFor(() =>

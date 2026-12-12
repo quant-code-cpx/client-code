@@ -92,6 +92,9 @@ describe('Agent Composer', () => {
     const { props, user } = renderComposer({ value: '下一条问题', isRunning: true });
 
     expect(screen.getByLabelText('研究问题')).not.toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText('研究问题'), { key: 'Enter' });
+    fireEvent.submit(screen.getByRole('form', { name: '发送研究问题' }));
+    expect(props.onSubmit).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: '停止研究' }));
     expect(props.onStop).toHaveBeenCalledTimes(1);
   });

@@ -47,6 +47,16 @@ afterEach(() => {
 // ----------------------------------------------------------------------
 
 describe('ErrorBoundary', () => {
+  it('路由替换应用、缺少外层主题时仍能重试和返回首页', () => {
+    mockUseRouteError.mockReturnValue(new Error('module not found'));
+    render(<ErrorBoundary showDetails={false} />);
+    expect(screen.getByRole('button', { name: '重新加载' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '返回首页' })).toHaveAttribute(
+      'href',
+      import.meta.env.BASE_URL
+    );
+  });
+
   it('生产模式不泄露异常消息、堆栈或源码路径', () => {
     const err = new Error('database password: secret-value');
     err.stack =

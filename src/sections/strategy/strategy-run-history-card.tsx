@@ -1,7 +1,7 @@
 import type { Strategy } from 'src/api/strategy';
 import type { BacktestRunListItem } from 'src/api/backtest';
 
-import { useState, useEffect } from 'react';
+import { useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -13,6 +13,8 @@ import CardContent from '@mui/material/CardContent';
 import LinearProgress from '@mui/material/LinearProgress';
 
 import { RouterLink } from 'src/routes/components';
+
+import { useListRequest } from 'src/hooks/use-list-request';
 
 import { fDateTime } from 'src/utils/format-time';
 
@@ -31,38 +33,17 @@ interface StrategyRunHistoryCardProps {
 }
 
 export function StrategyRunHistoryCard({ strategy }: StrategyRunHistoryCardProps) {
-  const [items, setItems] = useState<BacktestRunListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError('');
-
-    // P1 修复：按 strategyId 精确查询，fallback 到 strategyType 客户端过滤
-    listRuns({ strategyId: strategy.id, pageSize: 5, page: 1 })
-      .then((res) => {
-        if (!cancelled) setItems(res.items);
-      })
-      .catch(() => {
-        if (cancelled) return undefined;
-        return listRuns({ strategyType: strategy.strategyType, pageSize: 20, page: 1 })
-          .then((res) => {
-            if (!cancelled) setItems(res.items.slice(0, 5));
-          })
-          .catch(() => {
-            if (!cancelled) setError('加载回测历史失败');
-          });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [strategy.id, strategy.strategyType]);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const result = await listRuns({ strategyId: strategy.id, pageSize: 5, page: 1 }, signal);
+      return result.items;
+    },
+    [strategy.id]
+  );
+  const { data, loading, error, reload } = useListRequest(load, {
+    errorMessage: '加载回测历史失败',
+  });
+  const items = data ?? [];
 
   return (
     <Card>
@@ -83,7 +64,16 @@ export function StrategyRunHistoryCard({ strategy }: StrategyRunHistoryCardProps
             ))}
           </Box>
         ) : error ? (
-          <Alert severity="error">{error}</Alert>
+          <Alert
+            severity="error"
+            action={
+              <Button onClick={reload} color="inherit" size="small">
+                重试
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
         ) : items.length === 0 ? (
           <Box sx={{ py: 4, textAlign: 'center' }}>
             <Iconify icon="solar:chart-bold" width={40} sx={{ color: 'text.disabled', mb: 1 }} />

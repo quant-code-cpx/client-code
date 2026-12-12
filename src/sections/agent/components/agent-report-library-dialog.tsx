@@ -1,6 +1,6 @@
 import type { AgentResponse } from 'src/api/agent';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import List from '@mui/material/List';
@@ -36,7 +36,9 @@ type AgentReportLibraryDialogProps = {
   onClose: () => void;
 };
 
-function statusColor(status: ResearchReportListItem['status']): 'default' | 'info' | 'success' | 'error' | 'warning' {
+function statusColor(
+  status: ResearchReportListItem['status']
+): 'default' | 'info' | 'success' | 'error' | 'warning' {
   if (status === 'COMPLETED') return 'success';
   if (status === 'FAILED') return 'error';
   if (status === 'DELETED') return 'warning';
@@ -55,38 +57,59 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
   const [deleteTarget, setDeleteTarget] = useState<ResearchReportListItem | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const listRequest = useRef<AbortController | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
+
   const loadReports = useCallback(async (cursor: string | null, append: boolean) => {
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
     setLoadingList(true);
     setError(null);
     try {
-      const response = await agentApi.listReports({ cursor, limit: 30 });
+      const response = await agentApi.listReports({ cursor, limit: 30 }, controller.signal);
+      if (controller.signal.aborted) return;
       setReports((current) => (append ? [...current, ...response.items] : response.items));
       setNextCursor(response.nextCursor ?? null);
     } catch (caught) {
+      if (controller.signal.aborted) return;
       setError(caught instanceof Error ? caught.message : '加载研究报告失败');
     } finally {
-      setLoadingList(false);
+      if (!controller.signal.aborted) setLoadingList(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     setSelectedId(null);
     setDetail(null);
+    setDeleteTarget(null);
+    setLoadingDetail(false);
     void loadReports(null, false);
+    return () => {
+      listRequest.current?.abort();
+      detailRequest.current?.abort();
+    };
   }, [loadReports, open]);
 
   const selectReport = useCallback(async (reportId: string) => {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
     setSelectedId(reportId);
     setDetail(null);
     setLoadingDetail(true);
     setError(null);
     try {
-      setDetail(await agentApi.getReport({ reportId }));
+      const report = await agentApi.getReport({ reportId }, controller.signal);
+      if (controller.signal.aborted) return;
+      if (report.reportId !== reportId) throw new Error('报告详情与所选报告不符，请重新选择');
+      setDetail(report);
     } catch (caught) {
+      if (controller.signal.aborted) return;
       setError(caught instanceof Error ? caught.message : '加载报告详情失败');
     } finally {
-      setLoadingDetail(false);
+      if (!controller.signal.aborted) setLoadingDetail(false);
     }
   }, []);
 
@@ -96,7 +119,9 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
     setError(null);
     try {
       await agentApi.deleteReport({ reportId: deleteTarget.reportId });
-      setReports((current) => current.filter((report) => report.reportId !== deleteTarget.reportId));
+      setReports((current) =>
+        current.filter((report) => report.reportId !== deleteTarget.reportId)
+      );
       if (selectedId === deleteTarget.reportId) {
         setSelectedId(null);
         setDetail(null);
@@ -146,7 +171,11 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
           <Typography variant="h6">研究报告</Typography>
         </DialogTitle>
         <DialogContent dividers sx={{ p: 0 }}>
-          {error ? <Alert severity="error" sx={{ borderRadius: 0 }}>{error}</Alert> : null}
+          {error ? (
+            <Alert severity="error" sx={{ borderRadius: 0 }}>
+              {error}
+            </Alert>
+          ) : null}
           <Box
             sx={{
               display: 'grid',
@@ -155,13 +184,26 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
               height: 1,
             }}
           >
-            <Box sx={{ borderRight: { md: 1 }, borderBottom: { xs: 1, md: 0 }, borderColor: 'divider', minWidth: 0 }}>
+            <Box
+              sx={{
+                borderRight: { md: 1 },
+                borderBottom: { xs: 1, md: 0 },
+                borderColor: 'divider',
+                minWidth: 0,
+              }}
+            >
               {loadingList && reports.length === 0 ? (
                 <Stack spacing={1} sx={{ p: 2 }}>
-                  {[0, 1, 2, 3].map((item) => <Skeleton key={item} variant="rounded" height={64} />)}
+                  {[0, 1, 2, 3].map((item) => (
+                    <Skeleton key={item} variant="rounded" height={64} />
+                  ))}
                 </Stack>
               ) : reports.length === 0 ? (
-                <Box sx={{ p: 3 }}><Typography variant="body2" color="text.secondary">暂无已保存报告</Typography></Box>
+                <Box sx={{ p: 3 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    暂无已保存报告
+                  </Typography>
+                </Box>
               ) : (
                 <List disablePadding aria-label="已保存研究报告">
                   {reports.map((report) => (
@@ -184,7 +226,10 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
                       <ListItemText
                         primary={report.title}
                         secondary={`${fDate(report.dataAsOf)} · ${fDateTime(report.createdAt)}`}
-                        slotProps={{ primary: { noWrap: true, sx: { fontWeight: 700 } }, secondary: { noWrap: true } }}
+                        slotProps={{
+                          primary: { noWrap: true, sx: { fontWeight: 700 } },
+                          secondary: { noWrap: true },
+                        }}
                       />
                       <Label color={statusColor(report.status)} variant="soft" sx={{ ml: 1 }}>
                         {report.status}
@@ -195,7 +240,12 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
               )}
               {nextCursor ? (
                 <Box sx={{ p: 1.5 }}>
-                  <Button fullWidth size="small" onClick={() => void loadReports(nextCursor, true)} disabled={loadingList}>
+                  <Button
+                    fullWidth
+                    size="small"
+                    onClick={() => void loadReports(nextCursor, true)}
+                    disabled={loadingList}
+                  >
                     加载更多
                   </Button>
                 </Box>
@@ -203,8 +253,17 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
             </Box>
 
             <Box sx={{ minWidth: 0, overflow: 'auto', p: { xs: 2, md: 3 } }}>
-              {loadingDetail ? <Stack spacing={1}><Skeleton variant="text" width="60%" /><Skeleton variant="rounded" height={220} /></Stack> : null}
-              {!loadingDetail && !detail ? <Typography variant="body2" color="text.secondary">选择左侧报告查看详情</Typography> : null}
+              {loadingDetail ? (
+                <Stack spacing={1}>
+                  <Skeleton variant="text" width="60%" />
+                  <Skeleton variant="rounded" height={220} />
+                </Stack>
+              ) : null}
+              {!loadingDetail && !detail ? (
+                <Typography variant="body2" color="text.secondary">
+                  选择左侧报告查看详情
+                </Typography>
+              ) : null}
               {detail ? (
                 <Box
                   sx={{
@@ -216,23 +275,42 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
                     bgcolor: 'background.paper',
                   }}
                 >
-                  <Stack direction="row" spacing={1} alignItems="flex-start" justifyContent="space-between" sx={{ mb: 2 }}>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    alignItems="flex-start"
+                    justifyContent="space-between"
+                    sx={{ mb: 2 }}
+                  >
                     <Box sx={{ minWidth: 0 }}>
                       <Typography variant="h6">{detail.title}</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        数据截止 {detail.dataAsOf ?? '未标注'} · 保存于 {fDateTime(detail.createdAt)}
+                        数据截止 {detail.dataAsOf ?? '未标注'} · 保存于{' '}
+                        {fDateTime(detail.createdAt)}
                       </Typography>
                     </Box>
                     <Tooltip title="删除报告">
-                      <IconButton aria-label={`删除 ${detail.title}`} color="error" onClick={() => setDeleteTarget(detail)}>
+                      <IconButton
+                        aria-label={`删除 ${detail.title}`}
+                        color="error"
+                        onClick={() => setDeleteTarget(detail)}
+                      >
                         <Iconify icon="solar:trash-bin-trash-bold" width={18} />
                       </IconButton>
                     </Tooltip>
                   </Stack>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2, whiteSpace: 'pre-wrap' }}>
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ mb: 2, whiteSpace: 'pre-wrap' }}
+                  >
                     {detail.summary}
                   </Typography>
-                  {detail.errorMessage ? <Alert severity="warning" sx={{ mb: 2 }}>{detail.errorMessage}</Alert> : null}
+                  {detail.errorMessage ? (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                      {detail.errorMessage}
+                    </Alert>
+                  ) : null}
                   <AgentReportContent
                     messageId={detail.messageId}
                     runId={detail.runId}
@@ -255,7 +333,11 @@ export function AgentReportLibraryDialog({ open, onClose }: AgentReportLibraryDi
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="删除研究报告"
-        content={deleteTarget ? `删除「${deleteTarget.title}」后将进入受控清理队列，无法继续在报告库查看。` : ''}
+        content={
+          deleteTarget
+            ? `删除「${deleteTarget.title}」后将进入受控清理队列，无法继续在报告库查看。`
+            : ''
+        }
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => void confirmDelete()}
         submitting={deleting}

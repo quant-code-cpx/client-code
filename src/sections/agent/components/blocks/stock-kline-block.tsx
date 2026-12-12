@@ -11,7 +11,11 @@ export function StockKlineBlock({ block }: { block: KlineBlock }) {
   const series = normalizeKlineSeries(block);
   return (
     <Box>
-      {block.title ? <Typography variant="subtitle1" sx={{ mb: 1 }}>{block.title}</Typography> : null}
+      {block.title ? (
+        <Typography variant="subtitle1" sx={{ mb: 1 }}>
+          {block.title}
+        </Typography>
+      ) : null}
       <StockKline series={series} />
       <DataProvenance provenance={block.provenance} />
     </Box>

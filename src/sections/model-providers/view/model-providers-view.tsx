@@ -92,7 +92,10 @@ export function ModelProvidersView({ unauthorized = false }: { unauthorized?: bo
     try {
       const result = await action();
       await refresh();
-      const outcome = typeof feedback === 'string' ? { severity: 'success' as const, message: feedback } : feedback(result);
+      const outcome =
+        typeof feedback === 'string'
+          ? { severity: 'success' as const, message: feedback }
+          : feedback(result);
       if (outcome.severity === 'error') {
         setError(outcome.message);
       } else {
@@ -155,7 +158,7 @@ export function ModelProvidersView({ unauthorized = false }: { unauthorized?: bo
           spacing={2}
         >
           <Box>
-            <Typography variant="h4" sx={{ fontWeight: 800 }}>
+            <Typography component="h1" variant="h4" sx={{ fontWeight: 800 }}>
               模型供应商控制台
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -306,7 +309,6 @@ export function ModelProvidersView({ unauthorized = false }: { unauthorized?: bo
             onDelete={(deployment) => void requestDeploymentDelete(deployment)}
           />
         ) : null}
-
       </Stack>
 
       <ConnectionWizardDrawer
@@ -347,11 +349,11 @@ export function ModelProvidersView({ unauthorized = false }: { unauthorized?: bo
         onConfirm={() => {
           const target = probingDeployment;
           if (!target) return;
-          void perform(target.id, () => probeModelDeployment(target.id, true), (result) =>
-            getModelProbeFeedback(target.displayName, '模型测试', result)
-          ).finally(
-            () => setProbingDeployment(undefined)
-          );
+          void perform(
+            target.id,
+            () => probeModelDeployment(target.id, true),
+            (result) => getModelProbeFeedback(target.displayName, '模型测试', result)
+          ).finally(() => setProbingDeployment(undefined));
         }}
       />
       <ConfirmDialog
@@ -363,9 +365,11 @@ export function ModelProvidersView({ unauthorized = false }: { unauthorized?: bo
         onConfirm={() => {
           const target = deletingConnection;
           if (!target) return;
-          void perform(target.id, () => deleteModelConnection(target.id), `${target.displayName} 已删除。`).finally(() =>
-            setDeletingConnection(undefined)
-          );
+          void perform(
+            target.id,
+            () => deleteModelConnection(target.id),
+            `${target.displayName} 已删除。`
+          ).finally(() => setDeletingConnection(undefined));
         }}
       />
       <ConfirmDialog
@@ -377,9 +381,11 @@ export function ModelProvidersView({ unauthorized = false }: { unauthorized?: bo
         onConfirm={() => {
           const target = deletingDeployment;
           if (!target) return;
-          void perform(target.id, () => deleteModelDeployment(target.id), `${target.displayName} 已删除。`).finally(() =>
-            setDeletingDeployment(undefined)
-          );
+          void perform(
+            target.id,
+            () => deleteModelDeployment(target.id),
+            `${target.displayName} 已删除。`
+          ).finally(() => setDeletingDeployment(undefined));
         }}
       />
     </DashboardContent>

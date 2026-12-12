@@ -107,7 +107,7 @@ export function DashboardPortfolioGlance({ refreshKey }: { refreshKey?: number }
 
       <Box sx={{ px: 3, pb: 2.5 }}>
         {portfolios.length === 0 ? (
-          <Box sx={{ py: 2, textAlign: 'center', color: 'text.disabled' }}>
+          <Box sx={{ py: 2, textAlign: 'center', color: 'text.muted' }}>
             <Iconify icon="solar:add-circle-bold" width={28} sx={{ mb: 0.5, opacity: 0.4 }} />
             <Typography variant="caption" display="block">
               暂无组合，点击创建
@@ -135,14 +135,14 @@ export function DashboardPortfolioGlance({ refreshKey }: { refreshKey?: number }
               <Stack direction="row" alignItems="baseline" spacing={0.75}>
                 <Typography
                   variant="h5"
-                  sx={{ fontWeight: 800, color: isUp ? 'error.main' : 'success.main' }}
+                  sx={{ fontWeight: 800, color: isUp ? 'text.rise' : 'text.fall' }}
                 >
                   {isUp ? '+' : ''}
                   {fCurrency(totalPnl)}
                 </Typography>
                 <Typography
                   variant="caption"
-                  sx={{ color: isUp ? 'error.main' : 'success.main', fontWeight: 600 }}
+                  sx={{ color: isUp ? 'text.rise' : 'text.fall', fontWeight: 600 }}
                 >
                   {isUp ? '+' : ''}
                   {fRatioPercent(totalPnlPct, {
@@ -191,7 +191,7 @@ export function DashboardPortfolioGlance({ refreshKey }: { refreshKey?: number }
                       variant="caption"
                       sx={{
                         fontWeight: 700,
-                        color: pos ? 'error.main' : 'success.main',
+                        color: pos ? 'text.rise' : 'text.fall',
                       }}
                     >
                       {pos ? '+' : ''}

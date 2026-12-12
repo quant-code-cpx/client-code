@@ -14,6 +14,7 @@ type Props = {
   message?: string;
   onClearFilter?: () => void;
   onSwitchLatest?: () => void;
+  scanning?: boolean;
   onScan?: () => void;
   onRetry?: () => void;
   showScan?: boolean;
@@ -36,6 +37,7 @@ export function AnomalyEmptyState({
   message,
   onClearFilter,
   onSwitchLatest,
+  scanning,
   onScan,
   onRetry,
   showScan = false,
@@ -80,7 +82,13 @@ export function AnomalyEmptyState({
           </Button>
         )}
         {showScan && onScan && variant === 'no-data' && (
-          <Button size="small" variant="outlined" color="warning" onClick={onScan}>
+          <Button
+            size="small"
+            variant="outlined"
+            color="warning"
+            loading={scanning}
+            onClick={onScan}
+          >
             立即扫描
           </Button>
         )}

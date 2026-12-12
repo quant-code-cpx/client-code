@@ -8,9 +8,21 @@ export function getAShareReturnColor<TNeutral extends string>(
 
 export function getAShareReturnTextColor(
   value: number | null | undefined
-): 'error.main' | 'success.main' | 'text.secondary' {
+): 'text.rise' | 'text.fall' | 'text.secondary' {
   const color = getAShareReturnColor(value, 'text.secondary');
-  if (color === 'error') return 'error.main';
-  if (color === 'success') return 'success.main';
+  if (color === 'error') return 'text.rise';
+  if (color === 'success') return 'text.fall';
   return color;
+}
+
+export function getAShareChartColor(
+  value: number | null | undefined,
+  palette: { positive: string; negative: string; muted: string }
+): string {
+  const tone = getAShareReturnColor(value, 'neutral');
+  return tone === 'error'
+    ? palette.positive
+    : tone === 'success'
+      ? palette.negative
+      : palette.muted;
 }

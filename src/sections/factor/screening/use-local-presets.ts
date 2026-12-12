@@ -1,6 +1,8 @@
 import type { FactorCondition } from 'src/api/factor';
 
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useMemo, useState, useCallback } from 'react';
+
+import { useAuth } from 'src/auth';
 
 import { LOCAL_PRESET_KEY, MAX_LOCAL_PRESETS } from './screening-constants';
 
@@ -24,10 +26,10 @@ export type LocalPreset = {
   >;
 };
 
-function readPresets(): LocalPreset[] {
-  if (typeof window === 'undefined') return [];
+function readPresets(key: string | null): LocalPreset[] {
+  if (!key || typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(LOCAL_PRESET_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -44,30 +46,31 @@ function readPresets(): LocalPreset[] {
   }
 }
 
-function writePresets(items: LocalPreset[]): void {
-  if (typeof window === 'undefined') return;
+function writePresets(key: string, items: LocalPreset[]): boolean {
+  if (typeof window === 'undefined') return false;
   try {
-    window.localStorage.setItem(LOCAL_PRESET_KEY, JSON.stringify(items));
+    window.localStorage.setItem(key, JSON.stringify(items));
+    return true;
   } catch {
-    /* ignore quota / disabled storage */
+    return false;
   }
 }
 
 export function useLocalPresets() {
-  const [presets, setPresets] = useState<LocalPreset[]>(() => readPresets());
-
-  useEffect(() => {
-    setPresets(readPresets());
-  }, []);
+  const { userProfile } = useAuth();
+  const key = userProfile ? `${LOCAL_PRESET_KEY}:${userProfile.id}` : null;
+  const [stored, setStored] = useState(() => ({ key, presets: readPresets(key) }));
+  const presets = stored.key === key ? stored.presets : readPresets(key);
 
   const save = useCallback(
     (
       name: string,
       state: LocalPreset['state']
     ): { ok: boolean; reason?: string; presets: LocalPreset[] } => {
+      if (!key) return { ok: false, reason: '用户资料加载后才能保存预设', presets: [] };
       const trimmed = name.trim();
       if (!trimmed) return { ok: false, reason: '请输入预设名称', presets };
-      const existing = readPresets();
+      const existing = readPresets(key);
       // 同名覆盖
       const filtered = existing.filter((p) => p.name !== trimmed);
       if (filtered.length >= MAX_LOCAL_PRESETS) {
@@ -92,18 +95,21 @@ export function useLocalPresets() {
           },
         },
       ].sort((a, b) => b.createdAt - a.createdAt);
-      writePresets(next);
-      setPresets(next);
+      if (!writePresets(key, next))
+        return { ok: false, reason: '无法保存本地预设，请检查浏览器存储', presets };
+      setStored({ key, presets: next });
       return { ok: true, presets: next };
     },
-    [presets]
+    [key, presets]
   );
 
-  const remove = useCallback((id: string) => {
-    const next = readPresets().filter((p) => p.id !== id);
-    writePresets(next);
-    setPresets(next);
-  }, []);
+  const remove = useCallback(
+    (id: string) => {
+      const next = readPresets(key).filter((p) => p.id !== id);
+      if (key && writePresets(key, next)) setStored({ key, presets: next });
+    },
+    [key]
+  );
 
   const sorted = useMemo(() => [...presets].sort((a, b) => b.createdAt - a.createdAt), [presets]);
 

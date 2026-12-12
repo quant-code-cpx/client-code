@@ -166,7 +166,8 @@ export function IndexConstituentsTable({ tsCode, onDataLoaded }: Props) {
                 variant="caption"
                 sx={{ color: 'text.secondary', ml: 1 }}
               >
-                共 {result.totalCount} 只 · {fmtTradeDate(result.tradeDate)}
+                共 {result.totalCount} 只 · 权重日 {fmtTradeDate(result.tradeDate)} · 行情日{' '}
+                {result.dailyTradeDate ? fmtTradeDate(result.dailyTradeDate) : '—'}
               </Typography>
             )}
           </Typography>

@@ -59,10 +59,17 @@ export function MarketMoneyFlowView() {
     setCurrentTab(newValue);
   }, []);
 
-  const handleDateChange = useCallback((newVal: Dayjs | null) => {
-    setDisplayDate(newVal);
-    setApiFetchDate(newVal ? newVal.format('YYYYMMDD') : undefined);
-  }, []);
+  const handleDateChange = useCallback(
+    (newVal: Dayjs | null) => {
+      setDisplayDate(newVal);
+      const next = newVal ? newVal.format('YYYYMMDD') : undefined;
+      if (next === apiFetchDate) return;
+      setSummaryData(null);
+      setSummaryLoading(true);
+      setApiFetchDate(next);
+    },
+    [apiFetchDate]
+  );
 
   // 概要卡解析出后端最新交易日后回填到选择器（不触发重新请求）
   const handleTradeDateResolved = useCallback(
@@ -71,15 +78,13 @@ export function MarketMoneyFlowView() {
       // 仅在用户尚未选择且当前展示与解析值不同时回填
       if (apiFetchDate == null) {
         const next = dayjs(resolved, 'YYYYMMDD');
-        if (next.isValid() && (!displayDate || !displayDate.isSame(next, 'day'))) {
-          setDisplayDate(next);
-        }
+        if (next.isValid()) setDisplayDate(next);
       }
     },
-    [apiFetchDate, displayDate]
+    [apiFetchDate]
   );
 
-  const handleDataResolved = useCallback((data: MarketMoneyFlowDetail) => {
+  const handleDataResolved = useCallback((data: MarketMoneyFlowDetail | null) => {
     setSummaryData(data);
     setSummaryLoading(false);
   }, []);
@@ -95,7 +100,7 @@ export function MarketMoneyFlowView() {
         sx={{ mb: 3 }}
       >
         <Box>
-          <Typography variant="h4" sx={{ mb: 0.5 }}>
+          <Typography component="h1" variant="h4" sx={{ mb: 0.5 }}>
             资金动态
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -103,11 +108,7 @@ export function MarketMoneyFlowView() {
           </Typography>
         </Box>
 
-        <DatePicker
-          label="交易日期"
-          value={displayDate}
-          onChange={handleDateChange}
-        />
+        <DatePicker label="交易日期" value={displayDate} onChange={handleDateChange} />
       </Stack>
 
       {/* ── 大盘资金流概要（始终可见）── */}
@@ -117,7 +118,12 @@ export function MarketMoneyFlowView() {
           onTradeDateResolved={handleTradeDateResolved}
           onDataResolved={handleDataResolved}
         />
-        <PulseHeadline data={summaryData} loading={summaryLoading} tradeDate={apiFetchDate} />
+        <PulseHeadline
+          key={apiFetchDate}
+          data={summaryData}
+          loading={summaryLoading}
+          tradeDate={apiFetchDate}
+        />
       </Box>
 
       {/* ── Tab 导航 ── */}
@@ -164,7 +170,7 @@ export function MarketMoneyFlowView() {
             <HsgtSummaryCard tradeDate={apiFetchDate} />
           </Grid>
           <Grid size={{ xs: 12, md: 8 }}>
-            <HsgtTrendChart />
+            <HsgtTrendChart tradeDate={apiFetchDate} />
           </Grid>
         </Grid>
       )}

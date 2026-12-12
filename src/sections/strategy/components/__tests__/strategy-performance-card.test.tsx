@@ -63,12 +63,17 @@ describe('StrategyPerformanceCard', () => {
     expect(screen.getByText('+5%')).toBeInTheDocument();
     expect(screen.getByText('基准 +5.00%')).toBeInTheDocument();
     expect(screen.queryByText('基准 +20.00%')).not.toBeInTheDocument();
-    expect(screen.getByText('20260102 ~ 20260812')).toBeInTheDocument();
-    expect(mockGetStrategyPerformance).toHaveBeenCalledWith('strategy-alpha');
+    expect(screen.getByText('2026-01-02 ~ 2026-08-12')).toBeInTheDocument();
+    expect(mockGetStrategyPerformance).toHaveBeenCalledWith(
+      'strategy-alpha',
+      expect.any(AbortSignal)
+    );
   });
 
   it('404 映射为稳定文案；其他错误保留业务消息', async () => {
-    mockGetStrategyPerformance.mockRejectedValue(new Error('Cannot POST /api/strategies/performance'));
+    mockGetStrategyPerformance.mockRejectedValue(
+      new Error('Cannot POST /api/strategies/performance')
+    );
     const first = renderWithProviders(<StrategyPerformanceCard strategy={strategy} />);
     expect(await screen.findByText('业绩数据暂不可用')).toBeInTheDocument();
     first.unmount();
@@ -83,6 +88,7 @@ describe('StrategyPerformanceCard', () => {
     renderWithProviders(<StrategyPerformanceCard strategy={strategy} />);
 
     expect(await screen.findByText('暂无回测数据，请先运行回测')).toBeInTheDocument();
-    expect(screen.getAllByText('--')).toHaveLength(4);
+    expect(screen.queryByText('累计收益')).not.toBeInTheDocument();
+    expect(screen.queryByText('--')).not.toBeInTheDocument();
   });
 });

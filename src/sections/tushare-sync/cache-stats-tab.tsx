@@ -132,45 +132,48 @@ export function CacheStatsTab({ isReadOnly = false, refreshKey = 0 }: Props) {
       {/* Overview cards */}
       {(!error || cacheData) && (
         <Grid container spacing={2} sx={{ mb: 3 }}>
-        {loading && !cacheData
-          ? Array.from({ length: 3 }).map((_, i) => (
-              <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}>
-                <Card sx={{ p: 3 }}>
-                  <Skeleton variant="rectangular" height={80} />
-                </Card>
-              </Grid>
-            ))
-          : [
-              { label: '缓存键总数', value: totalKeys.toLocaleString(), color: 'text.primary' },
-              {
-                label: '全局命中率',
-                value: overallHitRate === null ? '—' : `${overallHitRate.toFixed(1)}%`,
-                color:
-                  overallHitRate === null
-                    ? 'text.disabled'
-                    : overallHitRate >= 80
-                      ? 'success.main'
-                      : overallHitRate >= 50
-                        ? 'warning.main'
-                        : 'error.main',
-              },
-              {
-                label: '写入 / 失效',
-                value: `${totalWrites.toLocaleString()} / ${totalInvalidations.toLocaleString()}`,
-                color: 'text.primary',
-              },
-            ].map((item) => (
-              <Grid key={item.label} size={{ xs: 12, sm: 4 }}>
-                <Card variant="outlined" sx={{ p: 2 }}>
-                  <Typography variant="h5" sx={{ color: item.color, fontVariantNumeric: 'tabular-nums' }}>
-                    {item.value}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {item.label}
-                  </Typography>
-                </Card>
-              </Grid>
-            ))}
+          {loading && !cacheData
+            ? Array.from({ length: 3 }).map((_, i) => (
+                <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}>
+                  <Card sx={{ p: 3 }}>
+                    <Skeleton variant="rectangular" height={80} />
+                  </Card>
+                </Grid>
+              ))
+            : [
+                { label: '缓存键总数', value: totalKeys.toLocaleString(), color: 'text.primary' },
+                {
+                  label: '全局命中率',
+                  value: overallHitRate === null ? '—' : `${overallHitRate.toFixed(1)}%`,
+                  color:
+                    overallHitRate === null
+                      ? 'text.disabled'
+                      : overallHitRate >= 80
+                        ? 'success.main'
+                        : overallHitRate >= 50
+                          ? 'warning.main'
+                          : 'error.main',
+                },
+                {
+                  label: '写入 / 失效',
+                  value: `${totalWrites.toLocaleString()} / ${totalInvalidations.toLocaleString()}`,
+                  color: 'text.primary',
+                },
+              ].map((item) => (
+                <Grid key={item.label} size={{ xs: 12, sm: 4 }}>
+                  <Card variant="outlined" sx={{ p: 2 }}>
+                    <Typography
+                      variant="h5"
+                      sx={{ color: item.color, fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      {item.value}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {item.label}
+                    </Typography>
+                  </Card>
+                </Grid>
+              ))}
         </Grid>
       )}
 

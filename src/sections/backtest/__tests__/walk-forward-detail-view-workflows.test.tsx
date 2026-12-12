@@ -100,7 +100,12 @@ vi.mock('../walk-forward-config-recap', () => ({
 
 function LocationProbe() {
   const location = useLocation();
-  return <output aria-label="当前位置">{location.pathname}{location.search}</output>;
+  return (
+    <output aria-label="当前位置">
+      {location.pathname}
+      {location.search}
+    </output>
+  );
 }
 
 const windowItem: WalkForwardWindow = {
@@ -183,11 +188,11 @@ describe('WalkForwardDetailView', () => {
 
     expect(await screen.findByText('因子稳健性验证')).toBeInTheDocument();
     expect(getWalkForwardRunDetail).toHaveBeenCalledWith('wf-1');
-    expect(getWalkForwardEquity).toHaveBeenCalledWith('wf-1');
+    expect(getWalkForwardEquity).toHaveBeenCalledWith('wf-1', expect.any(AbortSignal));
     expect(jobState.jobId).toBe('job-1');
     expect(screen.getByText(/2026-01-02 ~ 2026-12-31/)).toBeInTheDocument();
     expect(screen.queryByText(/20260102/)).not.toBeInTheDocument();
-    expect(screen.getByText('净值点：20260401')).toBeInTheDocument();
+    expect(await screen.findByText('净值点：20260401')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: '稳健性' }));
     expect(screen.getByText('稳健性面板')).toBeInTheDocument();
@@ -235,15 +240,43 @@ describe('WalkForwardDetailView', () => {
     expect(await screen.findByText('参数搜索空间无有效组合')).toBeInTheDocument();
   });
 
-  it('job 完成触发刷新；净值暂不可用时使用空数据降级', async () => {
+  it('净值失败只重试曲线，保留任务摘要和完成后的刷新', async () => {
     vi.mocked(getWalkForwardEquity).mockRejectedValueOnce(new Error('净值未汇总'));
-    renderWithProviders(<WalkForwardDetailView />);
-    expect(await screen.findByText('净值点：empty')).toBeInTheDocument();
+    const { user } = renderWithProviders(<WalkForwardDetailView />);
+    expect(await screen.findByText(/净值未汇总/)).toBeInTheDocument();
+    expect(screen.queryByText('净值点：empty')).not.toBeInTheDocument();
+    expect(screen.getByText('因子稳健性验证')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试净值' }));
+    await screen.findByText('净值点：20260401');
+    expect(getWalkForwardRunDetail).toHaveBeenCalledTimes(1);
 
-    await act(async () =>
-      jobState.options?.onCompleted({ jobId: 'job-1', runId: 'wf-1' })
-    );
+    await act(async () => jobState.options?.onCompleted({ jobId: 'job-1', runId: 'wf-1' }));
     await waitFor(() => expect(getWalkForwardRunDetail).toHaveBeenCalledTimes(2));
+  });
+
+  it('空响应提供中文错误和原页重试', async () => {
+    vi.mocked(getWalkForwardRunDetail).mockResolvedValueOnce(null as never);
+    const { user } = renderWithProviders(<WalkForwardDetailView />);
+    expect(await screen.findByText('任务不存在')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('因子稳健性验证')).toBeInTheDocument();
+  });
+
+  it('没有 jobId 时轮询，终态停止请求', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getWalkForwardRunDetail).mockResolvedValueOnce(
+        detail({ status: 'RUNNING', jobId: undefined })
+      );
+      renderWithProviders(<WalkForwardDetailView />);
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(getWalkForwardEquity).toHaveBeenCalledWith('wf-1', expect.any(AbortSignal));
+      await act(async () => vi.advanceTimersByTimeAsync(10000));
+      expect(getWalkForwardRunDetail).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('取消与详情错误、非 Error 和缺少路由参数均可解释', async () => {
@@ -251,7 +284,7 @@ describe('WalkForwardDetailView', () => {
     vi.mocked(cancelWalkForwardRun).mockRejectedValueOnce('offline');
     const first = renderWithProviders(<WalkForwardDetailView />);
     await first.user.click(await screen.findByRole('button', { name: '取消' }));
-    expect(await screen.findByText('取消接口待后端支持，前端已保留操作入口')).toBeInTheDocument();
+    expect(await screen.findByText('取消失败，请重试')).toBeInTheDocument();
     first.unmount();
 
     vi.mocked(getWalkForwardRunDetail).mockRejectedValueOnce(new Error('WF 详情权限不足'));

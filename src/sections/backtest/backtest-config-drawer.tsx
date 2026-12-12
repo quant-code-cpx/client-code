@@ -6,7 +6,9 @@ import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 
 import { fmtTradeDate } from 'src/utils/format-time';
+import { fRatioPercent } from 'src/utils/format-number';
 
+import { COPY_FIELDS } from './utils/copied-run';
 import {
   UNIVERSE_OPTIONS,
   BENCHMARK_OPTIONS,
@@ -23,11 +25,26 @@ function InfoRow({ label, value }: { label: string; value: string }) {
       <Typography variant="caption" sx={{ color: 'text.secondary' }}>
         {label}
       </Typography>
-      <Typography variant="caption" sx={{ fontWeight: 600, textAlign: 'right' }}>
+      <Typography
+        variant="caption"
+        sx={{ fontWeight: 600, textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}
+      >
         {value}
       </Typography>
     </Box>
   );
+}
+
+function displaySetting(detail: BacktestRunDetailResponse, key: keyof typeof COPY_FIELDS) {
+  const value = detail[key];
+  if (value == null) return '未记录';
+  if (typeof value === 'boolean') return value ? '开启' : '关闭';
+  if (key === 'commissionRate' || key === 'stampDutyRate' || key === 'maxWeightPerStock')
+    return fRatioPercent(value, { maximumFractionDigits: 4 });
+  if (key === 'slippageBps') return `${value} 基点`;
+  if (key === 'minCommission') return `${value} 元`;
+  if (key === 'minDaysListed') return detail.universe === 'ALL_A' ? `${value} 天` : '不适用';
+  return String(value);
 }
 
 interface BacktestConfigDrawerProps {
@@ -63,6 +80,12 @@ export function BacktestConfigDrawer({ detail }: BacktestConfigDrawerProps) {
         <InfoRow label="基准指数" value={benchmarkLabel} />
         <Divider />
         <InfoRow label="股票池" value={universeLabel} />
+        {detail.universe === 'CUSTOM' && (
+          <InfoRow
+            label="自定义标的"
+            value={detail.customUniverseTsCodes?.join('、') || '未记录'}
+          />
+        )}
         <Divider />
         <InfoRow label="调仓频率" value={freqLabel} />
         <Divider />
@@ -75,11 +98,24 @@ export function BacktestConfigDrawer({ detail }: BacktestConfigDrawerProps) {
         <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
           策略参数
         </Typography>
-        {Object.entries(detail.strategyConfig).map(([key, val]) => (
-          <Box key={key}>
-            <InfoRow label={key} value={String(val)} />
-            <Divider />
-          </Box>
+        {Object.entries(detail.strategyConfig)
+          .filter(([key]) => key !== 'minDaysListed')
+          .map(([key, val]) => (
+            <Box key={key}>
+              <InfoRow
+                label={key}
+                value={
+                  val == null ? '—' : typeof val === 'object' ? JSON.stringify(val) : String(val)
+                }
+              />
+              <Divider />
+            </Box>
+          ))}
+        <Typography variant="subtitle2" sx={{ mb: 1, mt: 2, fontWeight: 600 }}>
+          交易费用与约束
+        </Typography>
+        {(Object.keys(COPY_FIELDS) as Array<keyof typeof COPY_FIELDS>).map((key) => (
+          <InfoRow key={key} label={COPY_FIELDS[key]} value={displaySetting(detail, key)} />
         ))}
       </Grid>
     </Grid>

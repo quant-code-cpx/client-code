@@ -5,6 +5,24 @@ import { renderWithProviders } from 'src/test/test-utils';
 import { QualitySummaryCards } from '../quality-summary-cards';
 
 describe('QualitySummaryCards', () => {
+  it('零项检查不会误报全部通过', () => {
+    renderWithProviders(
+      <QualitySummaryCards
+        loading={false}
+        summary={{
+          lastCheckAt: null,
+          totalDataSets: 0,
+          counts: { pass: 0, warn: 0, fail: 0 },
+          failures: [],
+          crossTableCounts: { pass: 0, warn: 0, fail: 0 },
+        }}
+      />
+    );
+    expect(screen.getByText('尚未检查')).toBeInTheDocument();
+    expect(screen.getByText('0 项已检查')).toBeInTheDocument();
+    expect(screen.queryByText('全部通过')).not.toBeInTheDocument();
+  });
+
   it('[OPS-B06] cross-table fail takes priority over zero warnings', () => {
     renderWithProviders(
       <QualitySummaryCards

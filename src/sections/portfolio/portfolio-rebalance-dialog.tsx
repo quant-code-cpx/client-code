@@ -1,6 +1,6 @@
 import type { OmitAction, HoldingDetailItem, RebalancePlanResponse } from 'src/api/portfolio';
 
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -37,16 +37,8 @@ import {
   StockSearchAutocomplete,
 } from 'src/components/stock-search-autocomplete';
 
-// ----------------------------------------------------------------------
-
-interface RebalancePlanDialogProps {
-  open: boolean;
-  onClose: () => void;
-  portfolioId: string;
-  holdings: HoldingDetailItem[];
-}
-
 import {
+  SKIP_REASONS,
   stockFromHolding,
   EMPTY_REBALANCE_TARGET,
   type RebalanceTargetRow,
@@ -56,12 +48,25 @@ import {
   toOptionalRebalanceNumber,
 } from './portfolio-rebalance-model';
 
+// ----------------------------------------------------------------------
+
+interface RebalancePlanDialogProps {
+  open: boolean;
+  onClose: () => void;
+  portfolioId: string;
+  holdings: HoldingDetailItem[];
+  totalAssets?: number;
+}
+
 export function PortfolioRebalanceDialog({
   open,
   onClose,
   holdings,
+  totalAssets,
   portfolioId,
 }: RebalancePlanDialogProps) {
+  const nextRowKey = useRef(0);
+  const omitActionLabelId = useId();
   const [targets, setTargets] = useState<RebalanceTargetRow[]>([EMPTY_REBALANCE_TARGET]);
   const [omitUnspecified, setOmitUnspecified] = useState<OmitAction>('HOLD');
   const [totalValue, setTotalValue] = useState('');
@@ -75,10 +80,26 @@ export function PortfolioRebalanceDialog({
   const [error, setError] = useState('');
 
   const totalWeight = targets.reduce((sum, target) => sum + (target.targetWeight || 0), 0);
-  const weightOk = totalWeight > 0 && totalWeight <= 100;
+  const locked = loading || result !== null;
+  const duplicate =
+    new Set(targets.map((row) => row.stock?.tsCode).filter(Boolean)).size <
+    targets.filter((row) => row.stock).length;
+  const weightOk =
+    !duplicate &&
+    totalWeight <= 100 + 1e-10 &&
+    targets.length > 0 &&
+    targets.every(
+      ({ stock, targetWeight }) =>
+        stock?.tsCode &&
+        targetWeight !== '' &&
+        Number.isFinite(targetWeight) &&
+        targetWeight >= 0 &&
+        targetWeight <= 100
+    );
 
   function addRow() {
-    setTargets((prev) => [...prev, EMPTY_REBALANCE_TARGET]);
+    const row = { ...EMPTY_REBALANCE_TARGET, rowKey: 'added-' + nextRowKey.current++ };
+    setTargets((prev) => [...prev, row]);
   }
 
   function removeRow(idx: number) {
@@ -90,11 +111,27 @@ export function PortfolioRebalanceDialog({
   }
 
   function handleUseCurrentHoldings() {
-    if (holdings.length === 0) return;
+    if (locked || !holdings.length) return;
+    const base = toOptionalRebalanceNumber(totalValue) ?? totalAssets;
+    if (
+      base == null ||
+      !Number.isFinite(base) ||
+      base <= 0 ||
+      holdings.some(
+        (h) => h.marketValue == null || !Number.isFinite(h.marketValue) || h.marketValue <= 0
+      )
+    ) {
+      setError('缺少持仓市值或有效的组合总资产，无法带入。请核对最新报价。');
+      return;
+    }
+    setError('');
     setTargets(
       holdings.map((holding) => ({
+        rowKey: 'held-' + holding.tsCode,
+        fromHolding: true,
         stock: stockFromHolding(holding),
-        targetWeight: Number(((holding.weight ?? 0) * 100).toFixed(2)),
+        // 组合净资产含现金，详情中的 weight 仅表示股票之间的相对占比。
+        targetWeight: (holding.marketValue! / base) * 100,
       }))
     );
     setResult(null);
@@ -116,31 +153,25 @@ export function PortfolioRebalanceDialog({
   }
 
   const handleGenerate = async () => {
-    const validTargets = targets.filter(
-      (target) => target.stock?.tsCode && target.targetWeight > 0
-    );
+    if (!weightOk || locked) return;
     const parsedTotalValue = toOptionalRebalanceNumber(totalValue);
     const parsedCommissionRate = toOptionalRebalanceNumber(commissionRate);
     const parsedStampDutyRate = toOptionalRebalanceNumber(stampDutyRate);
     const parsedMinCommission = toOptionalRebalanceNumber(minCommission);
 
-    if (validTargets.length === 0) {
-      setError('请至少选择一只股票并填写目标权重');
-      return;
-    }
-    if (totalWeight > 100.01) {
-      setError('目标权重合计不能超过 100%');
-      return;
-    }
     if (
       [parsedTotalValue, parsedCommissionRate, parsedStampDutyRate, parsedMinCommission].some(
-        (value) => value !== undefined && Number.isNaN(value)
+        (value) => value !== undefined && (!Number.isFinite(value) || value < 0)
       )
     ) {
-      setError('高级参数必须是有效数字');
+      setError('高级参数必须是非负的有效数字');
       return;
     }
 
+    if (parsedTotalValue === 0) {
+      setError('总市值覆盖必须大于 0，留空则使用当前组合估值');
+      return;
+    }
     setLoading(true);
     setError('');
     setCopyMessage('');
@@ -153,9 +184,9 @@ export function PortfolioRebalanceDialog({
         commissionRate: parsedCommissionRate,
         stampDutyRate: parsedStampDutyRate,
         minCommission: parsedMinCommission,
-        targets: validTargets.map((target) => ({
+        targets: targets.map((target) => ({
           tsCode: target.stock?.tsCode.trim().toUpperCase() ?? '',
-          targetWeight: target.targetWeight / 100,
+          targetWeight: Number(target.targetWeight) / 100,
         })),
       });
       setResult(res);
@@ -166,8 +197,13 @@ export function PortfolioRebalanceDialog({
     }
   };
 
+  const canCopy =
+    result?.summary.isFeasible === true &&
+    result.summary.skipped === 0 &&
+    !result.actions.some((action) => action.action === 'SKIP') &&
+    result.actions.some((action) => action.deltaQuantity !== 0);
   const handleCopyOrders = async () => {
-    if (!result) return;
+    if (!result || !canCopy) return;
     try {
       await navigator.clipboard.writeText(buildRebalanceOrderText(result.actions));
       setCopyMessage('委托清单已复制，可粘贴到券商或交易笔记中。');
@@ -206,7 +242,7 @@ export function PortfolioRebalanceDialog({
               <Button
                 size="small"
                 variant="outlined"
-                disabled={loading || holdings.length === 0}
+                disabled={locked || holdings.length === 0}
                 onClick={handleUseCurrentHoldings}
                 startIcon={<Iconify icon="solar:wallet-bold" />}
               >
@@ -214,6 +250,15 @@ export function PortfolioRebalanceDialog({
               </Button>
             </Box>
 
+            <Typography variant="body2" color="text.secondary">
+              权重以含现金的组合总资产为基准。填 0% 表示清仓，未指定的持仓按高级参数处理。
+            </Typography>
+            {duplicate && <Alert severity="warning">目标股票不能重复，请合并或删除重复行。</Alert>}
+            {weightOk && totalWeight === 0 && (
+              <Alert severity="warning">
+                所有指定股票的目标均为清仓，请核对清单。此操作只生成研究计划。
+              </Alert>
+            )}
             <TableContainer>
               <Table size="small">
                 <TableHead>
@@ -227,12 +272,12 @@ export function PortfolioRebalanceDialog({
                 </TableHead>
                 <TableBody>
                   {targets.map((row, idx) => (
-                    <TableRow key={`${row.stock?.tsCode ?? 'empty'}-${idx}`}>
+                    <TableRow key={row.rowKey}>
                       <TableCell>
                         <StockSearchAutocomplete
                           fullWidth
                           value={row.stock ?? stockItemFromCode(null)}
-                          disabled={loading}
+                          disabled={locked}
                           placeholder="输入股票代码或名称"
                           onChange={(stock) => updateRow(idx, { stock })}
                         />
@@ -241,13 +286,28 @@ export function PortfolioRebalanceDialog({
                         <TextField
                           size="small"
                           type="number"
-                          value={row.targetWeight}
-                          onChange={(event) =>
-                            updateRow(idx, { targetWeight: Number(event.target.value) })
+                          value={
+                            row.fromHolding && row.targetWeight !== '' && row.targetWeight >= 1e-6
+                              ? Number(row.targetWeight.toFixed(6))
+                              : row.targetWeight
                           }
-                          disabled={loading}
-                          slotProps={{ htmlInput: { min: 0, max: 100, step: 0.5 } }}
-                          sx={{ width: 112 }}
+                          onChange={(event) =>
+                            updateRow(idx, {
+                              fromHolding: false,
+                              targetWeight:
+                                event.target.value === '' ? '' : Number(event.target.value),
+                            })
+                          }
+                          disabled={locked}
+                          slotProps={{
+                            htmlInput: {
+                              'aria-label': `第${idx + 1}项目标权重（%）`,
+                              min: 0,
+                              max: 100,
+                              step: 'any',
+                            },
+                          }}
+                          sx={{ width: 144 }}
                         />
                       </TableCell>
                       <TableCell>
@@ -256,7 +316,7 @@ export function PortfolioRebalanceDialog({
                             <IconButton
                               size="small"
                               onClick={() => removeRow(idx)}
-                              disabled={loading || targets.length === 1}
+                              disabled={locked || targets.length === 1}
                               aria-label="移除行"
                             >
                               <Iconify icon="solar:trash-bin-trash-bold" width={18} />
@@ -277,7 +337,7 @@ export function PortfolioRebalanceDialog({
                 size="small"
                 startIcon={<Iconify icon="solar:add-circle-bold" />}
                 onClick={addRow}
-                disabled={loading}
+                disabled={locked}
               >
                 添加行
               </Button>
@@ -318,6 +378,7 @@ export function PortfolioRebalanceDialog({
                 }}
               >
                 <TextField
+                  disabled={locked}
                   size="small"
                   label="佣金率"
                   value={commissionRate}
@@ -325,6 +386,7 @@ export function PortfolioRebalanceDialog({
                   helperText="默认 0.0003"
                 />
                 <TextField
+                  disabled={locked}
                   size="small"
                   label="最小佣金"
                   value={minCommission}
@@ -332,6 +394,7 @@ export function PortfolioRebalanceDialog({
                   helperText="默认 ¥5"
                 />
                 <TextField
+                  disabled={locked}
                   size="small"
                   label="印花税率"
                   value={stampDutyRate}
@@ -339,15 +402,17 @@ export function PortfolioRebalanceDialog({
                   helperText="卖出侧估算，默认 0.0005"
                 />
                 <TextField
+                  disabled={locked}
                   size="small"
                   label="总市值覆盖"
                   value={totalValue}
                   onChange={(event) => setTotalValue(event.target.value)}
                   helperText="不填则使用后端当前组合估值"
                 />
-                <FormControl size="small">
-                  <InputLabel>未指定持仓</InputLabel>
+                <FormControl size="small" disabled={locked}>
+                  <InputLabel id={omitActionLabelId}>未指定持仓</InputLabel>
                   <Select
+                    labelId={omitActionLabelId}
                     label="未指定持仓"
                     value={omitUnspecified}
                     onChange={(event) => setOmitUnspecified(event.target.value as OmitAction)}
@@ -378,12 +443,28 @@ export function PortfolioRebalanceDialog({
                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                       预估交易成本：{fCurrency(result.estimatedCost)}
                     </Typography>
-                    <Button size="small" variant="outlined" onClick={handleCopyOrders}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      disabled={!canCopy}
+                      onClick={handleCopyOrders}
+                    >
                       复制委托清单
                     </Button>
                   </Box>
                 </Box>
 
+                {!result.summary.isFeasible && (
+                  <Alert severity="error" sx={{ mb: 1 }}>
+                    现金不足或计划不可行，预计调仓后现金为 {fCurrency(result.summary.cashAfter)}
+                    。请重新配置。
+                  </Alert>
+                )}
+                {result.summary.skipped > 0 && (
+                  <Alert severity="warning" sx={{ mb: 1 }}>
+                    有 {result.summary.skipped} 项跳过，计划未完整执行，请检查原因后重新配置。
+                  </Alert>
+                )}
                 <TableContainer sx={{ maxHeight: 340 }}>
                   <Table size="small" stickyHeader>
                     <TableHead>
@@ -404,15 +485,20 @@ export function PortfolioRebalanceDialog({
                             <Label color={REBALANCE_ACTION_COLORS[action.action] ?? 'default'}>
                               {REBALANCE_ACTION_LABELS[action.action] ?? action.action}
                             </Label>
+                            {action.action === 'SKIP' && (
+                              <Typography variant="caption" sx={{ ml: 1 }}>
+                                {SKIP_REASONS[action.skipReason ?? ''] ?? '暂不可调仓'}
+                              </Typography>
+                            )}
                           </TableCell>
                           <TableCell
                             align="right"
                             sx={{
                               color:
                                 action.deltaQuantity > 0
-                                  ? 'success.main'
+                                  ? 'error.main'
                                   : action.deltaQuantity < 0
-                                    ? 'error.main'
+                                    ? 'success.main'
                                     : 'text.secondary',
                             }}
                           >
@@ -425,7 +511,7 @@ export function PortfolioRebalanceDialog({
                       {actions.length === 0 && (
                         <TableRow>
                           <TableCell colSpan={5} align="center" sx={{ color: 'text.secondary' }}>
-                            无需调仓，当前持仓已符合目标权重
+                            本次未生成调仓明细
                           </TableCell>
                         </TableRow>
                       )}

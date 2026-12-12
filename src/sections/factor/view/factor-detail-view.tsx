@@ -1,6 +1,5 @@
 import type { FactorDef } from 'src/api/factor';
 
-import dayjs from 'dayjs';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 
@@ -20,6 +19,7 @@ import { DashboardContent } from 'src/layouts/dashboard';
 import { Iconify } from 'src/components/iconify';
 
 import { CATEGORY_LABELS } from '../constants';
+import { defaultAnalysisRange } from '../factor-trade-date';
 import { FactorBacktestPanel } from '../factor-backtest-panel';
 import { FactorDetailIcChart } from '../factor-detail-ic-chart';
 import { FactorDetailDecayChart } from '../factor-detail-decay-chart';
@@ -57,11 +57,7 @@ export function FactorDetailView() {
   const [activeTab, setActiveTab] = useState(0);
   const [analysisLoading, setAnalysisLoading] = useState(false);
 
-  const [params, setParams] = useState<AnalysisParams>({
-    startDate: dayjs().subtract(250, 'day').format('YYYYMMDD'),
-    endDate: dayjs().format('YYYYMMDD'),
-    universe: undefined,
-  });
+  const [params, setParams] = useState<AnalysisParams>(defaultAnalysisRange);
 
   // Committed params (only update when user clicks "开始分析")
   const [committedParams, setCommittedParams] = useState<AnalysisParams>(params);
@@ -132,7 +128,9 @@ export function FactorDetailView() {
           <Skeleton width={200} height={40} />
         ) : (
           <Stack direction="row" alignItems="center" spacing={1}>
-            <Typography variant="h4">{factor?.label ?? factorName}</Typography>
+            <Typography component="h1" variant="h4">
+              {factor?.label ?? factorName}
+            </Typography>
             {factor && (
               <Chip
                 size="small"

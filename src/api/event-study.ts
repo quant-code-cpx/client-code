@@ -18,22 +18,11 @@ export type EventTypeItem = {
   description: string;
 };
 
-export type MarketCapBucket = 'small' | 'mid' | 'large';
-
-export type EventFilters = {
-  industry?: string;
-  marketCapBucket?: MarketCapBucket;
-  excludeSt?: boolean;
-  minListingDays?: number;
-};
-
 export type EventsQueryParams = {
   eventType: EventType;
   tsCode?: string;
   startDate?: string;
   endDate?: string;
-  industry?: string;
-  marketCapBucket?: MarketCapBucket;
   page?: number;
   pageSize?: number;
 };
@@ -51,8 +40,6 @@ export type EventAnalyzeParams = {
   preDays?: number;
   postDays?: number;
   benchmarkCode?: string;
-  filters?: EventFilters;
-  clusterWindow?: number;
 };
 
 export type EventSample = {
@@ -73,6 +60,10 @@ export type EventAnalyzeResult = {
   eventType: string;
   eventLabel: string;
   sampleCount: number;
+  candidateSampleCount?: number;
+  truncated?: boolean;
+  excludedSampleCount?: number;
+  degreesOfFreedom?: number;
   window: string;
   benchmark: string;
   aarSeries: number[];
@@ -84,8 +75,8 @@ export type EventAnalyzeResult = {
   caar: number;
   tStatistic: number;
   pValue: number;
-  /** 显著样本占比（CAR 在 ±2σ 之外）；可为空时前端兜底计算 */
-  significantSampleRatio?: number;
+  /** 仅展示服务端提供的全样本显著占比。排名前后的样本不足以推算此值。 */
+  significantSampleRatio?: number | null;
   topSamples: EventSample[];
   bottomSamples: EventSample[];
 };
@@ -131,6 +122,7 @@ export type EventSchemaField = {
   name: string;
   label: string;
   type: 'number' | 'date' | 'enum' | 'string';
+  operators?: string[];
   unit?: string;
   enumValues?: Array<{ value: string; label: string }>;
   hint?: string;
@@ -194,12 +186,15 @@ export type SignalScanResult = {
 export type SignalRulePreviewParams = {
   eventType: EventType;
   conditions: Record<string, unknown>;
-  signalType: SignalType;
-  lookbackDays?: number;
+  startDate?: string;
+  endDate?: string;
+  pageSize?: number;
 };
 
 export type SignalRulePreviewResult = {
   matchCount: number;
+  sampledCount?: number;
+  total?: number;
   distribution: Record<string, number>;
   samples: Array<{ tsCode: string; name: string | null; eventDate: string }>;
 };
@@ -218,14 +213,25 @@ export type SignalRuleBacktestResult = {
   carStats: { mean: number; median: number; std: number; p95: number };
 };
 
-export type ScanJobStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+export type ScanJobStatus = 'QUEUED' | 'RUNNING' | 'DELAYED' | 'COMPLETED' | 'FAILED' | 'UNKNOWN';
+
+export type ScanJobReceipt = {
+  jobId: string;
+  status: 'QUEUED';
+  tradeDate: string;
+};
 
 export type ScanJobResult = {
   jobId: string;
   status: ScanJobStatus;
-  progress: { processed: number; total: number };
-  signalsGenerated?: number;
-  errorMessage?: string;
+  state: string;
+  tradeDate: string;
+  progress: number;
+  result: { tradeDate: string; signalsGenerated: number; completedAt: string } | null;
+  failedReason: string | null;
+  createdAt: string | null;
+  processedAt: string | null;
+  finishedAt: string | null;
 };
 
 export type SignalHistoryParams = {
@@ -291,10 +297,7 @@ function eventCalendarRequestKey(params: EventCalendarParams): string {
 }
 
 function assertCalendarRequestCurrent(sessionEpoch: number, tokenEpoch: number): void {
-  if (
-    tokenStorage.getSessionEpoch() === sessionEpoch &&
-    tokenStorage.getEpoch() === tokenEpoch
-  ) {
+  if (tokenStorage.getSessionEpoch() === sessionEpoch && tokenStorage.getEpoch() === tokenEpoch) {
     return;
   }
   const error = new Error('认证会话已切换，请求结果已丢弃');
@@ -338,20 +341,23 @@ export function getEventCalendar(params: EventCalendarParams) {
   return request;
 }
 
-export function queryEvents(params: EventsQueryParams) {
-  return apiClient.post<EventsQueryResult>('/api/event-study/events', params);
+export function queryEvents(params: EventsQueryParams, signal?: AbortSignal) {
+  return apiClient.post<EventsQueryResult>('/api/event-study/events', params, signal);
 }
 
-export function analyzeEvent(params: EventAnalyzeParams) {
-  return apiClient.post<EventAnalyzeResult>('/api/event-study/analyze', params);
+export function analyzeEvent(params: EventAnalyzeParams, signal?: AbortSignal) {
+  return apiClient.post<EventAnalyzeResult>('/api/event-study/analyze', params, signal);
 }
 
 export function createSignalRule(params: CreateSignalRuleParams) {
   return apiClient.post<SignalRule>('/api/event-study/signal-rules', params);
 }
 
-export function listSignalRules(params: { page?: number; pageSize?: number }) {
-  return apiClient.post<SignalRuleListResult>('/api/event-study/signal-rules/list', params);
+export function listSignalRules(
+  params: { page?: number; pageSize?: number },
+  signal?: AbortSignal
+) {
+  return apiClient.post<SignalRuleListResult>('/api/event-study/signal-rules/list', params, signal);
 }
 
 export function updateSignalRule(id: number, params: UpdateSignalRuleParams) {
@@ -362,8 +368,33 @@ export function deleteSignalRule(id: number) {
   return apiClient.post<SignalRule>('/api/event-study/signal-rules/delete', { id });
 }
 
-export function previewSignalRule(params: SignalRulePreviewParams) {
-  return apiClient.post<SignalRulePreviewResult>('/api/event-study/signal-rules/preview', params);
+const previewDateField: Partial<Record<EventType, string>> = {
+  DIVIDEND_EX: 'exDate',
+  SHARE_FLOAT: 'floatDate',
+  DISCLOSURE: 'actualDate',
+};
+
+export async function previewSignalRule(
+  params: SignalRulePreviewParams
+): Promise<SignalRulePreviewResult> {
+  type PreviewResponse = Omit<SignalRulePreviewResult, 'samples'> & {
+    samples: Array<Record<string, unknown>>;
+  };
+  const result = await apiClient.post<PreviewResponse>(
+    '/api/event-study/signal-rules/preview',
+    params
+  );
+  const dateField = previewDateField[params.eventType] ?? 'annDate';
+  return {
+    ...result,
+    samples: result.samples.map((sample) => ({
+      tsCode: String(sample.tsCode ?? ''),
+      name: typeof sample.name === 'string' ? sample.name : null,
+      eventDate: String(sample.eventDate ?? sample[dateField] ?? '')
+        .slice(0, 10)
+        .replace(/-/g, ''),
+    })),
+  };
 }
 
 export function scanSignals(params?: { tradeDate?: string }) {
@@ -371,18 +402,19 @@ export function scanSignals(params?: { tradeDate?: string }) {
 }
 
 export function scanSignalsAsync(params?: { tradeDate?: string }) {
-  return apiClient.post<{ jobId: string; status: ScanJobStatus }>(
-    '/api/event-study/signal-rules/scan/async',
-    params ?? {}
+  return apiClient.post<ScanJobReceipt>('/api/event-study/signal-rules/scan/async', params ?? {});
+}
+
+export function getScanJob(jobId: string, signal?: AbortSignal) {
+  return apiClient.post<ScanJobResult>(
+    '/api/event-study/signal-rules/scan/jobs/get',
+    {
+      jobId,
+    },
+    signal
   );
 }
 
-export function getScanJob(jobId: string) {
-  return apiClient.post<ScanJobResult>('/api/event-study/signal-rules/scan/jobs/get', {
-    jobId,
-  });
-}
-
-export function querySignals(params: SignalHistoryParams) {
-  return apiClient.post<SignalHistoryResult>('/api/event-study/signals', params);
+export function querySignals(params: SignalHistoryParams, signal?: AbortSignal) {
+  return apiClient.post<SignalHistoryResult>('/api/event-study/signals', params, signal);
 }

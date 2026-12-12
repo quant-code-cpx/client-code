@@ -21,54 +21,15 @@ type Props = {
   onClick: () => void;
 };
 
-type StatusKey = 'ok' | 'pending' | 'failed' | 'stale' | 'inactive';
-
-const STATUS_META: Record<
-  StatusKey,
-  { color: 'success' | 'warning' | 'error' | 'default'; label: string }
-> = {
-  ok: { color: 'success', label: '活跃' },
-  pending: { color: 'warning', label: '跑批中' },
-  failed: { color: 'error', label: '跑批失败' },
-  stale: { color: 'warning', label: '陈旧' },
-  inactive: { color: 'default', label: '已停用' },
-};
-
-function resolveStatus(a: SignalActivationItem): StatusKey {
-  if (!a.isActive) return 'inactive';
-  return (a.status ?? 'ok') as StatusKey;
-}
-
 export function SignalActivationCard({ activation, selected, onClick }: Props) {
   const theme = useTheme();
-  const statusKey = resolveStatus(activation);
-  const meta = STATUS_META[statusKey];
-  const disabled = statusKey === 'inactive';
-
-  const formatDate = (dateStr: string | null | undefined) => {
-    if (!dateStr) return '—';
-    return fmtTradeDate(dateStr, 'MM/DD');
-  };
-
-  const colorChannelMap: Record<StatusKey, string> = {
-    ok: theme.vars.palette.success.mainChannel,
-    pending: theme.vars.palette.warning.mainChannel,
-    failed: theme.vars.palette.error.mainChannel,
-    stale: theme.vars.palette.warning.mainChannel,
-    inactive: theme.vars.palette.text.disabledChannel,
-  };
+  const disabled = !activation.isActive;
+  const colorChannel = disabled
+    ? theme.vars.palette.text.disabledChannel
+    : theme.vars.palette.success.mainChannel;
 
   return (
-    <Tooltip
-      title={
-        disabled
-          ? '已停用，点击前往策略详情重新激活'
-          : statusKey === 'failed'
-            ? (activation.lastRunError ?? '今日跑批失败')
-            : ''
-      }
-      disableHoverListener={!disabled && statusKey !== 'failed'}
-    >
+    <Tooltip title={disabled ? '已停用，点击前往策略详情重新激活' : ''}>
       <Card
         onClick={onClick}
         role="button"
@@ -103,7 +64,7 @@ export function SignalActivationCard({ activation, selected, onClick }: Props) {
             top: 0,
             bottom: 0,
             width: 3,
-            bgcolor: varAlpha(colorChannelMap[statusKey], 0.8),
+            bgcolor: varAlpha(colorChannel, 0.8),
           },
         }}
       >
@@ -120,8 +81,8 @@ export function SignalActivationCard({ activation, selected, onClick }: Props) {
             {activation.strategyName}
           </Typography>
 
-          <Label color={meta.color} variant="soft">
-            {meta.label}
+          <Label color={disabled ? 'default' : 'success'} variant="soft">
+            {disabled ? '已停用' : '已激活'}
           </Label>
         </Box>
 
@@ -129,14 +90,14 @@ export function SignalActivationCard({ activation, selected, onClick }: Props) {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
             <Iconify icon="solar:pulse-2-bold-duotone" width={14} sx={{ color: 'text.disabled' }} />
             <Typography variant="caption" color="text.secondary">
-              信号 {activation.lastSignalCount ?? 0} 条 · {formatDate(activation.lastSignalDate)}
+              最近信号 {activation.lastSignalDate ? fmtTradeDate(activation.lastSignalDate) : '—'}
             </Typography>
           </Box>
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
             <Iconify icon="solar:cart-3-bold" width={14} sx={{ color: 'text.disabled' }} />
             <Typography variant="caption" color="text.secondary" noWrap sx={{ maxWidth: 200 }}>
-              {activation.portfolioName ?? (activation.portfolioId ? '未命名组合' : '未关联组合')}
+              {activation.portfolioId ? '已关联组合' : '未关联组合'}
             </Typography>
           </Box>
         </Box>

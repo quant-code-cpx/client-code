@@ -87,7 +87,7 @@ export function WorkspacesPopover({ data = [], sx, ...other }: WorkspacesPopover
           {renderLabel(workspace?.plan)}
         </Box>
 
-        <Iconify width={16} icon="carbon:chevron-sort" sx={{ color: 'text.disabled' }} />
+        <Iconify width={16} icon="solar:alt-arrow-down-bold" sx={{ color: 'text.disabled' }} />
       </ButtonBase>
 
       <Popover open={!!openPopover} anchorEl={openPopover} onClose={handleClosePopover}>

@@ -11,6 +11,8 @@ import Skeleton from '@mui/material/Skeleton';
 import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 
+import { isSameTradeDate } from 'src/utils/format-time';
+
 import { fetchMoneyFlowTrend } from 'src/api/market';
 
 import { Iconify } from 'src/components/iconify';
@@ -37,12 +39,12 @@ function dominantTier(data: MarketMoneyFlowDetail): string {
 function calcStreak(trend: MoneyFlowTrendItem[]): { count: number; isInflow: boolean } | null {
   if (trend.length < 2) return null;
   const last = trend[trend.length - 1];
-  if (last.netAmount == null) return null;
+  if (last.netAmount == null || last.netAmount === 0) return null;
   const dir = last.netAmount > 0;
   let count = 0;
   for (let i = trend.length - 1; i >= 0; i -= 1) {
     const v = trend[i].netAmount;
-    if (v == null) break;
+    if (v == null || v === 0) break;
     if (v > 0 !== dir) break;
     count += 1;
   }
@@ -79,6 +81,7 @@ export function PulseHeadline({ data, loading, tradeDate }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    setTrend([]);
     fetchMoneyFlowTrend({ trade_date: tradeDate, days: 7 })
       .then((res) => {
         if (!cancelled) setTrend(res?.data ?? []);
@@ -91,10 +94,17 @@ export function PulseHeadline({ data, loading, tradeDate }: Props) {
     };
   }, [tradeDate]);
 
-  if (loading || data == null) {
+  if (loading) {
     return <Skeleton variant="rectangular" height={36} sx={{ mt: 1.5, borderRadius: 1 }} />;
   }
 
+  if (!data) return null;
+  if (data.netMfAmount == null || data.netMfAmount === 0)
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+        主导档位 <span>{dominantTier(data)}</span>
+      </Typography>
+    );
   const net = data.netMfAmount;
   const isInflow = net != null && net > 0;
   const accentColor = isInflow ? theme.palette.error.main : theme.palette.success.main;
@@ -105,11 +115,13 @@ export function PulseHeadline({ data, loading, tradeDate }: Props) {
   const icon = isInflow ? 'solar:alt-arrow-up-bold' : 'solar:alt-arrow-down-bold';
 
   // 增量信号
-  const streak = calcStreak(trend);
-  const delta = calcDayDelta(trend);
+  const latest = trend.at(-1);
+  const sameDate = isSameTradeDate(data.tradeDate, latest?.tradeDate);
+  const streak = sameDate ? calcStreak(trend) : null;
+  const delta = sameDate ? calcDayDelta(trend) : null;
   const deltaIsExpansion = delta != null && ((isInflow && delta > 0) || (!isInflow && delta < 0));
   const deltaLabel =
-    delta != null
+    delta != null && delta !== 0
       ? `较昨日${deltaIsExpansion ? '扩大' : '收窄'} ${Math.abs(delta / 1e8).toFixed(2)}亿`
       : null;
 

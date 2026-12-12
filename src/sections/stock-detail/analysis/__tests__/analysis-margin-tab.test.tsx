@@ -1,5 +1,6 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { AnalysisMarginTab } from '../analysis-margin-tab';
@@ -11,7 +12,9 @@ vi.mock('src/components/chart', () => ({
   useChart: (options: unknown) => options,
   Chart: ({ series }: { series: Array<{ name: string; data: Array<{ x: string }> }> }) => (
     <div data-testid="margin-chart">
-      {series.map((item) => `${item.name}:${item.data.map((point) => point.x).join(',')}`).join('|')}
+      {series
+        .map((item) => `${item.name}:${item.data.map((point) => point.x).join(',')}`)
+        .join('|')}
     </div>
   ),
 }));
@@ -55,7 +58,7 @@ describe('AnalysisMarginTab', () => {
     renderWithProviders(<AnalysisMarginTab tsCode="600519.SH" />);
 
     expect(await screen.findByText('融资融券摘要')).toBeInTheDocument();
-    expect(marginData).toHaveBeenCalledWith('600519.SH');
+    expect(marginData).toHaveBeenCalledWith('600519.SH', undefined, expect.any(AbortSignal));
     expect(screen.getByText('1.23亿')).toBeInTheDocument();
     expect(screen.getByText('--')).toBeInTheDocument();
     expect(screen.getByText('+1.25%')).toBeInTheDocument();
@@ -75,6 +78,33 @@ describe('AnalysisMarginTab', () => {
     marginData.mockResolvedValueOnce({ ...fixture, history: [] });
     renderWithProviders(<AnalysisMarginTab tsCode="600519.SH" />);
     expect(await screen.findByText('暂无融资融券历史数据')).toBeInTheDocument();
+  });
+
+  it('切换标的后忽略迟到数据和错误，卸载中止请求', async () => {
+    const first = deferred<typeof fixture>();
+    const second = deferred<typeof fixture>();
+    const third = deferred<typeof fixture>();
+    const fourth = deferred<typeof fixture>();
+    marginData
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+      .mockReturnValueOnce(third.promise)
+      .mockReturnValueOnce(fourth.promise);
+    const { rerender, unmount } = renderWithProviders(<AnalysisMarginTab tsCode="600519.SH" />);
+    rerender(<AnalysisMarginTab tsCode="000001.SZ" />);
+    expect(marginData.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => second.resolve({ ...fixture, available: false }));
+    expect(screen.getByText(/该股票暂无融资融券数据/)).toBeInTheDocument();
+    await act(async () => first.resolve(fixture));
+    expect(screen.queryByText('融资融券摘要')).not.toBeInTheDocument();
+    rerender(<AnalysisMarginTab tsCode="600519.SH" />);
+    rerender(<AnalysisMarginTab tsCode="000002.SZ" />);
+    await act(async () => third.reject(new Error('原股票查询失败')));
+    expect(screen.queryByText('原股票查询失败')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    unmount();
+    expect(marginData.mock.calls[3][2].aborted).toBe(true);
+    await act(async () => fourth.resolve(fixture));
   });
 
   it('失败时展示原因并支持局部重试', async () => {

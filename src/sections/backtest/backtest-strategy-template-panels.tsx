@@ -1,4 +1,6 @@
-import { useRef, useState, useCallback } from 'react';
+import type { StockSearchItem } from 'src/api/stock';
+
+import { useState } from 'react';
 
 import Grid from '@mui/material/Grid';
 import Alert from '@mui/material/Alert';
@@ -19,7 +21,10 @@ import ToggleButton from '@mui/material/ToggleButton';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
-import { searchStocks } from 'src/api/stock';
+import {
+  stockItemFromCode,
+  StockSearchAutocomplete,
+} from 'src/components/stock-search-autocomplete';
 
 import { RANK_BY_OPTIONS } from './constants';
 
@@ -32,49 +37,6 @@ import type {
 
 // ----------------------------------------------------------------------
 
-interface StockOption {
-  tsCode: string;
-  label: string;
-}
-
-function useStockSearch() {
-  const [options, setOptions] = useState<StockOption[]>([]);
-  const [loading, setLoading] = useState(false);
-  const latestRequestRef = useRef(0);
-
-  const search = useCallback(async (keyword: string) => {
-    const normalizedKeyword = keyword.trim();
-    const requestId = latestRequestRef.current + 1;
-    latestRequestRef.current = requestId;
-
-    if (!normalizedKeyword) {
-      setOptions([]);
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await searchStocks({ keyword: normalizedKeyword, limit: 20 });
-      if (requestId !== latestRequestRef.current) return;
-      setOptions(
-        res.items.map((stock) => ({
-          tsCode: stock.tsCode,
-          label: `${stock.tsCode} ${stock.name ?? ''}`.trim(),
-        }))
-      );
-    } catch {
-      if (requestId === latestRequestRef.current) setOptions([]);
-    } finally {
-      if (requestId === latestRequestRef.current) setLoading(false);
-    }
-  }, []);
-
-  return { options, loading, search };
-}
-
-// ----------------------------------------------------------------------
-
 export function MaCrossPanel({
   config,
   fieldIdPrefix,
@@ -84,25 +46,21 @@ export function MaCrossPanel({
   fieldIdPrefix: string;
   onChange: (config: MaCrossConfig) => void;
 }) {
-  const { options, loading, search } = useStockSearch();
+  const [selected, setSelected] = useState<StockSearchItem | null>(null);
+  const stock = selected?.tsCode === config.tsCode ? selected : stockItemFromCode(config.tsCode);
   const allowFlatId = `${fieldIdPrefix}-allow-flat`;
 
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12 }}>
-        <Autocomplete
-          options={options}
-          loading={loading}
-          getOptionLabel={(option) => option.label}
-          filterOptions={(items) => items}
-          onInputChange={(_, value, reason) => {
-            if (reason === 'input' || reason === 'clear') void search(value);
+        <StockSearchAutocomplete
+          label="股票代码"
+          fullWidth
+          value={stock}
+          onChange={(item) => {
+            setSelected(item);
+            onChange({ ...config, tsCode: item?.tsCode ?? '' });
           }}
-          value={options.find((option) => option.tsCode === config.tsCode) ?? null}
-          onChange={(_, value) => onChange({ ...config, tsCode: value?.tsCode ?? '' })}
-          renderInput={(params) => (
-            <TextField {...params} label="股票代码" size="small" helperText="输入代码或名称搜索" />
-          )}
         />
       </Grid>
 
@@ -210,23 +168,6 @@ export function ScreeningRotationPanel({
           helperText="每期持有排名前 N 只股票"
         />
       </Grid>
-
-      <Grid size={{ xs: 12, sm: 6 }}>
-        <TextField
-          label="最小上市天数"
-          type="number"
-          fullWidth
-          size="small"
-          value={config.minDaysListed ?? ''}
-          onChange={(event) =>
-            onChange({
-              ...config,
-              minDaysListed: event.target.value ? Number(event.target.value) : undefined,
-            })
-          }
-          helperText="过滤上市不足 N 天的新股"
-        />
-      </Grid>
     </Grid>
   );
 }
@@ -250,7 +191,12 @@ export function FactorRankingPanel({
           value={config.factorName || null}
           onChange={(_, value) => onChange({ ...config, factorName: value ?? '' })}
           renderInput={(params) => (
-            <TextField {...params} label="因子名称" size="small" helperText="选择已计算的因子" />
+            <TextField
+              {...params}
+              label="因子名称"
+              size="small"
+              helperText="仅支持回测引擎可用的因子"
+            />
           )}
         />
       </Grid>
@@ -284,23 +230,6 @@ export function FactorRankingPanel({
         />
       </Grid>
 
-      <Grid size={{ xs: 12, sm: 6 }}>
-        <TextField
-          label="最小上市天数"
-          type="number"
-          fullWidth
-          size="small"
-          value={config.minDaysListed ?? ''}
-          onChange={(event) =>
-            onChange({
-              ...config,
-              minDaysListed: event.target.value ? Number(event.target.value) : undefined,
-            })
-          }
-          helperText="过滤上市不足 N 天的新股"
-        />
-      </Grid>
-
       <Grid size={{ xs: 12 }}>
         <Typography variant="caption" sx={{ color: 'text.secondary', mb: 1, display: 'block' }}>
           过滤条件（可选）
@@ -313,13 +242,17 @@ export function FactorRankingPanel({
           type="number"
           fullWidth
           size="small"
-          value={config.optionalFilters?.minTotalMv ?? ''}
+          value={
+            config.optionalFilters?.minTotalMv == null
+              ? ''
+              : config.optionalFilters.minTotalMv / 10000
+          }
           onChange={(event) =>
             onChange({
               ...config,
               optionalFilters: {
                 ...config.optionalFilters,
-                minTotalMv: event.target.value ? Number(event.target.value) : undefined,
+                minTotalMv: event.target.value ? Number(event.target.value) * 10000 : undefined,
               },
             })
           }
@@ -372,23 +305,27 @@ export function FactorRankingPanel({
 export function CustomPoolPanel({
   config,
   availableTsCodes,
+  showPoolHint = true,
   onChange,
 }: {
   config: CustomPoolConfig;
   availableTsCodes: string[];
+  showPoolHint?: boolean;
   onChange: (config: CustomPoolConfig) => void;
 }) {
   const tsCodes = availableTsCodes.length > 0 ? availableTsCodes : config.tsCodes;
 
   return (
     <Grid container spacing={2}>
-      <Grid size={{ xs: 12 }}>
-        <Alert severity={tsCodes.length > 0 ? 'info' : 'warning'}>
-          {tsCodes.length > 0
-            ? `已从「基础配置 → 股票池」读取 ${tsCodes.length} 只股票。股票代码请在基础配置卡片中维护。`
-            : '请先在「基础配置 → 股票池」中选择「自定义股票池」并添加股票代码。'}
-        </Alert>
-      </Grid>
+      {showPoolHint && (
+        <Grid size={{ xs: 12 }}>
+          <Alert severity={tsCodes.length > 0 ? 'info' : 'warning'}>
+            {tsCodes.length > 0
+              ? `已从「基础配置 → 股票池」读取 ${tsCodes.length} 只股票。股票代码请在基础配置卡片中维护。`
+              : '请先在「基础配置 → 股票池」中选择「自定义股票池」并添加股票代码。'}
+          </Alert>
+        </Grid>
+      )}
 
       <Grid size={{ xs: 12 }}>
         <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 0.5 }}>

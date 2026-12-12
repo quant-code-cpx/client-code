@@ -14,7 +14,7 @@ import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 import CardActions from '@mui/material/CardActions';
 
-import { fToNow } from 'src/utils/format-time';
+import { fToNow, fDateTime } from 'src/utils/format-time';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -162,7 +162,7 @@ export function StrategyCard({
           }}
         >
           <Typography variant="caption" sx={{ color: 'text.secondary', flexShrink: 0 }}>
-            近一次:
+            最近回测
           </Typography>
           {perf ? (
             <>
@@ -172,8 +172,18 @@ export function StrategyCard({
                   夏普 {perf.sharpeRatio.toFixed(2)}
                 </Typography>
               )}
-              <Typography variant="caption" sx={{ color: 'text.secondary', ml: 'auto' }}>
-                {fToNow(perf.runAt)}
+              <Typography
+                variant="caption"
+                title={perf.completedAt ? fDateTime(perf.completedAt) : undefined}
+                sx={{ color: 'text.secondary', ml: 'auto' }}
+              >
+                {perf.completedAt
+                  ? fToNow(perf.completedAt)
+                  : perf.status === 'RUNNING'
+                    ? '运行中'
+                    : perf.status === 'QUEUED'
+                      ? '排队中'
+                      : '—'}
               </Typography>
             </>
           ) : (

@@ -1,4 +1,5 @@
 import type {
+  FactorDef,
   FactorStatus,
   FactorCategory,
   AdminJobStatus,
@@ -57,7 +58,7 @@ export const STATUS_META: Record<
   STALE: { label: '数据滞后', color: 'warning' },
   FAILED: { label: '最近预计算失败', color: 'error' },
   NEVER: { label: '尚未预计算', color: 'default' },
-  MISSING: { label: '尚未预计算', color: 'default' },
+  MISSING: { label: '快照缺失或过期', color: 'default' },
   DISABLED: { label: '已禁用', color: 'default' },
 };
 
@@ -76,18 +77,14 @@ export function getStatusMeta(status: FactorStatus | string | null | undefined):
   return STATUS_META[status as FactorStatus] ?? UNKNOWN_STATUS_META;
 }
 
-/** 当后端未提供 status 字段时，根据 isEnabled / summary 推导本地状态 */
-export function deriveStatus(opts: {
-  isEnabled?: boolean;
-  lastComputeDate?: string | null;
-  latencyDays?: number | null;
-  staleThresholdDays?: number;
-}): FactorStatus {
-  const { isEnabled, lastComputeDate, latencyDays, staleThresholdDays = 5 } = opts;
-  if (isEnabled === false) return 'DISABLED';
-  if (!lastComputeDate) return 'NEVER';
-  if ((latencyDays ?? 0) > staleThresholdDays) return 'STALE';
-  return 'FRESH';
+// 卡片、表格、筛选和摘要使用同一状态。无延迟数据时不能把缺失值视为 0 天。
+export function resolveFactorStatus(factor: FactorDef): FactorStatus | undefined {
+  if (factor.isEnabled === false) return 'DISABLED';
+  if (factor.status) return factor.status;
+  const summary = factor.summary;
+  if (!summary?.lastComputeDate) return 'NEVER';
+  if (summary.latencyDays == null || !Number.isFinite(summary.latencyDays)) return undefined;
+  return summary.latencyDays > 5 ? 'STALE' : 'FRESH';
 }
 
 // ─── Admin 管理页专用状态映射 ─────────────────────────────────

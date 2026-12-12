@@ -1,9 +1,13 @@
 import type { StockListItem } from 'src/api/stock';
 
+import { useState } from 'react';
 import { varAlpha } from 'minimal-shared/utils';
 
 import Stack from '@mui/material/Stack';
+import Alert from '@mui/material/Alert';
+import Portal from '@mui/material/Portal';
 import Tooltip from '@mui/material/Tooltip';
+import Snackbar from '@mui/material/Snackbar';
 import TableRow from '@mui/material/TableRow';
 import Checkbox from '@mui/material/Checkbox';
 import { useTheme } from '@mui/material/styles';
@@ -14,7 +18,7 @@ import Typography from '@mui/material/Typography';
 import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
-import { fNumber, fPctChg, fWanYuan, fQianYuan, fRatePercent } from 'src/utils/format-number';
+import { fNumber, fPctChg, fQianYuan, fRatePercent } from 'src/utils/format-number';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -50,11 +54,13 @@ export function StockTableRow({
 
   const stickyShadow = `2px 0 6px -2px ${varAlpha(theme.vars.palette.grey['500Channel'], 0.16)}`;
 
+  const [copyFeedback, setCopyFeedback] = useState<'success' | 'error' | null>(null);
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(row.tsCode);
+      setCopyFeedback('success');
     } catch {
-      /* 忽略复制失败 */
+      setCopyFeedback('error');
     }
   };
 
@@ -76,8 +82,8 @@ export function StockTableRow({
     ),
     market: row.market ?? '-',
     industry: row.industry ?? '-',
-    totalMv: fWanYuan(row.totalMv),
-    circMv: fWanYuan(row.circMv),
+    totalMv: row.totalMv == null ? '—' : (row.totalMv / 10000).toFixed(2),
+    circMv: row.circMv == null ? '—' : (row.circMv / 10000).toFixed(2),
     turnoverRate: fRatePercent(row.turnoverRate),
     amount: fQianYuan(row.amount),
     peTtm: fNumber(row.peTtm),
@@ -165,7 +171,11 @@ export function StockTableRow({
               </IconButton>
             </Tooltip>
             <Tooltip title="加入自选股">
-              <IconButton size="small" aria-label="加入自选股" onClick={() => onAddToWatchlist(row.tsCode)}>
+              <IconButton
+                size="small"
+                aria-label="加入自选股"
+                onClick={() => onAddToWatchlist(row.tsCode)}
+              >
                 <Iconify icon="solar:star-bold" width={16} />
               </IconButton>
             </Tooltip>
@@ -180,6 +190,25 @@ export function StockTableRow({
             </Tooltip>
           </Stack>
         </Stack>
+        {copyFeedback && (
+          <Portal>
+            <Snackbar
+              open
+              autoHideDuration={copyFeedback === 'success' ? 2500 : null}
+              onClose={() => setCopyFeedback(null)}
+            >
+              <Alert
+                severity={copyFeedback}
+                onClose={() => setCopyFeedback(null)}
+                sx={{ userSelect: 'text' }}
+              >
+                {copyFeedback === 'success'
+                  ? `已复制 ${row.tsCode}`
+                  : `复制失败，请手动复制 ${row.tsCode}`}
+              </Alert>
+            </Snackbar>
+          </Portal>
+        )}
       </TableCell>
 
       {visibleColumns.map((colId) => (

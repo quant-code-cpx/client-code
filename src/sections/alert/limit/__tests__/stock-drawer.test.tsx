@@ -23,7 +23,8 @@ function item(overrides: Partial<LimitListItem> = {}): LimitListItem {
     lastSealTime: '14:59:00',
     streakDays: 3,
     sealAmount: 12_345,
-    sealRatio: 0.0125,
+    sealRatio: 0.1,
+    fdPercent: 1,
     sealCount: 2,
     industry: '电气设备',
     concepts: ['充电桩', '新能源'],
@@ -38,6 +39,19 @@ function item(overrides: Partial<LimitListItem> = {}): LimitListItem {
 describe('AlertLimitStockDrawer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('缺收盘价、涨跌幅或名称时保留其余内容', () => {
+    renderWithProviders(
+      <AlertLimitStockDrawer
+        open
+        item={item({ close: null, pctChg: null, stockName: null })}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByText('300001.SZ · 电气设备')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThan(1);
+    expect(screen.getByText(/占流通 1%/)).toBeInTheDocument();
   });
 
   it('未选择股票显示明确空态，并允许 Drawer 自身关闭', async () => {
@@ -56,12 +70,7 @@ describe('AlertLimitStockDrawer', () => {
     const onClose = vi.fn();
     const onCreateAlert = vi.fn();
     const { user } = renderWithProviders(
-      <AlertLimitStockDrawer
-        open
-        item={selected}
-        onClose={onClose}
-        onCreateAlert={onCreateAlert}
-      />
+      <AlertLimitStockDrawer open item={selected} onClose={onClose} onCreateAlert={onCreateAlert} />
     );
 
     expect(screen.getByText('特锐德')).toBeInTheDocument();
@@ -74,7 +83,7 @@ describe('AlertLimitStockDrawer', () => {
     expect(screen.getByText('回封')).toBeInTheDocument();
     expect(screen.getByText('09:25 集合')).toBeInTheDocument();
     expect(screen.getByText('14:59')).toBeInTheDocument();
-    expect(screen.getByText(/12,345 万 · 占流通 1.3%/)).toBeInTheDocument();
+    expect(screen.getByText(/12,345 万 · 占流通 1%/)).toBeInTheDocument();
     expect(screen.getByText('近 60 日涨停次数')).toBeInTheDocument();
     expect(screen.getByText('充电桩')).toBeInTheDocument();
     expect(screen.getByText('新能源')).toBeInTheDocument();
@@ -104,6 +113,7 @@ describe('AlertLimitStockDrawer', () => {
           sealCount: null,
           sealAmount: null,
           sealRatio: null,
+          fdPercent: null,
           streakStatus: null,
           sealPattern: null,
           concepts: [],

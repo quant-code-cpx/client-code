@@ -81,3 +81,10 @@ export const EVENT_TYPE_MAP: Record<EventType, EventTypeConfig> = EVENT_TYPE_LIS
 export function getEventTypeConfig(type: EventType): EventTypeConfig {
   return EVENT_TYPE_MAP[type] ?? EVENT_TYPE_LIST[0];
 }
+
+export const TRIGGER_WINDOW_OPTIONS = [
+  { value: 0, label: '事件当日' },
+  { value: 1, label: '提前 1 天' },
+  { value: 3, label: '提前 3 天' },
+  { value: 7, label: '提前 7 天' },
+];

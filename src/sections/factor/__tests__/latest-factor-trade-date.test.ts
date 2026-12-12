@@ -22,11 +22,14 @@ describe('resolveLatestFactorTradeDate', () => {
         factor(null),
         factor('20260807'),
         factor('2026-08-10'),
+        factor('20261332'),
       ])
     ).toBe('20260807');
   });
 
   it('无合法快照日期时返回 null，不猜测自然日', () => {
-    expect(resolveLatestFactorTradeDate([factor(null), factor('2026-08-10')])).toBeNull();
+    expect(
+      resolveLatestFactorTradeDate([factor(null), factor('2026-08-10'), factor('20260230')])
+    ).toBeNull();
   });
 });

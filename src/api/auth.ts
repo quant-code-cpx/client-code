@@ -26,10 +26,12 @@ export interface LoginDto {
 
 export interface LoginResponse {
   accessToken: string;
+  mustChangePassword?: boolean;
 }
 
 export interface RefreshResponse {
   accessToken: string;
+  mustChangePassword?: boolean;
 }
 
 // ----------------------------------------------------------------------
@@ -47,7 +49,12 @@ export const authApi = {
    * POST /api/auth/captcha
    */
   getCaptcha: (): Promise<CaptchaResponse> =>
-    apiClient.post<CaptchaResponse>('/api/auth/captcha', undefined, undefined, AUTH_REQUEST_OPTIONS),
+    apiClient.post<CaptchaResponse>(
+      '/api/auth/captcha',
+      undefined,
+      undefined,
+      AUTH_REQUEST_OPTIONS
+    ),
 
   /**
    * 登录（验证码 + 账号密码）
@@ -61,7 +68,12 @@ export const authApi = {
    * POST /api/auth/refresh
    */
   refresh: (): Promise<RefreshResponse> =>
-    apiClient.post<RefreshResponse>('/api/auth/refresh', undefined, undefined, AUTH_REQUEST_OPTIONS),
+    apiClient.post<RefreshResponse>(
+      '/api/auth/refresh',
+      undefined,
+      undefined,
+      AUTH_REQUEST_OPTIONS
+    ),
 
   /**
    * 登出

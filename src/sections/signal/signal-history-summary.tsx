@@ -7,8 +7,6 @@ import Typography from '@mui/material/Typography';
 
 import { fNumber } from 'src/utils/format-number';
 
-import { Label } from 'src/components/label';
-
 import { SignalReturnText } from './signal-return-text';
 
 // ----------------------------------------------------------------------
@@ -20,7 +18,6 @@ type Props = {
 
 export function SignalHistorySummary({ history, forwardWindow }: Props) {
   const stats = history?.aggregateStats ?? buildFallbackStats(history);
-  const sampleSize = stats?.accuracy?.sampleSize ?? 0;
 
   return (
     <Box
@@ -33,8 +30,8 @@ export function SignalHistorySummary({ history, forwardWindow }: Props) {
     >
       <SummaryCard
         tone="primary"
-        label="信号总数"
-        value={stats ? fNumber(stats.totalSignals) : '—'}
+        label="本页信号总数"
+        value={stats ? fNumber(stats.total) : '—'}
         caption={
           stats
             ? `买入 ${stats.buyCount} · 卖出 ${stats.sellCount} · 持有 ${stats.holdCount}`
@@ -67,24 +64,18 @@ export function SignalHistorySummary({ history, forwardWindow }: Props) {
       >
         <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
           <Typography variant="caption" color="text.secondary">
-            准确率 / 平均超额（T+{forwardWindow}）
+            本页平均前瞻收益（T+{forwardWindow}）
           </Typography>
-          {sampleSize > 0 && sampleSize < 30 && (
-            <Label color="default" variant="soft">
-              样本不足
-            </Label>
-          )}
         </Stack>
         <Typography
           variant="h5"
           sx={{ fontFeatureSettings: '"tnum"', fontVariantNumeric: 'tabular-nums' }}
         >
-          {stats?.accuracy ? `${(stats.accuracy.rate * 100).toFixed(1)}%` : '待结算'}
+          <SignalReturnText value={stats?.avgForwardReturn} sx={{ fontSize: 'inherit' }} />
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
           平均超额：
-          <SignalReturnText value={stats?.avgExcessReturn?.value} variant="caption" />
-          {stats?.accuracy ? ` · n=${stats.accuracy.sampleSize}` : ''}
+          <SignalReturnText value={stats?.avgExcessReturn} variant="caption" />
         </Typography>
       </Card>
     </Box>
@@ -138,7 +129,7 @@ function buildFallbackStats(history: SignalHistoryResponse | null) {
     .filter((value): value is number => value !== null && value !== undefined);
 
   return {
-    totalSignals: history.total || signals.length,
+    total: signals.length,
     buyCount: signals.filter((signal) => signal.action === 'BUY').length,
     sellCount: signals.filter((signal) => signal.action === 'SELL').length,
     holdCount: signals.filter((signal) => signal.action === 'HOLD').length,
@@ -146,7 +137,7 @@ function buildFallbackStats(history: SignalHistoryResponse | null) {
       confidenceValues.length > 0
         ? confidenceValues.reduce((sum, value) => sum + value, 0) / confidenceValues.length
         : null,
-    accuracy: null,
+    avgForwardReturn: null,
     avgExcessReturn: null,
   };
 }

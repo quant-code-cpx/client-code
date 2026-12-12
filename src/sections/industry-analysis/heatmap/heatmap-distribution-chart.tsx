@@ -29,30 +29,44 @@ type Props = {
 };
 
 function parseRangeMin(range: string): number {
-  return Number(range.split('~')[0]);
+  return range === '<-9' ? -10 : range === '≥10' ? 10 : Number(range.split('~')[0]);
 }
 
 export function HeatmapDistributionChart({ distribution, loading, error }: Props) {
   const theme = useTheme();
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const ranges = distribution ? [...distribution.ranges].sort((a, b) => parseRangeMin(a.range) - parseRangeMin(b.range)) : [];
+  const ranges = distribution
+    ? [...distribution.ranges].sort((a, b) => parseRangeMin(a.range) - parseRangeMin(b.range))
+    : [];
   const totalStocks = ranges.reduce((total, range) => total + range.count, 0);
   const maxBucketCount = Math.max(...ranges.map((range) => range.count), 1);
 
   const getBucketColor = (range: string) => {
     const minVal = parseRangeMin(range);
-    if (minVal < 0) return minVal <= -5 ? theme.vars.palette.success.dark : theme.vars.palette.success.main;
-    if (minVal > 0) return minVal >= 5 ? theme.vars.palette.error.dark : theme.vars.palette.error.main;
+    if (minVal < 0)
+      return minVal <= -5 ? theme.vars.palette.success.dark : theme.vars.palette.success.main;
+    if (minVal > 0)
+      return minVal >= 5 ? theme.vars.palette.error.dark : theme.vars.palette.error.main;
     return theme.vars.palette.grey[500];
   };
 
   return (
     <Card>
       <CardContent>
-        <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 2 }}>
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="space-between"
+          spacing={1}
+          sx={{ mb: 2 }}
+        >
           <Typography variant="h6">个股涨跌幅分布</Typography>
           {distribution && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontVariantNumeric: 'tabular-nums' }}
+            >
               有效 {totalStocks}
             </Typography>
           )}
@@ -63,14 +77,16 @@ export function HeatmapDistributionChart({ distribution, loading, error }: Props
             <Label
               sx={{ bgcolor: 'error.darker', color: 'common.white', fontWeight: 700, fontSize: 12 }}
             >
-              涨停 {distribution.limitUp}
+              涨幅≥9.9% {distribution.limitUp}
             </Label>
             <Label
               sx={{ bgcolor: 'error.darker', color: 'common.white', fontWeight: 700, fontSize: 12 }}
             >
               上涨 {distribution.upCount}
             </Label>
-            <Label sx={{ bgcolor: 'grey.600', color: 'common.white', fontWeight: 700, fontSize: 12 }}>
+            <Label
+              sx={{ bgcolor: 'grey.600', color: 'common.white', fontWeight: 700, fontSize: 12 }}
+            >
               平盘 {distribution.flatCount}
             </Label>
             <Label
@@ -91,7 +107,7 @@ export function HeatmapDistributionChart({ distribution, loading, error }: Props
                 fontSize: 12,
               }}
             >
-              跌停 {distribution.limitDown}
+              跌幅≥9.9% {distribution.limitDown}
             </Label>
             {distribution.missingCount > 0 && (
               <Label variant="outlined" color="default">
@@ -135,7 +151,8 @@ export function HeatmapDistributionChart({ distribution, loading, error }: Props
                 }}
               >
                 {ranges.map((range) => {
-                  const barHeight = range.count > 0 ? Math.max((range.count / maxBucketCount) * 100, 3) : 0;
+                  const barHeight =
+                    range.count > 0 ? Math.max((range.count / maxBucketCount) * 100, 3) : 0;
                   return (
                     <Box
                       key={range.range}
@@ -160,9 +177,14 @@ export function HeatmapDistributionChart({ distribution, loading, error }: Props
               <Typography
                 variant="caption"
                 color="text.secondary"
-                sx={{ left: 0, bottom: 0, position: 'absolute', fontVariantNumeric: 'tabular-nums' }}
+                sx={{
+                  left: 0,
+                  bottom: 0,
+                  position: 'absolute',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
               >
-                -10%
+                &lt;-9%
               </Typography>
               <Typography
                 variant="caption"
@@ -174,13 +196,18 @@ export function HeatmapDistributionChart({ distribution, loading, error }: Props
               <Typography
                 variant="caption"
                 color="text.secondary"
-                sx={{ right: 0, bottom: 0, position: 'absolute', fontVariantNumeric: 'tabular-nums' }}
+                sx={{
+                  right: 0,
+                  bottom: 0,
+                  position: 'absolute',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
               >
-                +10%
+                ≥10%
               </Typography>
             </Box>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              负值左侧、正值右侧；涨跌停仅作桶内 KPI，不参与总数二次加总。
+              区间包含下限、排除上限。涨跌幅达到 9.9% 的股票已计入对应区间。
             </Typography>
           </Box>
         )}
@@ -212,7 +239,8 @@ export function HeatmapDistributionChart({ distribution, loading, error }: Props
                   </TableHead>
                   <TableBody>
                     {[...ranges].reverse().map((range) => {
-                      const pct = totalStocks > 0 ? ((range.count / totalStocks) * 100).toFixed(1) : '0.0';
+                      const pct =
+                        totalStocks > 0 ? ((range.count / totalStocks) * 100).toFixed(1) : '0.0';
                       return (
                         <TableRow key={range.range} hover>
                           <TableCell sx={{ color: getBucketColor(range.range), fontWeight: 500 }}>

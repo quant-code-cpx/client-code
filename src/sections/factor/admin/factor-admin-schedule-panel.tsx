@@ -1,46 +1,57 @@
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
+import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 
-import { Iconify } from 'src/components/iconify';
+import { adminScheduleInfo } from 'src/api/factor';
 
-function InfoRow({ label }: { label: string }) {
-  return (
-    <Box>
-      <Typography variant="overline" color="text.secondary" display="block">
-        {label}
-      </Typography>
-      <Typography variant="body2" color="text.disabled">
-        —
-      </Typography>
-    </Box>
-  );
-}
+import { useAdminRecords, formatAdminTime } from './use-admin-records';
 
 export function FactorAdminSchedulePanel() {
-  return (
-    <Box sx={{ maxWidth: 560 }}>
-      <Typography variant="h6" sx={{ mb: 2 }}>
-        定时调度配置
-      </Typography>
-      <Alert severity="info" icon={<Iconify icon="solar:info-circle-bold" />} sx={{ mb: 3 }}>
-        调度接口当前为占位能力，暂不提供真实配置数据。
-      </Alert>
-      <Stack
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-          gap: 2.5,
-        }}
+  const { data, error, refresh } = useAdminRecords(adminScheduleInfo);
+  if (error)
+    return (
+      <Alert
+        severity="error"
+        action={
+          <Button color="inherit" onClick={refresh}>
+            重试
+          </Button>
+        }
       >
-        <InfoRow label="Cron 表达式" />
-        <InfoRow label="调度启用" />
-        <InfoRow label="上次触发时间" />
-        <InfoRow label="下次触发时间" />
-        <InfoRow label="时区" />
-        <InfoRow label="错误信息" />
+        {error}
+      </Alert>
+    );
+  if (!data) return <Skeleton height={120} />;
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center">
+        <Typography variant="subtitle2">调度计划 · 北京时间</Typography>
+        <Button onClick={refresh}>刷新</Button>
       </Stack>
-    </Box>
+      {!data.items.length && <Alert severity="info">暂无调度计划</Alert>}
+      {data.items.map((item) => (
+        <Box key={item.id}>
+          <Typography variant="subtitle1">{item.name}</Typography>
+          <Typography variant="body2">
+            {item.enabled ? '启用' : '停用'} · Cron {item.cronExpression} · {item.timeZone}
+          </Typography>
+          <Typography variant="body2">
+            下次执行 {item.enabled ? formatAdminTime(item.nextRunAt) : '—'}
+          </Typography>
+          <Typography variant="body2">
+            上次执行 {formatAdminTime(item.lastRunAt)} ·{' '}
+            {item.lastStatus === 'SUCCEEDED'
+              ? '成功'
+              : item.lastStatus === 'FAILED'
+                ? '失败'
+                : '暂无记录'}
+          </Typography>
+          {item.lastError && <Alert severity="error">{item.lastError}</Alert>}
+        </Box>
+      ))}
+    </Stack>
   );
 }

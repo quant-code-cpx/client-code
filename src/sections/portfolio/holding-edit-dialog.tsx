@@ -11,6 +11,8 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
+import { parsePortfolioAmount } from './portfolio-amount';
+
 // ----------------------------------------------------------------------
 
 interface HoldingEditDialogProps {
@@ -41,19 +43,31 @@ export function HoldingEditDialog({
   }, [open, holding]);
 
   const handleSubmit = async () => {
-    const qty = parseInt(quantity, 10);
-    if (Number.isNaN(qty) || qty <= 0) {
-      setError('请输入有效的持仓数量');
+    const qty = Number(quantity);
+    if (
+      !/^\d+$/.test(quantity.trim()) ||
+      !Number.isSafeInteger(qty) ||
+      qty <= 0 ||
+      qty > 2_147_483_647
+    ) {
+      setError('持仓数量必须是正整数');
       return;
     }
-    const cost = parseFloat(avgCost);
-    if (Number.isNaN(cost) || cost <= 0) {
-      setError('请输入有效的平均成本');
+    const cost = parsePortfolioAmount(avgCost);
+    if (cost === null) {
+      setError('平均成本应为非负数，最多 4 位小数');
       return;
     }
-    if (!holding) return;
+    if (!holding?.id) {
+      setError('持仓标识缺失，请刷新组合后重试');
+      return;
+    }
     setError('');
-    await onConfirm({ holdingId: holding.id, quantity: qty, avgCost: cost });
+    try {
+      await onConfirm({ holdingId: holding.id, quantity: qty, avgCost: cost });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存持仓失败，请重试');
+    }
   };
 
   return (
@@ -79,7 +93,7 @@ export function HoldingEditDialog({
             type="number"
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
-            slotProps={{ htmlInput: { min: 1, step: 100 } }}
+            slotProps={{ htmlInput: { min: 1, step: 1 } }}
             disabled={submitting}
           />
           <TextField
@@ -87,7 +101,7 @@ export function HoldingEditDialog({
             type="number"
             value={avgCost}
             onChange={(e) => setAvgCost(e.target.value)}
-            slotProps={{ htmlInput: { min: 0.01, step: 0.01 } }}
+            slotProps={{ htmlInput: { min: 0, step: 0.0001 } }}
             disabled={submitting}
           />
         </Box>

@@ -192,12 +192,13 @@ describe('PatternView', () => {
     await screen.findByLabelText('价格序列（逗号或换行分隔）');
 
     const input = screen.getByLabelText('价格序列（逗号或换行分隔）');
-    await user.type(input, '10, 11, 12');
+    await user.click(input);
+    await user.paste('10, 11, 12');
     expect(screen.getByText('请至少输入 5 个价格点位（当前 3 个）。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '搜索相似形态' })).toBeDisabled();
 
     await user.clear(input);
-    await user.type(input, '10, 20, 30, 40, 50');
+    await user.paste('10, 20, 30, 40, 50');
     await user.click(screen.getByRole('button', { name: '搜索相似形态' }));
 
     expect(searchBySeries).toHaveBeenCalledWith(
@@ -212,6 +213,48 @@ describe('PatternView', () => {
       expect.any(AbortSignal)
     );
     expect(await screen.findByText('搜索超时')).toBeInTheDocument();
+  });
+
+  it('拒绝非法点、非有限点和超长序列', async () => {
+    const { user } = renderWithProviders(<PatternView />, {
+      initialEntries: ['/stock/pattern?mode=series'],
+    });
+    const input = await screen.findByLabelText('价格序列（逗号或换行分隔）');
+    for (const raw of ['1,2,x,3,4,5', '1,2,Infinity,4,5', Array(251).fill('1').join(',')]) {
+      await user.click(input);
+      await user.paste(raw);
+      expect(screen.getByText(/第 3 个点位不是有效数字|最多允许 250/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '搜索相似形态' })).toBeDisabled();
+      await user.clear(input);
+    }
+  });
+
+  it('修改提取条件后丢弃未完成的请求', async () => {
+    type Response = Awaited<ReturnType<typeof stockDetailApi.chart>>;
+    let resolve!: (data: Response) => void;
+    vi.mocked(stockDetailApi.chart).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      })
+    );
+    const { user } = renderWithProviders(<PatternView />, {
+      initialEntries: ['/stock/pattern?mode=series'],
+    });
+    for (const name of [
+      '从历史区段提取',
+      '选择平安银行',
+      '设置开始日期',
+      '设置结束日期',
+      '提取序列',
+      '设置开始日期',
+    ]) {
+      await user.click(await screen.findByRole('button', { name }));
+    }
+    await act(async () =>
+      resolve({ items: [1, 2, 3, 4, 5].map((close) => ({ close })) } as Response)
+    );
+    expect(screen.getByRole('button', { name: '搜索相似形态' })).toBeDisabled();
+    expect(screen.queryByText(/已提取序列/)).not.toBeInTheDocument();
   });
 
   it('从历史区段提取时使用真实行情 Body，并拒绝不足五个收盘价的结果', async () => {

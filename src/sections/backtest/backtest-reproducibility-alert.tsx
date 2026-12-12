@@ -40,7 +40,9 @@ export function BacktestReproducibilityAlert(props: BacktestReproducibilityAlert
   }));
   const hasCompleteVersions = versions.every((item) => Boolean(item.value));
   const manifest = props.reproducibilityManifest;
-  const flags = Array.from(new Set([...(props.qualityFlags ?? []), ...(manifest?.qualityFlags ?? [])]));
+  const flags = Array.from(
+    new Set([...(props.qualityFlags ?? []), ...(manifest?.qualityFlags ?? [])])
+  );
   const hasValidManifest =
     Boolean(manifest?.inputHash?.match(/^[a-f0-9]{64}$/)) &&
     Boolean(manifest?.universeSnapshots.length) &&

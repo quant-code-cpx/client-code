@@ -24,6 +24,10 @@ const commonRules = () => ({
     {
       paths: [
         {
+          name: '@mui/material',
+          message: 'Use direct MUI imports such as @mui/material/Box.',
+        },
+        {
           name: '@mui/x-date-pickers/DatePicker',
           message: 'Use DatePicker from src/components/date-picker.',
         },
@@ -214,6 +218,18 @@ export default [
   reactPlugin.configs.flat.recommended,
   customConfig,
   {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: [
+      'src/**/{__tests__,test,_mock,mocks,generated}/**',
+      'src/**/*.{test,spec}.{ts,tsx}',
+      'src/**/*.d.ts',
+      'src/**/generated.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 2,
+    },
+  },
+  {
     files: [
       'e2e/**/*.ts',
       'scripts/**/*.{mjs,cjs}',
@@ -237,7 +253,7 @@ export default [
   {
     files: ['src/components/date-picker/date-picker.tsx'],
     rules: {
-      'no-restricted-imports': 0,
+      'no-restricted-imports': [2, { paths: ['@mui/material'] }],
     },
   },
 ];

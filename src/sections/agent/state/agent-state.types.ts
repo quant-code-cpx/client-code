@@ -6,6 +6,8 @@ import type {
   AgentRunStatus,
 } from 'src/types/agent/generated';
 
+import type { ThinkingHistory } from '../lib/thinking-history';
+
 export type AgentConversationSummary = AgentResponse<'/agent/conversations/list'>['items'][number];
 export type AgentConversationDetail = AgentResponse<'/agent/conversations/detail'>;
 export type AgentMessageSnapshot =
@@ -75,6 +77,8 @@ export type AgentThinkingEvent = ExistingThinkingEvent;
 export function isAgentThinkingEvent(event: AgentRunEvent): event is AgentThinkingEvent {
   return (AGENT_THINKING_EVENT_TYPES as readonly string[]).includes(event.type);
 }
+
+export type AgentAnswerAction = 'CONTINUE' | 'REGENERATE';
 
 export type AgentMessageEntity = AgentMessageSnapshot & {
   conversationId: string;
@@ -195,6 +199,7 @@ export type AgentRunProjection = {
   status: AgentRunStatus;
   statusVersion: number;
   canCancel: boolean;
+  canRetry?: boolean;
   currentStep: AgentRunStatusSnapshot['currentStep'];
   latestEventSequence: number;
   latestPersistedEventSequence: number;
@@ -209,7 +214,7 @@ export type AgentRunProjection = {
   modelActivity?: AgentModelActivity;
   modelDiagnostics?: AgentModelDiagnostic[];
   toolActivities?: AgentToolActivity[];
-  thinkingEvents?: AgentThinkingEvent[];
+  thinkingEvents?: ThinkingHistory;
   draftPreview?: AgentDraftPreview;
   errorCode?: number | null;
   errorMessage?: string | null;
@@ -234,12 +239,18 @@ export type AgentListState = {
   generation: number;
   nextCursor: string | null;
   loadingMore: boolean;
+  failedAppend?: boolean;
 };
 
 export type AgentConversationLoadState = {
   detailStatus: AsyncStatus;
   messagesStatus: AsyncStatus;
-  error: string | null;
+  historyStatus: AsyncStatus;
+  detailError: string | null;
+  messagesError: string | null;
+  historyError: string | null;
+  retryConflict?: boolean;
+  failedRuns?: { runId: string; assistantMessageId: string }[];
   detailGeneration: number;
   messagesGeneration: number;
   nextBeforeMessageId: string | null;
@@ -291,7 +302,7 @@ export type AgentAction =
       generation: number;
       error: string;
     }
-  | { type: 'MESSAGES_REQUESTED'; conversationId: string; generation: number }
+  | { type: 'MESSAGES_REQUESTED'; mode?: 'prepend'; conversationId: string; generation: number }
   | {
       type: 'MESSAGES_SUCCEEDED';
       conversationId: string;
@@ -301,9 +312,12 @@ export type AgentAction =
       projection?: AgentMessageProjectionState;
       mode: 'replace' | 'prepend' | 'refresh';
       authoritative?: boolean;
+      discoverRuns?: boolean;
+      retryConflict?: boolean;
     }
   | {
       type: 'MESSAGES_FAILED';
+      mode?: 'prepend' | 'refresh';
       conversationId: string;
       generation: number;
       error: string;
@@ -378,6 +392,7 @@ export type AgentAction =
     }
   | { type: 'RUN_FINAL_SNAPSHOT_FAILED'; runId: string; error: string }
   | { type: 'RUN_CANCEL_REQUESTED'; runId: string }
+  | { type: 'RUN_CANCEL_FINISHED'; runId: string }
   | {
       type: 'RUN_CANCEL_RESOLVED';
       runId: string;
@@ -390,6 +405,7 @@ export type AgentAction =
 
 export type ComposerDraft = {
   schemaVersion: 1;
+  revision?: string;
   value: string;
   updatedAt: string;
 };

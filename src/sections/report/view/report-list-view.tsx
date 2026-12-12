@@ -2,7 +2,7 @@ import type { SyntheticEvent } from 'react';
 import type { AlertColor } from '@mui/material/Alert';
 import type { ReportType, ReportStatus, ReportListItem } from 'src/api/report';
 
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
@@ -14,7 +14,6 @@ import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import Switch from '@mui/material/Switch';
 import Tooltip from '@mui/material/Tooltip';
 import Snackbar from '@mui/material/Snackbar';
 import Collapse from '@mui/material/Collapse';
@@ -28,11 +27,11 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
-import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
+import { useAbsoluteUrl } from 'src/routes/hooks/use-absolute-url';
 
 import { fDateTime } from 'src/utils/format-time';
 
@@ -40,13 +39,12 @@ import { DashboardContent } from 'src/layouts/dashboard';
 import { listReports, deleteReport } from 'src/api/report';
 
 import { Iconify } from 'src/components/iconify';
+import { PageHeader } from 'src/components/page-header';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 
 import { formatFileSize } from '../utils/format-file-size';
 import { ReportScheduleList } from '../report-schedule-list';
 import { ReportGenerateDialog } from '../report-generate-dialog';
-import { paramsHash as computeHash } from '../utils/params-hash';
-import { ReportShareDialog } from '../components/report-share-dialog';
 import { ReportTypeChip, ReportStatusChip } from '../components/report-chips';
 
 const STATUS_FILTERS: { value: ReportStatus; label: string }[] = [
@@ -62,15 +60,19 @@ const initialSnackbar: SnackbarState = { open: false, message: '', severity: 'su
 
 export function ReportListView() {
   const router = useRouter();
+  const absoluteUrl = useAbsoluteUrl();
 
   const [currentTab, setCurrentTab] = useState('manual');
   const [filterType, setFilterType] = useState<ReportType | ''>('');
+  const [searchInput, setSearchInput] = useState('');
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<ReportStatus[]>([]);
-  const [groupBySeries, setGroupBySeries] = useState(false);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const searchPending = searchInput.trim() !== keyword;
+  const busy = loading || searchPending;
+  const filtered = Boolean(filterType || keyword || statusFilter.length);
   const [error, setError] = useState<string>('');
   const [items, setItems] = useState<ReportListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -79,8 +81,6 @@ export function ReportListView() {
 
   const [deleteTarget, setDeleteTarget] = useState<ReportListItem | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
-
-  const [shareTarget, setShareTarget] = useState<ReportListItem | null>(null);
 
   const [snackbar, setSnackbar] = useState<SnackbarState>(initialSnackbar);
 
@@ -93,62 +93,54 @@ export function ReportListView() {
     setSnackbar((s) => ({ ...s, open: false }));
   };
 
+  const applySearch = useCallback(() => {
+    setKeyword(searchInput.trim());
+    setPage(0);
+  }, [searchInput]);
+
+  useEffect(() => {
+    if (!searchPending) return undefined;
+    const timer = setTimeout(applySearch, 300);
+    return () => clearTimeout(timer);
+  }, [applySearch, searchPending]);
+
+  const requestId = useRef(0);
   const fetchList = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
     setError('');
     try {
       const result = await listReports({
         type: filterType || undefined,
+        keyword: keyword || undefined,
+        statuses: statusFilter.length ? statusFilter : undefined,
         page: page + 1,
         pageSize,
       });
+      if (id !== requestId.current) return;
+      const lastPage = Math.max(0, Math.ceil(result.total / pageSize) - 1);
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
       setItems(result.items);
       setTotal(result.total);
     } catch (err) {
+      if (id !== requestId.current) return;
       setError(err instanceof Error ? err.message : '加载失败，请稍后重试');
       setItems([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  }, [filterType, page, pageSize]);
+  }, [filterType, keyword, statusFilter, page, pageSize]);
 
   useEffect(() => {
-    fetchList();
-  }, [fetchList]);
-
-  // Client-side filter (keyword + status) + optional series grouping
-  const visibleItems = useMemo(() => {
-    let list = items;
-    const kw = keyword.trim().toLowerCase();
-    if (kw) {
-      list = list.filter(
-        (it) =>
-          it.title.toLowerCase().includes(kw) ||
-          it.id.toLowerCase().includes(kw) ||
-          (it.paramsHash ?? '').toLowerCase().includes(kw)
-      );
-    }
-    if (statusFilter.length > 0) {
-      list = list.filter((it) => statusFilter.includes(it.status));
-    }
-    if (groupBySeries) {
-      // Keep the most recent item per series key (paramsHash || type+title)
-      const seenKey = new Set<string>();
-      const result: ReportListItem[] = [];
-      const sorted = [...list].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-      for (const it of sorted) {
-        const key = it.paramsHash ?? computeHash({ type: it.type, title: it.title });
-        if (seenKey.has(key)) continue;
-        seenKey.add(key);
-        result.push(it);
-      }
-      return result;
-    }
-    return list;
-  }, [items, keyword, statusFilter, groupBySeries]);
+    if (!searchPending) void fetchList();
+    return () => {
+      requestId.current += 1;
+    };
+  }, [fetchList, searchPending]);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -157,7 +149,8 @@ export function ReportListView() {
       await deleteReport({ reportId: deleteTarget.id });
       setDeleteTarget(null);
       showSnackbar('已删除');
-      fetchList();
+      if (page > 0 && items.length === 1) setPage(page - 1);
+      else fetchList();
     } catch (err) {
       showSnackbar(err instanceof Error ? err.message : '删除失败', 'error');
     } finally {
@@ -166,7 +159,7 @@ export function ReportListView() {
   };
 
   const handleCopyLink = async (row: ReportListItem) => {
-    const url = `${window.location.origin}${paths.research.report.detail(row.id)}`;
+    const url = absoluteUrl(paths.research.report.detail(row.id));
     try {
       await navigator.clipboard.writeText(url);
       showSnackbar('链接已复制');
@@ -175,24 +168,36 @@ export function ReportListView() {
     }
   };
 
+  const clearFilters = () => {
+    setSearchInput('');
+    setKeyword('');
+    setFilterType('');
+    setStatusFilter([]);
+    setPage(0);
+  };
+
   const toggleStatus = (s: ReportStatus) => {
+    applySearch();
     setStatusFilter((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
   return (
     <DashboardContent>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Typography variant="h4">量化报告</Typography>
-        {currentTab === 'manual' && (
-          <Button
-            variant="contained"
-            startIcon={<Iconify icon="solar:add-circle-bold" />}
-            onClick={() => setGenerateDialogOpen(true)}
-          >
-            生成报告
-          </Button>
-        )}
-      </Box>
+      <PageHeader
+        title="量化报告"
+        sx={{ mb: 3 }}
+        action={
+          currentTab === 'manual' && (
+            <Button
+              variant="contained"
+              startIcon={<Iconify icon="solar:add-circle-bold" />}
+              onClick={() => setGenerateDialogOpen(true)}
+            >
+              生成报告
+            </Button>
+          )
+        }
+      />
 
       <Tabs value={currentTab} onChange={(_, val) => setCurrentTab(val)} sx={{ mb: 3 }}>
         <Tab label="手动报告" value="manual" />
@@ -210,11 +215,16 @@ export function ReportListView() {
             >
               <TextField
                 size="small"
-                placeholder="搜索标题 / ID / 参数指纹"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
+                label="搜索报告"
+                placeholder="标题 / ID"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) applySearch();
+                }}
                 sx={{ minWidth: 240 }}
                 slotProps={{
+                  htmlInput: { maxLength: 200 },
                   input: {
                     startAdornment: (
                       <Iconify
@@ -233,7 +243,7 @@ export function ReportListView() {
                 value={filterType}
                 onChange={(e) => {
                   setFilterType(e.target.value as ReportType | '');
-                  setPage(0);
+                  applySearch();
                 }}
                 sx={{ minWidth: 140 }}
               >
@@ -244,12 +254,16 @@ export function ReportListView() {
                 <MenuItem value="STRATEGY_RESEARCH">策略研究</MenuItem>
               </TextField>
 
+              <Typography variant="body2" color="text.secondary">
+                状态
+              </Typography>
               <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
                 {STATUS_FILTERS.map((s) => (
                   <Chip
                     key={s.value}
                     size="small"
                     label={s.label}
+                    aria-pressed={statusFilter.includes(s.value)}
                     color={statusFilter.includes(s.value) ? 'primary' : 'default'}
                     variant={statusFilter.includes(s.value) ? 'filled' : 'outlined'}
                     onClick={() => toggleStatus(s.value)}
@@ -257,25 +271,19 @@ export function ReportListView() {
                 ))}
               </Stack>
 
+              {(filtered || searchPending) && (
+                <Button size="small" onClick={clearFilters}>
+                  清空筛选
+                </Button>
+              )}
               <Box sx={{ flex: 1 }} />
 
-              <FormControlLabel
-                control={
-                  <Switch
-                    size="small"
-                    checked={groupBySeries}
-                    onChange={(e) => setGroupBySeries(e.target.checked)}
-                  />
-                }
-                label={
-                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                    按系列折叠
-                  </Typography>
-                }
-              />
+              <Typography variant="caption" color="text.secondary" role="status">
+                {busy ? '查询中…' : error ? '查询失败' : `共 ${total} 份报告`}
+              </Typography>
               <Tooltip title="刷新">
                 <span>
-                  <IconButton size="small" onClick={fetchList} disabled={loading} aria-label="刷新">
+                  <IconButton size="small" onClick={fetchList} disabled={busy} aria-label="刷新">
                     <Iconify icon="solar:refresh-bold" />
                   </IconButton>
                 </span>
@@ -283,7 +291,7 @@ export function ReportListView() {
             </Stack>
           </Card>
 
-          <Collapse in={!!error}>
+          <Collapse in={!!error && !busy}>
             <Alert
               severity="error"
               sx={{ mb: 2 }}
@@ -306,7 +314,6 @@ export function ReportListView() {
                     <TableCell>类型</TableCell>
                     <TableCell>格式</TableCell>
                     <TableCell>状态</TableCell>
-                    <TableCell>版本</TableCell>
                     <TableCell>文件大小</TableCell>
                     <TableCell>创建时间</TableCell>
                     <TableCell>完成时间</TableCell>
@@ -314,20 +321,22 @@ export function ReportListView() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {loading && items.length === 0 ? (
+                  {busy ? (
                     <TableRow>
-                      <TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                      <TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                         加载中…
                       </TableCell>
                     </TableRow>
-                  ) : visibleItems.length === 0 ? (
+                  ) : error ? null : items.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                        {items.length === 0 ? '暂无报告，点击"生成报告"开始' : '没有匹配的报告'}
+                      <TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                        {filtered
+                          ? '没有匹配的报告，请调整筛选条件'
+                          : '暂无报告，点击“生成报告”开始'}
                       </TableCell>
                     </TableRow>
                   ) : (
-                    visibleItems.map((row) => (
+                    items.map((row) => (
                       <TableRow key={row.id} hover>
                         <TableCell>
                           <Link
@@ -347,17 +356,6 @@ export function ReportListView() {
                         <TableCell>
                           <ReportStatusChip status={row.status} />
                         </TableCell>
-                        <TableCell>
-                          {row.version != null ? (
-                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                              v{row.version}
-                            </Typography>
-                          ) : (
-                            <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                              —
-                            </Typography>
-                          )}
-                        </TableCell>
                         <TableCell>{formatFileSize(row.fileSize)}</TableCell>
                         <TableCell>{fDateTime(row.createdAt)}</TableCell>
                         <TableCell>{row.completedAt ? fDateTime(row.completedAt) : '—'}</TableCell>
@@ -372,7 +370,7 @@ export function ReportListView() {
                                 <Iconify icon="solar:eye-bold" width={18} />
                               </IconButton>
                             </Tooltip>
-                            <Tooltip title="复制链接">
+                            <Tooltip title="复制链接（仅有权限的账号可查看）">
                               <IconButton
                                 size="small"
                                 aria-label="复制链接"
@@ -381,22 +379,9 @@ export function ReportListView() {
                                 <Iconify icon="solar:copy-bold" width={18} />
                               </IconButton>
                             </Tooltip>
-                            <Tooltip title="分享链接（未开放）">
-                              <IconButton
-                                size="small"
-                                aria-label="分享"
-                                onClick={() => setShareTarget(row)}
-                              >
-                                <Iconify icon="solar:share-bold" width={18} />
-                              </IconButton>
-                            </Tooltip>
                             <Tooltip title="重新生成能力未开放">
                               <span>
-                                <IconButton
-                                  size="small"
-                                  aria-label="重新生成（未开放）"
-                                  disabled
-                                >
+                                <IconButton size="small" aria-label="重新生成（未开放）" disabled>
                                   <Iconify icon="solar:refresh-bold" width={18} />
                                 </IconButton>
                               </span>
@@ -421,8 +406,13 @@ export function ReportListView() {
             </TableContainer>
             <TablePagination
               component="div"
-              count={total}
-              page={page}
+              count={busy ? -1 : total}
+              disabled={busy || Boolean(error)}
+              labelDisplayedRows={({ from, to, count }) =>
+                busy || error ? '' : `${from}–${to}，共 ${count} 条`
+              }
+              getItemAriaLabel={(type) => (type === 'next' ? '下一页' : '上一页')}
+              page={error ? 0 : page}
               rowsPerPage={pageSize}
               onPageChange={(_, newPage) => setPage(newPage)}
               onRowsPerPageChange={(e) => {
@@ -466,15 +456,6 @@ export function ReportListView() {
         confirmLabel="删除"
         confirmColor="error"
       />
-
-      {shareTarget && (
-        <ReportShareDialog
-          open={!!shareTarget}
-          reportId={shareTarget.id}
-          onClose={() => setShareTarget(null)}
-          onMessage={(msg, sev) => showSnackbar(msg, sev)}
-        />
-      )}
 
       <Snackbar
         open={snackbar.open}

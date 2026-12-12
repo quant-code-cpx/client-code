@@ -42,7 +42,11 @@ export function ResultActions({ onCopy, nextActions }: Props) {
       {hasNext && (
         <>
           <Tooltip title="带到下一步">
-            <IconButton size="small" onClick={(e) => setAnchorEl(e.currentTarget)} aria-label="带到下一步">
+            <IconButton
+              size="small"
+              onClick={(e) => setAnchorEl(e.currentTarget)}
+              aria-label="带到下一步"
+            >
               <Iconify icon="solar:arrow-right-bold" width={18} />
             </IconButton>
           </Tooltip>

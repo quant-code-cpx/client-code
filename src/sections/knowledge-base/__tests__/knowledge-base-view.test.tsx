@@ -1,8 +1,11 @@
 import { Route, Routes } from 'react-router';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 
+import * as markdown from 'src/components/markdown/markdown';
+
+import { knowledgeMajors } from '../content/knowledge-catalog';
 import { KnowledgeBaseView } from '../view/knowledge-base-view';
 
 function renderKnowledgeRoute(initialEntry: string) {
@@ -42,11 +45,11 @@ describe('KnowledgeBaseView', () => {
     expect(screen.getAllByText('已发布 12 / 12 个小专题').length).toBeGreaterThan(0);
   });
 
-  it('大专题首页只暴露已经发布的小专题', () => {
+  it('大专题首页只暴露已经发布的小专题', async () => {
     renderKnowledgeRoute('/knowledge/personal-finance');
 
     expect(
-      screen.getByRole('heading', { level: 1, name: '金钱、个人财务与投资生存线' })
+      await screen.findByRole('heading', { level: 1, name: '金钱、个人财务与投资生存线' })
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: '钱、收入与财富' })).toBeInTheDocument();
     expect(
@@ -72,6 +75,62 @@ describe('KnowledgeBaseView', () => {
       screen.getByRole('heading', { level: 3, name: '生命周期、社会保障与养老准备' })
     ).toBeInTheDocument();
     expect(screen.getByText('12 / 12')).toBeInTheDocument();
+  });
+
+  it('总览不预取专题目录，进入所选目录失败后允许重试', async () => {
+    const selected = vi.spyOn(knowledgeMajors[0], 'loadTopics').mockRejectedValueOnce(new Error());
+    const other = vi.spyOn(knowledgeMajors[1], 'loadTopics');
+    try {
+      const { user } = renderKnowledgeRoute('/knowledge');
+      expect(selected).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('link', { name: /金钱、个人财务与投资生存线/ }));
+      expect(await screen.findByText('专题目录加载失败')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '重试' }));
+      expect(
+        await screen.findByRole('heading', { level: 3, name: '钱、收入与财富' })
+      ).toBeInTheDocument();
+      expect(selected).toHaveBeenCalledTimes(2);
+      expect(other).not.toHaveBeenCalled();
+    } finally {
+      selected.mockRestore();
+      other.mockRestore();
+    }
+  });
+
+  it('滚动高亮只更新目录，不重新渲染整篇 Markdown', async () => {
+    let notify!: (target: Element) => void;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(
+          callback: (entries: Array<{ target: Element; isIntersecting: boolean }>) => void
+        ) {
+          notify = (target) => callback([{ target, isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const markdownSpy = vi.spyOn(markdown, 'Markdown');
+    try {
+      renderKnowledgeRoute('/knowledge/personal-finance/debt-personal-credit');
+      await screen.findByRole('heading', { level: 2, name: '消费债务' });
+      const points = document.querySelectorAll('article section[id]');
+      expect(points.length).toBeGreaterThan(2);
+      expect(markdownSpy).toHaveBeenCalled();
+      markdownSpy.mockClear();
+      for (const point of [points[1], points[2]]) {
+        act(() => notify(point));
+        expect(document.querySelector(`aside a[href="#${point.id}"]`)).toHaveAttribute(
+          'aria-current',
+          'location'
+        );
+      }
+      expect(markdownSpy).not.toHaveBeenCalled();
+    } finally {
+      markdownSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('01.5 页面渲染 16 个规划知识点和对应专业校对来源', async () => {
@@ -174,7 +233,7 @@ describe('KnowledgeBaseView', () => {
     renderKnowledgeRoute('/knowledge/personal-finance/not-published');
 
     expect(
-      screen.getByRole('heading', { level: 1, name: '未找到这个知识页面' })
+      await screen.findByRole('heading', { level: 1, name: '未找到这个知识页面' })
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText(/尚未完成专业校对和发布/)).toBeInTheDocument();

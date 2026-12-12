@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 import Collapse from '@mui/material/Collapse';
 import Skeleton from '@mui/material/Skeleton';
 import { useTheme } from '@mui/material/styles';
@@ -12,6 +13,7 @@ import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
 import { fmtTradeDate as fmtDate } from 'src/utils/format-time';
+import { yuanToYi, fFlowAxisYi, fSignedFlowYi } from 'src/utils/format-number';
 
 import { fetchSectorFlowTrend } from 'src/api/market';
 
@@ -19,14 +21,8 @@ import { Chart, useChart } from 'src/components/chart';
 
 // ----------------------------------------------------------------------
 
-/** 元 → 亿元（SectorFlowTrendItemDto 金额单位为元），缺失值保留为断点。 */
-function toYi(yuan: number | null): number | null {
-  return yuan == null ? null : +(yuan / 1e8).toFixed(2);
-}
-
-// ----------------------------------------------------------------------
-
 type Props = {
+  tradeDate?: string;
   tsCode: string;
   sectorName: string;
   contentType?: 'INDUSTRY' | 'CONCEPT' | 'REGION';
@@ -34,11 +30,21 @@ type Props = {
   open: boolean;
 };
 
-export function SectorFlowTrendChart({ tsCode, sectorName, contentType, days = 20, open }: Props) {
+export function SectorFlowTrendChart({
+  tsCode,
+  sectorName,
+  contentType,
+  days = 20,
+  open,
+  tradeDate,
+}: Props) {
   const theme = useTheme();
-  const [data, setData] = useState<SectorFlowTrendItem[]>([]);
+  const [data, setData] = useState<
+    Array<Omit<SectorFlowTrendItem, 'cumulativeNet'> & { cumulativeNet: number | null }>
+  >([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!open || !tsCode) return undefined;
@@ -46,10 +52,32 @@ export function SectorFlowTrendChart({ tsCode, sectorName, contentType, days = 2
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData([]);
 
-    fetchSectorFlowTrend({ ts_code: tsCode, content_type: contentType, days })
+    fetchSectorFlowTrend({
+      ts_code: tsCode,
+      content_type: contentType,
+      days: tradeDate ? 60 : days,
+    })
       .then((res) => {
-        if (!cancelled) setData(res?.data ?? []);
+        if (cancelled) return;
+        const rows = res?.data ?? [];
+        if (!tradeDate) {
+          setData(rows);
+          return;
+        }
+        const filtered = rows
+          .filter((row) => fmtDate(row.tradeDate, 'YYYYMMDD') <= tradeDate)
+          .slice(-days);
+        if (!filtered.length) setError('所选日期超出最近 60 个交易日的可用明细范围');
+        const base = filtered[0];
+        const prior = base && base.netAmount != null ? base.cumulativeNet - base.netAmount : null;
+        setData(
+          filtered.map((row) => ({
+            ...row,
+            cumulativeNet: prior == null ? null : row.cumulativeNet - prior,
+          }))
+        );
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : '加载板块资金趋势失败');
@@ -61,11 +89,11 @@ export function SectorFlowTrendChart({ tsCode, sectorName, contentType, days = 2
     return () => {
       cancelled = true;
     };
-  }, [tsCode, contentType, days, open]);
+  }, [tsCode, contentType, days, open, tradeDate, attempt]);
 
   const categories = data.map((d) => fmtDate(d.tradeDate));
-  const dailyNet = data.map((d) => toYi(d.netAmount));
-  const cumulativeNet = data.map((d) => toYi(d.cumulativeNet));
+  const dailyNet = data.map((d) => yuanToYi(d.netAmount));
+  const cumulativeNet = data.map((d) => yuanToYi(d.cumulativeNet));
 
   const chartOptions = useChart({
     chart: { type: 'line', stacked: false },
@@ -90,18 +118,18 @@ export function SectorFlowTrendChart({ tsCode, sectorName, contentType, days = 2
       {
         title: { text: '每日净流入(亿)' },
         labels: {
-          formatter: (v: number) => `${v.toFixed(1)}亿`,
+          formatter: fFlowAxisYi,
         },
       },
       {
         opposite: true,
         title: { text: '累计净流入(亿)' },
         labels: {
-          formatter: (v: number) => `${v.toFixed(1)}亿`,
+          formatter: fFlowAxisYi,
         },
       },
     ],
-    tooltip: { shared: true, intersect: false },
+    tooltip: { shared: true, intersect: false, y: { formatter: fSignedFlowYi } },
     legend: { show: true },
   });
 
@@ -119,7 +147,11 @@ export function SectorFlowTrendChart({ tsCode, sectorName, contentType, days = 2
           </Typography>
 
           {error && (
-            <Alert severity="error" sx={{ mb: 2 }}>
+            <Alert
+              severity="error"
+              action={<Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>}
+              sx={{ mb: 2 }}
+            >
               {error}
             </Alert>
           )}

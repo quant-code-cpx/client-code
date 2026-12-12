@@ -32,6 +32,7 @@ function result(items: IndexConstituentItem[]): IndexConstituentResult {
     tsCode: '000300.SH',
     name: '沪深300',
     tradeDate: '20260812',
+    dailyTradeDate: '20260813',
     totalCount: items.length,
     constituents: items,
   };
@@ -62,13 +63,11 @@ describe('IndexConstituentsTable', () => {
     const onDataLoaded = vi.fn();
     fetchIndexConstituents.mockResolvedValue(result(items));
 
-    renderWithProviders(
-      <IndexConstituentsTable tsCode="000300.SH" onDataLoaded={onDataLoaded} />
-    );
+    renderWithProviders(<IndexConstituentsTable tsCode="000300.SH" onDataLoaded={onDataLoaded} />);
 
     expect(fetchIndexConstituents).toHaveBeenCalledWith({ index_code: '000300.SH' });
     expect(await screen.findByText('贵州茅台')).toBeInTheDocument();
-    expect(screen.getByText(/2026-08-12/)).toBeInTheDocument();
+    expect(screen.getByText(/权重日 2026-08-12 · 行情日 2026-08-13/)).toBeInTheDocument();
     expect(screen.queryByText('20260812')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '600519.SH' })).toHaveAttribute(
       'href',

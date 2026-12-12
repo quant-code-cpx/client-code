@@ -42,6 +42,7 @@ type Props = {
   allFactors: FactorDef[];
   actionLog: ScreeningActionLogEntry[];
   canSavePreset: boolean;
+  subscriptionBlocked?: boolean;
   onClearSelection: () => void;
   onAddToWatchlist: () => void;
   onSavePreset: () => void;
@@ -65,6 +66,7 @@ export function ScreeningResultsWorkspace({
   allFactors,
   actionLog,
   canSavePreset,
+  subscriptionBlocked,
   onClearSelection,
   onAddToWatchlist,
   onSavePreset,
@@ -140,6 +142,9 @@ export function ScreeningResultsWorkspace({
       {result && (
         <ScreeningActionBar
           selectedCount={selected.size}
+          disabled={loading || isStale}
+          pageCount={new Set(result.items.map((item) => item.tsCode)).size}
+          subscriptionBlocked={subscriptionBlocked}
           totalCount={result.total}
           canSavePreset={canSavePreset}
           onClearSelection={onClearSelection}

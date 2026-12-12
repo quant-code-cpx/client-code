@@ -13,6 +13,8 @@ import CardContent from '@mui/material/CardContent';
 
 import { RouterLink } from 'src/routes/components';
 
+import { fmtTradeDate } from 'src/utils/format-time';
+
 import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
@@ -40,13 +42,7 @@ function formatYi(v: number | null | undefined): string {
 
 // ── Mini Sparkline (SVG) ─────────────────────────────────────────
 
-function MiniSparkline({
-  values,
-  positive,
-}: {
-  values: Array<number | null>;
-  positive: boolean;
-}) {
+function MiniSparkline({ values, positive }: { values: Array<number | null>; positive: boolean }) {
   const theme = useTheme();
   const color = positive ? theme.palette.error.main : theme.palette.success.main;
   const w = 80;
@@ -206,13 +202,18 @@ export function MarketHsgtMiniCard({ history, loading, error }: Props) {
           </Typography>
         ) : (
           <>
+            {fmtTradeDate(today.tradeDate, 'YYYYMMDD', '') >= '20240819' && (
+              <Typography color="text.secondary" variant="body2" sx={{ mb: 1 }}>
+                自 2024-08-19 起，北向日净买入不再披露。
+              </Typography>
+            )}
             {/* ── Total North ── */}
             <Box sx={{ mb: 2 }}>
               <Typography
                 variant="caption"
                 sx={{ color: 'text.secondary', display: 'block', mb: 0.5 }}
               >
-                合计北向（今日）
+                北向净买入 {today.tradeDate && fmtTradeDate(today.tradeDate)}
               </Typography>
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography

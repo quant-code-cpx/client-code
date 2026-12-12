@@ -55,7 +55,13 @@ function NetCell({ value, maxAbs, posColor, negColor }: NetCellProps) {
   const pct = value == null ? null : maxAbs > 0 ? (Math.abs(value) / maxAbs) * 100 : 0;
   const isPos = value != null && value > 0;
   const textColor =
-    value == null ? 'text.secondary' : value > 0 ? posColor : value < 0 ? negColor : 'text.secondary';
+    value == null
+      ? 'text.secondary'
+      : value > 0
+        ? posColor
+        : value < 0
+          ? negColor
+          : 'text.secondary';
   return (
     <TableCell align="right" sx={{ position: 'relative', py: 0.75 }}>
       {value != null && pct != null && (
@@ -97,18 +103,20 @@ type LatestTierRow = {
 };
 
 type Props = {
+  tradeDate?: string;
   open: boolean;
   tsCode: string;
   stockName: string;
   onClose: () => void;
 };
 
-export function StockFlowDetailDialog({ open, tsCode, stockName, onClose }: Props) {
+export function StockFlowDetailDialog({ open, tsCode, stockName, onClose, tradeDate }: Props) {
   const theme = useTheme();
   const router = useRouter();
   const [data, setData] = useState<StockFlowDetailItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!open || !tsCode) return undefined;
@@ -116,10 +124,21 @@ export function StockFlowDetailDialog({ open, tsCode, stockName, onClose }: Prop
     let cancelled = false;
     setLoading(true);
     setError('');
+    setData([]);
 
-    fetchStockFlowDetail({ ts_code: tsCode, days: 20 })
+    fetchStockFlowDetail({ ts_code: tsCode, days: tradeDate ? 60 : 20 })
       .then((res) => {
-        if (!cancelled) setData(res?.data ?? []);
+        if (cancelled) return;
+        const rows = res?.data ?? [];
+        if (!tradeDate) {
+          setData(rows);
+          return;
+        }
+        const filtered = rows
+          .filter((row) => fmtDate(row.tradeDate, 'YYYYMMDD') <= tradeDate)
+          .slice(-20);
+        if (!filtered.length) setError('所选日期超出最近 60 个交易日的可用明细范围');
+        setData(filtered);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : '加载个股资金明细失败');
@@ -131,7 +150,7 @@ export function StockFlowDetailDialog({ open, tsCode, stockName, onClose }: Prop
     return () => {
       cancelled = true;
     };
-  }, [open, tsCode]);
+  }, [open, tsCode, tradeDate, attempt]);
 
   const handleGoDetail = () => {
     onClose();
@@ -142,9 +161,7 @@ export function StockFlowDetailDialog({ open, tsCode, stockName, onClose }: Prop
   const tableRows = [...data].reverse();
 
   // 各档独立最大绝对值，用于比例条宽度计算
-  const maxElgAbs = maxKnownAbs(
-    data.map((d) => calculateNet(d.buyElgAmount, d.sellElgAmount))
-  );
+  const maxElgAbs = maxKnownAbs(data.map((d) => calculateNet(d.buyElgAmount, d.sellElgAmount)));
   const maxLgAbs = maxKnownAbs(data.map((d) => calculateNet(d.buyLgAmount, d.sellLgAmount)));
   const maxMdAbs = maxKnownAbs(data.map((d) => calculateNet(d.buyMdAmount, d.sellMdAmount)));
   const maxSmAbs = maxKnownAbs(data.map((d) => calculateNet(d.buySmAmount, d.sellSmAmount)));
@@ -216,7 +233,11 @@ export function StockFlowDetailDialog({ open, tsCode, stockName, onClose }: Prop
 
       <DialogContent sx={{ pt: 0 }}>
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert
+            severity="error"
+            action={<Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>}
+            sx={{ mb: 2 }}
+          >
             {error}
           </Alert>
         )}
@@ -359,7 +380,10 @@ export function StockFlowDetailDialog({ open, tsCode, stockName, onClose }: Prop
                       </Typography>
                       <Typography
                         variant="caption"
-                        sx={{ color: row.buy == null ? 'text.secondary' : 'error.main', fontWeight: 600 }}
+                        sx={{
+                          color: row.buy == null ? 'text.secondary' : 'error.main',
+                          fontWeight: 600,
+                        }}
                       >
                         {fmtWan(row.buy)}
                       </Typography>
@@ -391,10 +415,10 @@ export function StockFlowDetailDialog({ open, tsCode, stockName, onClose }: Prop
                             row.net == null
                               ? theme.palette.text.secondary
                               : row.net > 0
-                              ? theme.palette.error.main
-                              : row.net < 0
-                                ? theme.palette.success.main
-                                : theme.palette.text.secondary,
+                                ? theme.palette.error.main
+                                : row.net < 0
+                                  ? theme.palette.success.main
+                                  : theme.palette.text.secondary,
                         }}
                       >
                         {row.net == null ? '—' : `${row.net >= 0 ? '+' : ''}${fmtWan(row.net)}`}

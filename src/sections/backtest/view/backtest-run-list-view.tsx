@@ -1,6 +1,6 @@
-import type { BacktestRunListItem, BacktestRunListResponse } from 'src/api/backtest';
+import type { BacktestRunListItem } from 'src/api/backtest';
 
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -13,15 +13,19 @@ import { useRouter } from 'src/routes/hooks';
 import { RouterLink } from 'src/routes/components';
 
 import { DashboardContent } from 'src/layouts/dashboard';
+import { invalidateBacktestLists } from 'src/api/backtest-list';
 import { listRuns, cancelRun, getRunDetail } from 'src/api/backtest';
 
 import { Iconify } from 'src/components/iconify';
 
+import { useRunPage } from '../hooks/use-run-page';
+import { buildCopyState } from '../utils/copied-run';
 import { useBacktestRunWs } from '../hooks/use-backtest-run-ws';
 import { BacktestRunListTable } from '../backtest-run-list-table';
 import { BacktestRunListKpiBar } from '../backtest-run-list-kpi-bar';
 import { BacktestRunListToolbar } from '../backtest-run-list-toolbar';
 import { BacktestRunListBulkBar } from '../backtest-run-list-bulk-bar';
+import { COMPARISON_COUNT_HINT, isComparisonSelection } from '../utils/comparison-selection';
 import {
   toRunListQuery,
   isInvalidDateRange,
@@ -36,32 +40,13 @@ type SnackbarState = {
   severity: 'success' | 'info' | 'warning' | 'error';
 };
 
-function buildCopyState(detail: Awaited<ReturnType<typeof getRunDetail>>) {
-  return {
-    templateId: detail.strategyType,
-    strategyType: detail.strategyType,
-    name: detail.name ? `${detail.name}（复制）` : '复制回测任务',
-    startDate: detail.startDate,
-    endDate: detail.endDate,
-    benchmarkTsCode: detail.benchmarkTsCode,
-    universe: detail.universe,
-    initialCapital: detail.initialCapital,
-    rebalanceFrequency: detail.rebalanceFrequency,
-    priceMode: detail.priceMode,
-    strategyConfig: detail.strategyConfig,
-  };
-}
-
 export function BacktestRunListView() {
   const router = useRouter();
   const { state, setFilter, setPage, setPageSize, setSort, clearFilters } =
     useBacktestRunListState();
   const { filter, page, pageSize, sort, highlightRunId } = state;
 
-  const [result, setResult] = useState<BacktestRunListResponse | null>(null);
   const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const [snackbar, setSnackbar] = useState<SnackbarState>({
     open: false,
     message: '',
@@ -69,8 +54,20 @@ export function BacktestRunListView() {
   });
 
   const invalidDateRange = isInvalidDateRange(filter);
-  const query = useMemo(() => toRunListQuery(state), [state]);
-  const queryKey = useMemo(() => JSON.stringify(query), [query]);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const data = await listRuns(toRunListQuery(state), signal);
+      return { ...data, sampledAt: Date.now() };
+    },
+    [state]
+  );
+  const { result, displayPage, loading, error, refresh, patchData } = useRunPage(load, {
+    page,
+    pageSize,
+    onPageChange: setPage,
+    enabled: !invalidDateRange,
+    errorMessage: '获取回测列表失败',
+  });
 
   const showSnackbar = useCallback(
     (message: string, severity: SnackbarState['severity'] = 'info') => {
@@ -79,40 +76,30 @@ export function BacktestRunListView() {
     []
   );
 
-  const patchRun = useCallback((runId: string, patch: Partial<BacktestRunListItem>) => {
-    setResult((prev) => {
-      if (!prev) return prev;
-      return {
+  const patchRun = useCallback(
+    (runId: string, patch: Partial<BacktestRunListItem>) => {
+      invalidateBacktestLists();
+      const sampledAt = Date.now();
+      patchData((prev) => ({
         ...prev,
+        sampledAt,
         items: prev.items.map((item) => (item.runId === runId ? { ...item, ...patch } : item)),
-      };
-    });
-  }, []);
+      }));
+    },
+    [patchData]
+  );
 
-  const fetchRuns = useCallback(async () => {
-    if (invalidDateRange) return;
-
-    setLoading(true);
-    setError('');
-    try {
-      const data = await listRuns(query);
-      setResult(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '获取回测列表失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [invalidDateRange, query]);
-
+  const cancelling = result?.items.some((item) => item.status === 'CANCEL_REQUESTED');
   useEffect(() => {
-    fetchRuns();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryKey, invalidDateRange]);
+    if (!cancelling || invalidDateRange || loading) return undefined;
+    const timer = window.setTimeout(refresh, 5000);
+    return () => window.clearTimeout(timer);
+  }, [cancelling, invalidDateRange, loading, refresh]);
 
   useBacktestRunWs({
     items: result?.items ?? [],
     onPatch: patchRun,
-    onRefresh: fetchRuns,
+    onRefresh: refresh,
     disabled: invalidDateRange,
   });
 
@@ -123,6 +110,7 @@ export function BacktestRunListView() {
   const handleCopy = async (item: BacktestRunListItem) => {
     try {
       const detail = await getRunDetail(item.runId);
+      if (!detail) throw new Error('未找到回测任务，无法复制');
       router.push('/backtest', { state: buildCopyState(detail) });
     } catch (err) {
       showSnackbar(err instanceof Error ? err.message : '复制重跑参数加载失败', 'error');
@@ -131,10 +119,10 @@ export function BacktestRunListView() {
 
   const handleCancel = async (item: BacktestRunListItem) => {
     try {
-      await cancelRun(item.runId);
-      patchRun(item.runId, { status: 'CANCELLED', progress: item.progress });
-      showSnackbar('任务已取消', 'success');
-      fetchRuns();
+      const { status } = await cancelRun(item.runId);
+      if (status === 'CANCELLED') showSnackbar('任务已取消', 'success');
+      else showSnackbar('已提交取消请求，请等待任务停止', 'info');
+      refresh();
     } catch (err) {
       showSnackbar(err instanceof Error ? err.message : '取消任务失败', 'error');
     }
@@ -154,8 +142,11 @@ export function BacktestRunListView() {
   };
 
   const handleAddComparison = () => {
+    if (!isComparisonSelection(selectedRunIds)) {
+      showSnackbar(COMPARISON_COUNT_HINT, 'warning');
+      return;
+    }
     router.push('/backtest/comparison/create', { state: { sourceRunIds: selectedRunIds } });
-    showSnackbar('已带入选中 runId；对比页预填待后续联动增强', 'info');
   };
 
   const handleFailedReasonClick = (code: string) => {
@@ -166,7 +157,9 @@ export function BacktestRunListView() {
     <DashboardContent>
       <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
         <Box sx={{ flexGrow: 1 }}>
-          <Typography variant="h4">回测历史</Typography>
+          <Typography component="h1" variant="h4">
+            回测历史
+          </Typography>
           <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
             追踪任务状态、快速定位失败原因，并把高价值回测沉淀到对比和报告流程。
           </Typography>
@@ -186,11 +179,10 @@ export function BacktestRunListView() {
           severity="error"
           sx={{ mb: 3 }}
           action={
-            <Button color="inherit" size="small" onClick={fetchRuns}>
+            <Button color="inherit" size="small" onClick={refresh}>
               重试
             </Button>
           }
-          onClose={() => setError('')}
         >
           {error}
         </Alert>
@@ -199,6 +191,7 @@ export function BacktestRunListView() {
       <Box sx={{ mb: 3 }}>
         <BacktestRunListKpiBar
           items={result?.items ?? []}
+          sampledAt={result?.sampledAt ?? 0}
           total={result?.total ?? 0}
           loading={loading}
           onFailedReasonClick={handleFailedReasonClick}
@@ -210,7 +203,7 @@ export function BacktestRunListView() {
           filter={filter}
           onFilterChange={setFilter}
           onClearFilters={clearFilters}
-          onRefresh={fetchRuns}
+          onRefresh={refresh}
           loading={loading}
         />
 
@@ -225,8 +218,9 @@ export function BacktestRunListView() {
 
         <BacktestRunListTable
           items={result?.items ?? []}
+          sampledAt={result?.sampledAt ?? 0}
           total={result?.total ?? 0}
-          page={page}
+          page={displayPage}
           pageSize={pageSize}
           loading={loading}
           sort={sort}

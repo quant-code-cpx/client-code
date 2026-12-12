@@ -10,9 +10,9 @@ import { FactorAdminKpiRow } from '../factor-admin-kpi-row';
 import { FactorAdminJobsTable } from '../factor-admin-jobs-table';
 import { FactorAdminAuditTable } from '../factor-admin-audit-table';
 import { FactorAdminStatusTable } from '../factor-admin-status-table';
-import { formatBackfillSuccess } from '../factor-admin-backfill-form';
 import { FactorAdminSchedulePanel } from '../factor-admin-schedule-panel';
 import { FactorAdminBulkActionBar } from '../factor-admin-bulk-action-bar';
+import { formatBackfillSuccess, FactorAdminBackfillForm } from '../factor-admin-backfill-form';
 import {
   applyAdminFilters,
   FactorAdminFilterBar,
@@ -202,7 +202,8 @@ describe('factor admin v3 hard gates', () => {
     });
   });
 
-  it('F-BUG-10: synchronous precompute/backfill feedback uses real statistics only', () => {
+  it('仅在预计算和回补完成后展示可用的统计数据', () => {
+    expect(formatPrecomputeSuccess(null)).toBe('预计算请求成功，暂无统计数据');
     const precomputeMessage = formatPrecomputeSuccess({
       tradeDate: '20260807',
       factorsProcessed: 8,
@@ -223,16 +224,78 @@ describe('factor admin v3 hard gates', () => {
     expect(`${precomputeMessage}${backfillMessage}`).not.toMatch(/Job|任务 ID|排队|进度/);
   });
 
-  it('F-BUG-11: schedule and audit placeholders never manufacture business data', () => {
-    renderWithProviders(
+  it('复用排队回补任务，进度查询失败后仅重查该任务，完成后才显示统计', async () => {
+    const post = vi.mocked(apiClient.post);
+    post.mockRejectedValueOnce(new Error('暂时不可用')).mockResolvedValueOnce({
+      jobId: 'job-3',
+      status: 'COMPLETED',
+      progress: 100,
+      result: { datesProcessed: 2, datesSkipped: 0, totalRows: 1234 },
+    });
+    const { user } = renderWithProviders(
+      <FactorAdminBackfillForm
+        statusItems={[]}
+        receipt={{ jobId: 'job-3', status: 'QUEUED', deduplicated: true }}
+      />
+    );
+    expect(await screen.findByText(/进度查询失败.*暂时不可用/)).toBeInTheDocument();
+    expect(screen.getByText(/复用已有回补任务.*job-3/)).toBeInTheDocument();
+    expect(screen.queryByText(/回补完成/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(
+      await screen.findByText(/回补完成.*处理 2 个交易日，跳过 0 个，写入 1,234 行/)
+    ).toBeInTheDocument();
+    expect(post.mock.calls).toEqual([
+      ['/api/factor/admin/backfill/status', { jobId: 'job-3' }],
+      ['/api/factor/admin/backfill/status', { jobId: 'job-3' }],
+    ]);
+  });
+
+  it('调度和审计请求真实记录，失败后提供重试', async () => {
+    const post = vi.mocked(apiClient.post);
+    post
+      .mockResolvedValueOnce({
+        items: [
+          {
+            name: '每日预计算',
+            id: 'daily',
+            enabled: true,
+            cronExpression: '0 6 * * 1-5',
+            timeZone: 'Asia/Shanghai',
+            lastRunAt: null,
+            lastStatus: null,
+            nextRunAt: '2026-09-01T06:00:00+08:00',
+          },
+        ],
+        total: 1,
+      })
+      .mockRejectedValueOnce(new Error('请求失败'))
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 'row',
+            action: 'BACKFILL',
+            source: 'ADMIN_API',
+            operator: '测试管理员',
+            factorNames: ['roe'],
+            createdAt: '2026-09-01T00:00:00Z',
+            success: true,
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      });
+    const { user } = renderWithProviders(
       <>
         <FactorAdminSchedulePanel />
         <FactorAdminAuditTable />
       </>
     );
-
-    expect(screen.getByText('调度接口当前为占位能力，暂不提供真实配置数据。')).toBeInTheDocument();
-    expect(screen.getByText('审计日志接口当前为占位能力，筛选与刷新暂不可用。')).toBeInTheDocument();
-    expect(screen.getByText('暂无可用审计记录')).toBeInTheDocument();
+    expect(await screen.findByText('每日预计算')).toBeInTheDocument();
+    expect(await screen.findByText('请求失败')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('测试管理员')).toBeInTheDocument();
+    expect(post).toHaveBeenLastCalledWith('/api/factor/admin/audit', { page: 1, pageSize: 20 });
   });
 });

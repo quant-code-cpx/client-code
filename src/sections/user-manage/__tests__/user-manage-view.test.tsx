@@ -8,6 +8,7 @@ import type {
 
 import { act, screen, within, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 const api = vi.hoisted(() => ({
@@ -43,7 +44,7 @@ const EMPTY_RESULT: UserListResult = { items: [], total: 0, page: 1, pageSize: 2
 beforeEach(() => {
   vi.clearAllMocks();
   api.list.mockResolvedValue(EMPTY_RESULT);
-  api.stats.mockResolvedValue({ total: 0, todayNew: 0, active30d: 0, deactivated: 0, locked: 0 });
+  api.stats.mockResolvedValue({ total: 0, todayNew: 0, active30d: 0, deactivated: 0 });
   api.updateStatus.mockResolvedValue(undefined);
   api.getAuditLogs.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
 });
@@ -63,8 +64,7 @@ describe('UserManageView 核心行为', () => {
     api.list.mockReturnValueOnce(pending.promise);
 
     const { container } = renderView({
-      path:
-        '/admin/user-manage?page=2&pageSize=50&account=%20alice%20&status=LOCKED&role=USER&includeDeleted=1&createdFrom=2026-08-01&createdTo=2026-08-13&sortBy=account&sortOrder=asc',
+      path: '/admin/user-manage?page=2&pageSize=50&account=%20alice%20&status=LOCKED&role=USER&includeDeleted=1&createdFrom=2026-08-01&createdTo=2026-08-13&sortBy=account&sortOrder=asc',
     });
 
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
@@ -74,10 +74,6 @@ describe('UserManageView 核心行为', () => {
       account: 'alice',
       status: undefined,
       role: 'USER',
-      lockedOnly: true,
-      includeDeleted: true,
-      createdFrom: '2026-08-01',
-      createdTo: '2026-08-13',
       sortBy: 'account',
       sortOrder: 'asc',
     });
@@ -100,7 +96,7 @@ describe('UserManageView 核心行为', () => {
     const { user } = renderView();
 
     expect(await screen.findByText('用户列表暂不可用')).toBeInTheDocument();
-    expect(screen.getByText('暂无数据')).toBeInTheDocument();
+    expect(screen.queryByText('暂无数据')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '重试' }));
 
@@ -109,15 +105,73 @@ describe('UserManageView 核心行为', () => {
     expect(screen.queryByText('用户列表暂不可用')).not.toBeInTheDocument();
   });
 
-  it('点击状态 KPI 更新筛选并以 ACTIVE 重新请求第一页', async () => {
+  it('统计失败时可单独重试，不影响用户列表', async () => {
+    api.stats.mockRejectedValueOnce(new Error('统计不可用'));
+    const { user } = renderView();
+    expect(await screen.findByText('用户统计暂不可用')).toBeInTheDocument();
+    expect(await screen.findByText('暂无数据')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('30日活跃')).toBeInTheDocument();
+    expect(api.stats).toHaveBeenCalledTimes(2);
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('仅展示服务端可用统计，不提供无法还原人群的筛选', async () => {
     const { user } = renderView({ path: '/admin/user-manage?page=3' });
 
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
     await screen.findByText('30日活跃');
-    await user.click(screen.getByRole('button', { name: /30日活跃/ }));
+    expect(screen.queryByRole('button', { name: /30日活跃/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('已锁定')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '角色' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('注册开始')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /已禁用/ }));
 
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
-    expect(api.list.mock.calls[1][0]).toMatchObject({ page: 1, status: 'ACTIVE' });
+    expect(api.list.mock.calls[1][0]).toMatchObject({ page: 1, status: 'DEACTIVATED' });
+  });
+
+  it('旧排序不发送非法字段，已删除仍可直接查询', async () => {
+    renderView({ path: '/admin/user-manage?sortBy=status&sortOrder=asc&status=DELETED' });
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+    expect(api.list.mock.calls[0][0]).toMatchObject({
+      sortBy: undefined,
+      sortOrder: undefined,
+      status: 'DELETED',
+    });
+  });
+
+  it('审计查询失败可重试，今日覆盖上海时间全天', async () => {
+    api.getAuditLogs.mockRejectedValueOnce(new Error('日志服务不可用'));
+    const { user } = renderView({ path: '/admin/user-manage?tab=audit' });
+    expect(await screen.findByText('日志服务不可用')).toBeInTheDocument();
+    expect(screen.queryByText('暂无审计日志记录')).not.toBeInTheDocument();
+    expect(screen.queryByText('结果')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('暂无审计日志记录')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '今日' }));
+    await user.click(screen.getByRole('button', { name: '查询' }));
+    const body = api.getAuditLogs.mock.calls.at(-1)?.[0];
+    expect(new Date(body.endDate).getTime() - new Date(body.startDate).getTime()).toBe(86_399_999);
+    expect(new Date(body.startDate).toISOString()).toMatch(/T16:00:00.000Z$/);
+  });
+
+  it.each([
+    ['7日', '2026-12-26'],
+    ['30日', '2026-12-03'],
+  ])('审计快捷日期 %s 按上海时间跨年取整天', async (label, startDate) => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-31T16:01:00Z'));
+    try {
+      const { user } = renderView({ path: '/admin/user-manage?tab=audit' });
+      await user.click(await screen.findByRole('button', { name: label }));
+      await user.click(screen.getByRole('button', { name: '查询' }));
+      expect(api.getAuditLogs.mock.calls.at(-1)?.[0]).toMatchObject({
+        startDate: startDate + 'T00:00:00.000+08:00',
+        endDate: '2027-01-01T23:59:59.999+08:00',
+      });
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('管理员禁用 USER 时提交准确 Body，确认成功后刷新列表', async () => {
@@ -141,7 +195,9 @@ describe('UserManageView 核心行为', () => {
 
   it('核心动作失败保留确认框并展示错误，允许再次确认', async () => {
     api.list.mockResolvedValue({ items: [userRow()], total: 1, page: 1, pageSize: 20 });
-    api.updateStatus.mockRejectedValueOnce(new Error('状态更新失败')).mockResolvedValueOnce(undefined);
+    api.updateStatus
+      .mockRejectedValueOnce(new Error('状态更新失败'))
+      .mockResolvedValueOnce(undefined);
 
     const { user } = renderView();
     await screen.findByText('target_user');
@@ -154,7 +210,9 @@ describe('UserManageView 核心行为', () => {
 
     await user.click(within(dialog).getByRole('button', { name: '禁用' }));
     await waitFor(() => expect(api.updateStatus).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '禁用账号' })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '禁用账号' })).not.toBeInTheDocument()
+    );
   });
 });
 
@@ -193,14 +251,4 @@ function userRow(overrides: Partial<UserManageItem> = {}): UserManageItem {
     watchlistLimit: 20,
     ...overrides,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((promiseResolve, promiseReject) => {
-    resolve = promiseResolve;
-    reject = promiseReject;
-  });
-  return { promise, resolve, reject };
 }

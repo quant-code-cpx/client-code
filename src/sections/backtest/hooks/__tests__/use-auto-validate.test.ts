@@ -4,6 +4,7 @@ import type { ValidateBacktestRunQuery, ValidateBacktestRunResponse } from 'src/
 
 import { act, renderHook } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { validateRun } from 'src/api/backtest';
 
 import { useAutoValidate } from '../use-auto-validate';
@@ -20,6 +21,32 @@ describe('useAutoValidate', () => {
 
     await expect(result.current.validateNow()).resolves.toBeNull();
     expect(validateRun).not.toHaveBeenCalled();
+  });
+
+  it('同为自定义股票池，替换代码后旧校验失效且下一次校验发送新代码', async () => {
+    vi.mocked(validateRun).mockResolvedValue(validation(220));
+    const { result, rerender } = renderHook(
+      ({ codes }) =>
+        useAutoValidate({
+          query: { ...query(), universe: 'CUSTOM', customUniverseTsCodes: codes },
+          enabled: true,
+          debounceMs: 60000,
+        }),
+      { initialProps: { codes: ['600519.SH'] } }
+    );
+    await act(async () => {
+      await result.current.validateNow();
+    });
+    expect(result.current.validationStale).toBe(false);
+    rerender({ codes: ['000001.SZ'] });
+    expect(result.current.validationStale).toBe(true);
+    await act(async () => {
+      await result.current.validateNow();
+    });
+    expect(validateRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ universe: 'CUSTOM', customUniverseTsCodes: ['000001.SZ'] })
+    );
+    expect(result.current.validationStale).toBe(false);
   });
 
   it('并发校验只提交最后一次结果，旧响应不能覆盖新状态', async () => {
@@ -105,14 +132,4 @@ function validation(tradingDays: number): ValidateBacktestRunResponse {
       latestAvailableDate: '20251231',
     },
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
 }

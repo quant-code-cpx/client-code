@@ -1,11 +1,12 @@
 import type { ResearchNote } from 'src/api/research-note';
 
+import { useLocation } from 'react-router';
 import { act, screen, within, waitFor } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 import { listNotes, getUserTags } from 'src/api/research-note';
 
-import { ResearchNoteListView } from '../view/research-note-list-view';
+import { noteCreatedRange, ResearchNoteListView } from '../view/research-note-list-view';
 
 const push = vi.hoisted(() => vi.fn());
 
@@ -42,7 +43,94 @@ beforeEach(() => {
   vi.mocked(listNotes).mockResolvedValue(emptyResult());
 });
 
+function CurrentSearch() {
+  return <output data-testid="current-url">{useLocation().search}</output>;
+}
+
 describe('ResearchNoteListView', () => {
+  it.each(['', '-1', '0.5', 'NaN', '99999999999999999999'])(
+    '无效页码 %s 和非法选项只请求一次默认条件',
+    async (raw) => {
+      renderWithProviders(
+        <>
+          <ResearchNoteListView />
+          <CurrentSearch />
+        </>,
+        { initialEntries: [`/research/notes?page=${raw}&sortBy=invalid&dateRange=bad`] }
+      );
+      await screen.findByText('还没有研究笔记');
+      expect(listNotes).toHaveBeenCalledTimes(1);
+      expect(listNotes).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 1, sortBy: 'updatedAt' })
+      );
+      expect(screen.getByTestId('current-url')).toHaveTextContent(/^$/);
+    }
+  );
+
+  it.each([0, 1, 13])('过期的笔记链接自动校正末页，总数 %s 时不循环', async (total) => {
+    const lastPage = Math.max(1, Math.ceil(total / 12));
+    vi.mocked(listNotes)
+      .mockResolvedValueOnce({ ...emptyResult(), total, page: 3 })
+      .mockResolvedValueOnce({
+        ...emptyResult(),
+        total,
+        page: lastPage,
+        notes: total ? [note] : [],
+      });
+    renderWithProviders(
+      <>
+        <ResearchNoteListView />
+        <CurrentSearch />
+      </>,
+      { initialEntries: ['/research/notes?keyword=alpha&sortBy=createdAt&page=3'] }
+    );
+    expect(
+      await screen.findByText(total ? note.title : '没有符合当前条件的笔记')
+    ).toBeInTheDocument();
+    expect(listNotes).toHaveBeenCalledTimes(2);
+    expect(listNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: lastPage, sortBy: 'createdAt', keyword: 'alpha' })
+    );
+    const url = new URLSearchParams(screen.getByTestId('current-url').textContent ?? '');
+    expect(url.get('page')).toBe(lastPage === 1 ? null : String(lastPage));
+    expect(url.get('keyword')).toBe('alpha');
+  });
+
+  it.each([
+    ['today', '20260101'],
+    ['7d', '20251226'],
+    ['30d', '20251203'],
+    ['month', '20260101'],
+  ] as const)('按 UTC 计算跨年的创建日期区间 %s', (key, since) => {
+    expect(noteCreatedRange(key, new Date('2026-01-01T18:00:00.000Z'))).toEqual({
+      since,
+      until: '20260101',
+    });
+  });
+
+  it('输入防抖和回车只发一次，旧结果及错误不会覆盖新搜索', async () => {
+    let rejectOld!: (error: Error) => void;
+    vi.mocked(listNotes)
+      .mockResolvedValueOnce(emptyResult())
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          rejectOld = reject;
+        })
+      )
+      .mockResolvedValueOnce({ notes: [note], total: 1, page: 1, pageSize: 12 });
+    const { user } = renderWithProviders(<ResearchNoteListView />);
+    await screen.findByText('还没有研究笔记');
+    const search = screen.getByPlaceholderText(/搜索标题/);
+    await user.type(search, 'a{Enter}');
+    await user.type(search, 'bc{Enter}{Enter}');
+    expect(await screen.findByText(note.title)).toBeInTheDocument();
+    await act(async () => rejectOld(new Error('旧错误')));
+    expect(screen.queryByText('旧错误')).not.toBeInTheDocument();
+    expect(screen.getByText(note.title)).toBeInTheDocument();
+    expect(listNotes).toHaveBeenCalledTimes(3);
+    expect(listNotes).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: 'abc' }));
+  });
+
   it('从 URL 恢复完整筛选 Body，并渲染卡片内容与分页', async () => {
     vi.mocked(listNotes).mockResolvedValue({ notes: [note], total: 25, page: 2, pageSize: 12 });
 
@@ -61,7 +149,7 @@ describe('ResearchNoteListView', () => {
         keyword: 'alpha',
         sortBy: 'createdAt',
         sortOrder: 'desc',
-        dateRange: '7d',
+        ...noteCreatedRange('7d'),
         pinnedOnly: true,
         hasStock: true,
       })
@@ -110,12 +198,14 @@ describe('ResearchNoteListView', () => {
 
     expect(await screen.findByText('银行事件复盘')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Go to page 2' }));
-    await waitFor(() => expect(listNotes).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
+    await waitFor(() =>
+      expect(listNotes).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+    );
 
     await user.click(screen.getByText('今天'));
     await waitFor(() =>
       expect(listNotes).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 1, dateRange: 'today' })
+        expect.objectContaining({ page: 1, ...noteCreatedRange('today') })
       )
     );
   });
@@ -154,14 +244,17 @@ describe('ResearchNoteListView', () => {
     expect(push).toHaveBeenLastCalledWith('/research/notes/new');
   });
 
-  it('兼容 v2 标签对象并把标签提供给筛选器', async () => {
+  it('列表筛选保留含英文逗号的单标签', async () => {
     vi.mocked(getUserTags).mockResolvedValue({
-      tags: [{ tag: '宏观', count: 3 }, { tag: '政策', count: 2 }] as unknown as string[],
+      tags: ['宏观,政策'],
     });
     const { user } = renderWithProviders(<ResearchNoteListView />);
     await screen.findByText('还没有研究笔记');
 
     await user.click(screen.getByPlaceholderText('标签筛选'));
-    expect(await screen.findByRole('option', { name: '宏观' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: '宏观,政策' }));
+    await waitFor(() =>
+      expect(listNotes).toHaveBeenLastCalledWith(expect.objectContaining({ tags: ['宏观,政策'] }))
+    );
   });
 });

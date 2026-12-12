@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -16,11 +16,9 @@ import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 
+import { loadCursorPages } from '../lib/load-cursor-pages';
 import { NotificationChannelEditorDialog } from './notification-channel-editor-dialog';
-import {
-  type NotificationChannel,
-  type NotificationDelivery,
-} from './notification-channel-model';
+import { type NotificationChannel, type NotificationDelivery } from './notification-channel-model';
 import {
   NotificationChannelsPanel,
   NotificationDeliveriesPanel,
@@ -43,26 +41,70 @@ export function NotificationChannelSettings({ open, onClose }: NotificationChann
   const [deleting, setDeleting] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
+  const [deliveryCursor, setDeliveryCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
+    setLoadingMore(false);
+    setDeliveryError(null);
     setLoading(true);
     setError(null);
     try {
       const [channelResponse, deliveryResponse] = await Promise.all([
-        agentApi.listNotificationChannels({ cursor: null, limit: 100 }),
-        agentApi.listNotificationDeliveries({ cursor: null, limit: 100 }),
+        loadCursorPages<NotificationChannel>(
+          (cursor) => agentApi.listNotificationChannels({ cursor, limit: 100 }, signal),
+          (item) => item.channelId,
+          signal
+        ),
+        agentApi.listNotificationDeliveries({ cursor: null, limit: 100 }, signal),
       ]);
-      setChannels(channelResponse.items);
+      if (signal.aborted) return;
+      setChannels(channelResponse);
       setDeliveries(deliveryResponse.items);
+      setDeliveryCursor(deliveryResponse.nextCursor ?? null);
     } catch (caught) {
+      if (signal.aborted) return;
       setError(caught instanceof Error ? caught.message : '加载通知设置失败');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (open) void load();
+    return () => request.current?.abort();
   }, [load, open]);
+
+  const loadOlderDeliveries = async () => {
+    const signal = request.current?.signal;
+    if (!signal || signal.aborted || !deliveryCursor || loadingMore) return;
+    setLoadingMore(true);
+    setDeliveryError(null);
+    try {
+      const result = await agentApi.listNotificationDeliveries(
+        { cursor: deliveryCursor, limit: 100 },
+        signal
+      );
+      if (signal.aborted) return;
+      if (result.nextCursor === deliveryCursor) throw new Error('分页游标异常，请重试');
+      setDeliveries((current) => {
+        const ids = new Set(current.map((item) => item.deliveryId));
+        return [...current, ...result.items.filter((item) => !ids.has(item.deliveryId))];
+      });
+      setDeliveryCursor(result.nextCursor ?? null);
+    } catch (caught) {
+      if (!signal.aborted)
+        setDeliveryError(caught instanceof Error ? caught.message : '加载投递历史失败');
+    } finally {
+      if (!signal.aborted) setLoadingMore(false);
+    }
+  };
 
   const handleSaved = useCallback((saved: NotificationChannel) => {
     setChannels((current) => {
@@ -191,6 +233,7 @@ export function NotificationChannelSettings({ open, onClose }: NotificationChann
           <Button
             variant="contained"
             startIcon={<Iconify icon="solar:add-circle-bold" width={18} />}
+            disabled={loading}
             onClick={() => setEditorChannel(null)}
           >
             添加通知渠道
@@ -236,11 +279,19 @@ export function NotificationChannelSettings({ open, onClose }: NotificationChann
                   onEnabledChange={handleEnabled}
                   onTest={handleTest}
                 />
-                <NotificationDeliveriesPanel
-                  deliveries={deliveries}
-                  retryingId={retryingId}
-                  onRetry={handleRetry}
-                />
+                <Box sx={{ minWidth: 0 }}>
+                  <NotificationDeliveriesPanel
+                    deliveries={deliveries}
+                    retryingId={retryingId}
+                    onRetry={handleRetry}
+                  />
+                  {deliveryError ? <Alert severity="error">{deliveryError}</Alert> : null}
+                  {deliveryCursor ? (
+                    <Button fullWidth loading={loadingMore} onClick={loadOlderDeliveries}>
+                      {deliveryError ? '重试加载投递记录' : '加载更早的投递记录'}
+                    </Button>
+                  ) : null}
+                </Box>
               </>
             )}
           </Box>

@@ -53,7 +53,9 @@ export function PortfolioDetailHeader({
       >
         <Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-            <Typography variant="h4">{portfolio.name}</Typography>
+            <Typography component="h1" variant="h4">
+              {portfolio.name}
+            </Typography>
             <Label color="info" variant="soft">
               研究模式
             </Label>

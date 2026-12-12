@@ -1,4 +1,9 @@
-import type { PrecomputeStatusItem, AdminBackfillResponse } from 'src/api/factor';
+import type {
+  AdminBackfillJob,
+  AdminBackfillResult,
+  PrecomputeStatusItem,
+  AdminBackfillResponse,
+} from 'src/api/factor';
 
 import dayjs from 'dayjs';
 import { useState, useEffect } from 'react';
@@ -19,7 +24,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
-import { adminBackfill } from 'src/api/factor';
+import { adminBackfill, getBackfillJob } from 'src/api/factor';
 
 import { Iconify } from 'src/components/iconify';
 import { DatePicker } from 'src/components/date-picker';
@@ -43,7 +48,7 @@ function diffDays(start: string, end: string): number {
   return Math.abs((b.getTime() - a.getTime()) / 86400000);
 }
 
-export function formatBackfillSuccess(response: AdminBackfillResponse): string {
+export function formatBackfillSuccess(response: AdminBackfillResult): string {
   return `回补完成：处理 ${response.datesProcessed} 个交易日，跳过 ${response.datesSkipped} 个，写入 ${response.totalRows.toLocaleString()} 行`;
 }
 
@@ -54,7 +59,7 @@ type Props = {
   statusItems: PrecomputeStatusItem[];
   /** Pre-selected factor names injected from the status tab via "回补" bulk action. */
   injectedFactorNames?: string[];
-  /** Called after the synchronous backfill returns its processing statistics. */
+  receipt?: AdminBackfillResponse | null;
   onSubmitted?: (response: AdminBackfillResponse) => void;
 };
 
@@ -62,6 +67,7 @@ export function FactorAdminBackfillForm({
   statusItems,
   injectedFactorNames = [],
   onSubmitted,
+  receipt,
 }: Props) {
   const [selectedFactors, setSelectedFactors] = useState<string[]>([]);
   const [startDate, setStartDate] = useState('');
@@ -71,7 +77,38 @@ export function FactorAdminBackfillForm({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [submitted, setSubmitted] = useState<AdminBackfillResponse | null>(null);
+  const current = receipt ?? submitted;
+  const [job, setJob] = useState<AdminBackfillJob | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [queryError, setQueryError] = useState('');
+  const busy =
+    !!current &&
+    (!job ||
+      job.jobId !== current.jobId ||
+      ['QUEUED', 'RUNNING', 'CANCEL_REQUESTED'].includes(job.status));
+  useEffect(() => {
+    if (!current) return undefined;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const update = async () => {
+      try {
+        const state = await getBackfillJob(current.jobId);
+        if (!active) return;
+        setJob(state);
+        if (['QUEUED', 'RUNNING', 'CANCEL_REQUESTED'].includes(state.status))
+          timer = setTimeout(update, 3000);
+      } catch (err) {
+        if (active) setQueryError(err instanceof Error ? err.message : '任务进度查询失败');
+      }
+    };
+    setQueryError('');
+    void update();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [current, refresh]);
 
   // Inject from parent (bulk action)
   useEffect(() => {
@@ -87,6 +124,7 @@ export function FactorAdminBackfillForm({
 
   const validateForm = (): string => {
     if (selectedFactors.length === 0) return '请至少选择一个因子';
+    if (selectedFactors.length > 100) return '单次最多选择 100 个因子';
     if (!startDate) return '请选择起始日期';
     if (!endDate) return '请选择结束日期';
     if (startDate > endDate) return '起始日期不能晚于结束日期';
@@ -107,7 +145,7 @@ export function FactorAdminBackfillForm({
     setConfirmOpen(false);
     setLoading(true);
     setError('');
-    setSuccess('');
+
     try {
       const res = await adminBackfill({
         factorNames: selectedFactors,
@@ -115,7 +153,8 @@ export function FactorAdminBackfillForm({
         endDate: formatToTradeDate(endDate),
         skipExisting,
       });
-      setSuccess(formatBackfillSuccess(res));
+      setJob(null);
+      setSubmitted(res);
       onSubmitted?.(res);
     } catch {
       setError('提交失败，请稍后重试');
@@ -176,23 +215,54 @@ export function FactorAdminBackfillForm({
             control={
               <Switch checked={skipExisting} onChange={(e) => setSkipExisting(e.target.checked)} />
             }
-            label="跳过已有数据（skipExisting）"
+            label="跳过已有数据"
           />
         </Tooltip>
 
         {/* Messages */}
         {error && <Alert severity="error">{error}</Alert>}
-        {success && <Alert severity="success">{success}</Alert>}
+        {current && (
+          <Alert severity="info">
+            {current.deduplicated ? '复用已有回补任务' : '已提交回补任务'} · {current.jobId}
+            {busy &&
+              job &&
+              job.jobId === current.jobId &&
+              ` · ${job.status === 'CANCEL_REQUESTED' ? '取消中' : job.status === 'QUEUED' ? '排队中' : '执行中'} ${job.progress}%`}
+          </Alert>
+        )}
+        {queryError && (
+          <Alert
+            severity="warning"
+            action={
+              <Button color="inherit" onClick={() => setRefresh((r) => r + 1)}>
+                重试
+              </Button>
+            }
+          >
+            进度查询失败 · {queryError}
+          </Alert>
+        )}
+        {job?.status === 'COMPLETED' && (
+          <Alert severity="success">
+            {job.result && Number.isFinite(job.result.totalRows)
+              ? formatBackfillSuccess(job.result)
+              : '回补已完成，暂无统计数据'}
+          </Alert>
+        )}
+        {job?.status === 'FAILED' && (
+          <Alert severity="error">回补执行失败 · {job.failedReason || '未提供失败原因'}</Alert>
+        )}
+        {job?.status === 'CANCELLED' && <Alert severity="info">回补任务已取消</Alert>}
 
         {/* Submit */}
         <Box>
           <Button
             variant="contained"
-            disabled={loading}
+            disabled={loading || busy}
             onClick={handleSubmitClick}
             startIcon={<Iconify icon="solar:history-bold" />}
           >
-        {loading ? '执行中…' : '执行历史回补'}
+            {loading ? '执行中…' : '执行历史回补'}
           </Button>
         </Box>
       </Stack>

@@ -36,7 +36,7 @@ export function BacktestDetailHeader({
     <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5 }}>
-          <Typography variant="h5" sx={{ fontWeight: 700 }}>
+          <Typography component="h1" variant="h5" sx={{ fontWeight: 700 }}>
             {detail.name ?? '回测详情'}
           </Typography>
           <Label color={STATUS_COLOR[detail.status] ?? 'default'} variant="soft">

@@ -1,13 +1,13 @@
-import type { HsgtTrendItem } from 'src/api/market';
+import type { HsgtFlowHistoryItem } from 'src/api/market';
 
+import dayjs from 'dayjs';
 import { useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
-import Tab from '@mui/material/Tab';
 import Card from '@mui/material/Card';
-import Tabs from '@mui/material/Tabs';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
@@ -16,7 +16,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { fmtTradeDate as fmtDate } from 'src/utils/format-time';
 
-import { fetchHsgtTrend } from 'src/api/market';
+import { fetchHsgtFlow, fetchHsgtTrend } from 'src/api/market';
 
 import { Chart, useChart } from 'src/components/chart';
 
@@ -38,11 +38,11 @@ function toYi(v: number | null | undefined): number | null {
 
 // ----------------------------------------------------------------------
 
-export function HsgtTrendChart() {
+export function HsgtTrendChart({ tradeDate }: { tradeDate?: string }) {
   const [period, setPeriod] = useState<Period>('3m');
-  const [tabIndex, setTabIndex] = useState(0); // 0=北向, 1=南向
+  const [attempt, setAttempt] = useState(0);
   const [viewMode, setViewMode] = useState<'total' | 'split'>('total');
-  const [data, setData] = useState<HsgtTrendItem[]>([]);
+  const [data, setData] = useState<HsgtFlowHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -51,9 +51,28 @@ export function HsgtTrendChart() {
     setLoading(true);
     setError('');
 
-    fetchHsgtTrend({ period })
-      .then((res) => {
-        if (!cancelled) setData(res?.data ?? []);
+    setData([]);
+    // 趋势接口仅支持最新日。历史查询按日历区间从支持截止日的港通明细中截取。
+    const start = dayjs(tradeDate).subtract(
+      Number(period.slice(0, -1)),
+      period.endsWith('y') ? 'year' : 'month'
+    );
+    const request = tradeDate
+      ? fetchHsgtFlow({
+          trade_date: tradeDate,
+          days: Math.min(365, dayjs(tradeDate).diff(start, 'day') + 1),
+        }).then((res) => res?.history ?? [])
+      : fetchHsgtTrend({ period }).then((res) => res?.data ?? []);
+    request
+      .then((rows) => {
+        if (!cancelled)
+          setData(
+            rows.filter((row) => {
+              if (!row.tradeDate) return false;
+              const date = fmtDate(row.tradeDate, 'YYYYMMDD');
+              return !tradeDate || (date >= start.format('YYYYMMDD') && date <= tradeDate);
+            })
+          );
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : '加载沪深港通趋势失败');
@@ -65,28 +84,17 @@ export function HsgtTrendChart() {
     return () => {
       cancelled = true;
     };
-  }, [period]);
+  }, [period, tradeDate, attempt]);
 
-  const categories = data.map((d) => fmtDate(d.tradeDate));
-  const isNorth = tabIndex === 0;
-
-  // 合计：单条柱
-  const totalValues = data.map((d) => toYi(isNorth ? d.northMoney : d.southMoney));
-
-  // 通道拆分：沪股通+深股通（北向），港股通沪+港股通深（南向）
-  const channelA = data.map((d) => toYi(isNorth ? d.hgt : d.ggtSs));
-  const channelB = data.map((d) => toYi(isNorth ? d.sgt : d.ggtSz));
-  const channelALabel = isNorth ? '沪股通' : '港股通(沪)';
-  const channelBLabel = isNorth ? '深股通' : '港股通(深)';
+  const categories = data.map((d) => fmtDate(d.tradeDate ?? ''));
+  const channelA = data.map((d) => toYi(d.hgt));
+  const channelB = data.map((d) => toYi(d.sgt));
+  const channelALabel = '沪股通';
+  const channelBLabel = '深股通';
 
   const totalSeries = [
-    {
-      name: `${isNorth ? '北向' : '南向'}成交额`,
-      type: 'column' as const,
-      data: totalValues,
-    },
+    { name: '北向净买入', type: 'column' as const, data: data.map((d) => toYi(d.northMoney)) },
   ];
-
   const splitSeries = [
     { name: channelALabel, type: 'column' as const, data: channelA },
     { name: channelBLabel, type: 'column' as const, data: channelB },
@@ -104,7 +112,7 @@ export function HsgtTrendChart() {
     xaxis: { categories, labels: { rotate: -30 } },
     yaxis: [
       {
-        title: { text: '每日成交额(亿)' },
+        title: { text: '每日净买入（亿元）' },
         labels: { formatter: (v: number) => `${v.toFixed(0)}亿` },
       },
     ],
@@ -123,6 +131,7 @@ export function HsgtTrendChart() {
   });
 
   const activeSeries = viewMode === 'split' ? splitSeries : totalSeries;
+  const hasValues = activeSeries.some((s) => s.data.some((value) => value != null));
   const activeOptions = viewMode === 'split' ? splitOptions : totalOptions;
 
   return (
@@ -135,7 +144,7 @@ export function HsgtTrendChart() {
           spacing={1}
           sx={{ mb: 2 }}
         >
-          <Typography variant="h6">沪深港通成交额趋势</Typography>
+          <Typography variant="h6">北向净买入趋势</Typography>
 
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             <ToggleButtonGroup
@@ -167,30 +176,33 @@ export function HsgtTrendChart() {
           </Stack>
         </Stack>
 
-        <Tabs value={tabIndex} onChange={(_, v) => setTabIndex(v)} sx={{ mb: 2 }}>
-          <Tab label="北向资金" />
-          <Tab label="南向资金" />
-        </Tabs>
-
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            action={<Button onClick={() => setAttempt((x) => x + 1)}>重试</Button>}
+          >
             {error}
           </Alert>
         )}
 
         {loading ? (
           <Skeleton variant="rectangular" height={320} />
-        ) : data.length === 0 ? (
+        ) : error ? null : !hasValues ? (
           <Box
             sx={{
-              height: 320,
+              minHeight: 120,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               color: 'text.secondary',
             }}
           >
-            <Typography variant="body2">暂无数据</Typography>
+            <Typography variant="body2">
+              {(categories.at(-1) ?? '') >= '2024-08-19'
+                ? '所选区间无可用北向净买入数据，2024-08-19 起不再披露。'
+                : '暂无数据'}
+            </Typography>
           </Box>
         ) : (
           <Chart type="bar" series={activeSeries} options={activeOptions} sx={{ height: 320 }} />

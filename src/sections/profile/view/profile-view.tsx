@@ -4,12 +4,14 @@ import { useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 
 import { fDateTime } from 'src/utils/format-time';
+import { formatQuota } from 'src/utils/format-quota';
 
 import { useAuth } from 'src/auth';
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -17,6 +19,7 @@ import { ROLE_LABEL, STATUS_LABEL } from 'src/api/user-manage';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
+import { PageHeader } from 'src/components/page-header';
 
 import { ProfileEditDialog } from '../profile-edit-dialog';
 import { ChangePasswordDialog } from '../change-password-dialog';
@@ -36,16 +39,44 @@ function InfoRow({ icon, label, value }: { icon: IconifyName; label: string; val
 }
 
 export function ProfileView() {
-  const { userProfile } = useAuth();
+  const { userProfile, loadProfile } = useAuth();
+  const [retrying, setRetrying] = useState(false);
 
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
+  if (!userProfile) {
+    return (
+      <DashboardContent>
+        <PageHeader title="个人资料" sx={{ mb: 5 }} />
+        <Alert
+          severity="error"
+          action={
+            <Button
+              color="inherit"
+              loading={retrying}
+              onClick={async () => {
+                setRetrying(true);
+                try {
+                  await loadProfile();
+                } finally {
+                  setRetrying(false);
+                }
+              }}
+            >
+              重试
+            </Button>
+          }
+        >
+          个人资料加载失败，请重试
+        </Alert>
+      </DashboardContent>
+    );
+  }
+
   return (
     <DashboardContent>
-      <Box sx={{ mb: 5 }}>
-        <Typography variant="h4">个人资料</Typography>
-      </Box>
+      <PageHeader title="个人资料" sx={{ mb: 5 }} />
 
       <Card sx={{ p: 3, maxWidth: 720 }}>
         {/* 头像 + 基本信息区 */}
@@ -84,12 +115,12 @@ export function ProfileView() {
           <InfoRow
             icon="solar:test-tube-bold"
             label="回测配额"
-            value={String(userProfile?.backtestQuota ?? 0)}
+            value={formatQuota(userProfile.backtestQuota)}
           />
           <InfoRow
             icon="solar:star-bold"
             label="自选股上限"
-            value={String(userProfile?.watchlistLimit ?? 0)}
+            value={formatQuota(userProfile.watchlistLimit)}
           />
           <InfoRow
             icon="solar:calendar-bold"

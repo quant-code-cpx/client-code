@@ -10,6 +10,8 @@ import dayjs from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
+import { parseListPage, parseListOption, parseListPageSize } from 'src/utils/list-params';
+
 import { alertApi } from 'src/api/alert';
 import { getSocket } from 'src/lib/socket';
 
@@ -53,27 +55,33 @@ const SORT_BY_VALUES: AnomalySortBy[] = ['strength', 'value', 'scannedAt', 'tsCo
 function parseFromQuery(sp: URLSearchParams): AnomalyFilterState {
   const trade = sp.get('tradeDate') ?? '';
   const tradeDate =
-    trade && /^\d{4}-\d{2}-\d{2}$/.test(trade) && dayjs(trade, 'YYYY-MM-DD').isValid() ? trade : '';
+    trade && /^\d{4}-\d{2}-\d{2}$/.test(trade) && dayjs(trade).format('YYYY-MM-DD') === trade
+      ? trade
+      : '';
 
   const typesParam = sp.get('types') ?? '';
   const types = typesParam
     .split(',')
     .filter((t): t is AnomalyType => (ALL_TYPES as string[]).includes(t));
 
-  const scopeParam = (sp.get('scope') ?? 'ALL') as AnomalyScope;
-  const scope: AnomalyScope = ['ALL', 'WATCHLIST', 'PORTFOLIO'].includes(scopeParam)
-    ? scopeParam
-    : 'ALL';
-
-  const sortByParam = (sp.get('sortBy') ?? 'strength') as AnomalySortBy;
-  const sortBy: AnomalySortBy = SORT_BY_VALUES.includes(sortByParam) ? sortByParam : 'strength';
-
-  const sortOrderParam = sp.get('sortOrder');
-  const sortOrder: 'asc' | 'desc' = sortOrderParam === 'asc' ? 'asc' : 'desc';
-
-  const pageIndex = Math.max(0, Math.trunc(Number(sp.get('page') ?? 0)));
-  const pageSizeRaw = Math.trunc(Number(sp.get('pageSize') ?? 20));
-  const pageSize = ANOMALY_PAGE_SIZE_OPTIONS.includes(pageSizeRaw) ? pageSizeRaw : 20;
+  const scope = parseListOption<AnomalyScope>(
+    sp.get('scope'),
+    ['ALL', 'WATCHLIST', 'PORTFOLIO'],
+    DEFAULT_FILTER.scope
+  );
+  const sortBy = parseListOption(sp.get('sortBy'), SORT_BY_VALUES, DEFAULT_FILTER.sortBy);
+  const sortOrder = parseListOption(
+    sp.get('sortOrder'),
+    ['asc', 'desc'] as const,
+    DEFAULT_FILTER.sortOrder
+  );
+  // 旧链接 page 为零基索引，请求转换为一基后仍须是安全整数。
+  const pageIndex = parseListPage(sp.get('page'), 0, Number.MAX_SAFE_INTEGER - 1);
+  const pageSize = parseListPageSize(
+    sp.get('pageSize'),
+    ANOMALY_PAGE_SIZE_OPTIONS,
+    DEFAULT_FILTER.pageSize
+  );
 
   return {
     tradeDate,
@@ -148,7 +156,11 @@ export type UseAnomalyMonitorState = {
 
 export function useAnomalyMonitorState(): UseAnomalyMonitorState {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [filter, setFilterState] = useState<AnomalyFilterState>(() => parseFromQuery(searchParams));
+  const queryKey = useMemo(
+    () => serializeToQuery(parseFromQuery(searchParams)).toString(),
+    [searchParams]
+  );
+  const filter = useMemo(() => parseFromQuery(new URLSearchParams(queryKey)), [queryKey]);
   const [data, setData] = useState<AnomalyListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -160,24 +172,9 @@ export function useAnomalyMonitorState(): UseAnomalyMonitorState {
   const [reloadKey, setReloadKey] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
-  const writeQuery = useCallback(
-    (next: AnomalyFilterState) => {
-      const nextSp = serializeToQuery(next);
-      setSearchParams(nextSp, { replace: true });
-    },
-    [setSearchParams]
-  );
-
-  // 同步 URL → state（用户使用浏览器前后退）
   useEffect(() => {
-    const next = parseFromQuery(searchParams);
-    setFilterState((prev) => (sameFilter(prev, next) ? prev : next));
-  }, [searchParams]);
-
-  // 同步 state → URL（在 render 外部更新，避免 setState-during-render 警告）
-  useEffect(() => {
-    writeQuery(filter);
-  }, [filter, writeQuery]);
+    if (searchParams.toString() !== queryKey) setSearchParams(queryKey, { replace: true });
+  }, [queryKey, searchParams, setSearchParams]);
 
   // 拉取数据
   useEffect(() => {
@@ -239,9 +236,9 @@ export function useAnomalyMonitorState(): UseAnomalyMonitorState {
     };
   }, []);
 
-  const setFilter = useCallback((patch: Partial<AnomalyFilterState>) => {
-    setFilterState((prev) => {
-      const merged: AnomalyFilterState = { ...prev, ...patch };
+  const setFilter = useCallback(
+    (patch: Partial<AnomalyFilterState>) => {
+      const merged: AnomalyFilterState = { ...filter, ...patch };
       // 任何筛选维度改变（除翻页/页大小本身）都重置到第 0 页
       const resetPage =
         patch.tradeDate !== undefined ||
@@ -253,13 +250,18 @@ export function useAnomalyMonitorState(): UseAnomalyMonitorState {
         patch.sortBy !== undefined ||
         patch.sortOrder !== undefined ||
         patch.pageSize !== undefined;
-      return resetPage ? { ...merged, pageIndex: 0 } : merged;
-    });
-  }, []);
+      setSearchParams(serializeToQuery(resetPage ? { ...merged, pageIndex: 0 } : merged), {
+        replace: true,
+      });
+    },
+    [filter, setSearchParams]
+  );
 
   const resetFilter = useCallback(() => {
-    setFilterState((prev) => ({ ...DEFAULT_FILTER, tradeDate: prev.tradeDate }));
-  }, []);
+    setSearchParams(serializeToQuery({ ...DEFAULT_FILTER, tradeDate: filter.tradeDate }), {
+      replace: true,
+    });
+  }, [filter.tradeDate, setSearchParams]);
 
   const refetch = useCallback(() => setReloadKey((k) => k + 1), []);
 
@@ -291,21 +293,5 @@ export function useAnomalyMonitorState(): UseAnomalyMonitorState {
       scanFeedback,
       dismissScanFeedback,
     ]
-  );
-}
-
-function sameFilter(a: AnomalyFilterState, b: AnomalyFilterState): boolean {
-  return (
-    a.tradeDate === b.tradeDate &&
-    a.keyword === b.keyword &&
-    a.scope === b.scope &&
-    a.isNewOnly === b.isNewOnly &&
-    a.multiTypeOnly === b.multiTypeOnly &&
-    a.sortBy === b.sortBy &&
-    a.sortOrder === b.sortOrder &&
-    a.pageIndex === b.pageIndex &&
-    a.pageSize === b.pageSize &&
-    a.types.length === b.types.length &&
-    a.types.every((t, i) => t === b.types[i])
   );
 }

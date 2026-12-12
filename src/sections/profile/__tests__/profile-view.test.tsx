@@ -10,13 +10,15 @@ import { ProfileView } from '../view/profile-view';
 const auth = vi.hoisted(() => ({
   userProfile: null as UserProfile | null,
   loadProfile: vi.fn(),
+  signOut: vi.fn(),
 }));
 
 vi.mock('src/auth', () => ({
   useAuth: () => auth,
 }));
 
-vi.mock('src/api/user-manage', () => ({
+vi.mock('src/api/user-manage', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   ROLE_LABEL: {
     SUPER_ADMIN: '超级管理员',
     ADMIN: '管理员',
@@ -58,6 +60,8 @@ describe('ProfileView', () => {
   it('正常展示账号资料、角色状态与配额', () => {
     renderWithProviders(<ProfileView />);
 
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: '个人资料', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '量化研究员' })).toBeInTheDocument();
     expect(screen.getByText('researcher')).toBeInTheDocument();
     expect(screen.getByText('管理员')).toBeInTheDocument();
@@ -68,16 +72,35 @@ describe('ProfileView', () => {
     expect(screen.getByText('88')).toBeInTheDocument();
   });
 
-  it('资料未加载时安全展示空值状态', () => {
+  it('资料未加载时不伪造零配额并可重试', async () => {
     auth.userProfile = null;
-    renderWithProviders(<ProfileView />);
+    const { user } = renderWithProviders(<ProfileView />);
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(auth.loadProfile).toHaveBeenCalledTimes(1);
+  });
 
-    expect(screen.getByRole('heading', { name: '—' })).toBeInTheDocument();
-    expect(screen.getAllByText('未设置')).toHaveLength(2);
-    expect(screen.getAllByText('0')).toHaveLength(2);
+  it('无限额显示不限', () => {
+    auth.userProfile = { ...profile, backtestQuota: -1, watchlistLimit: -1 };
+    renderWithProviders(<ProfileView />);
+    expect(screen.getAllByText('不限')).toHaveLength(2);
+  });
+
+  it('未设置邮箱时可以修改昵称，清空微信号发送 null', async () => {
+    auth.userProfile = { ...profile, email: null };
+    const { user } = renderWithProviders(<ProfileView />);
+    await user.click(screen.getByRole('button', { name: '修改资料' }));
+    await user.clear(screen.getByLabelText('昵称'));
+    await user.type(screen.getByLabelText('昵称'), '新昵称');
+    await user.clear(screen.getByLabelText('微信号'));
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(userManageApi.updateProfile).toHaveBeenCalledWith({ nickname: '新昵称', wechat: null });
   });
 
   it('修改资料预填当前值，提交准确 Body、刷新资料并展示成功态', async () => {
+    auth.loadProfile.mockImplementationOnce(async () => {
+      auth.userProfile = { ...profile, nickname: '新昵称' };
+    });
     const { user } = renderWithProviders(<ProfileView />);
     await user.click(screen.getByRole('button', { name: '修改资料' }));
 
@@ -169,7 +192,7 @@ describe('ProfileView', () => {
       oldPassword: 'oldPassword',
       newPassword: 'newPassword',
     });
-    expect(await screen.findByText('密码已修改')).toBeInTheDocument();
+    await waitFor(() => expect(auth.signOut).toHaveBeenCalledWith('password-changed'));
   });
 
   it('修改密码失败显示服务端错误', async () => {

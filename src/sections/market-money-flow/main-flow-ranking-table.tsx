@@ -9,6 +9,7 @@ import Grid from '@mui/material/Grid';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -56,32 +57,12 @@ function flowColor(value: number | null): 'error.main' | 'success.main' | 'text.
   return 'text.secondary';
 }
 
-// 本地排序辅助：对已有数据按维度排序
-function sortRows(
-  rows: MainFlowRankingItem[],
-  sortBy: SortBy,
-  order: 'asc' | 'desc'
-): MainFlowRankingItem[] {
-  const sorted = [...rows].sort((a, b) => {
-    let va = 0;
-    let vb = 0;
-    if (sortBy === 'main_net_inflow') {
-      va = a.mainNetInflow;
-      vb = b.mainNetInflow;
-    } else if (sortBy === 'elg_net_inflow') {
-      va = a.elgNetInflow;
-      vb = b.elgNetInflow;
-    } else if (sortBy === 'lg_net_inflow') {
-      va = a.lgNetInflow;
-      vb = b.lgNetInflow;
-    } else {
-      va = a.pctChg ?? 0;
-      vb = b.pctChg ?? 0;
-    }
-    return order === 'desc' ? vb - va : va - vb;
-  });
-  return sorted;
-}
+const METRICS = {
+  main_net_inflow: { field: 'mainNetInflow', label: '主力' },
+  elg_net_inflow: { field: 'elgNetInflow', label: '超大单' },
+  lg_net_inflow: { field: 'lgNetInflow', label: '大单' },
+  pct_chg: { field: 'pctChg', label: '' },
+} as const;
 
 type FlowTableProps = {
   title: string;
@@ -89,7 +70,7 @@ type FlowTableProps = {
   onRowClick: (item: MainFlowRankingItem) => void;
   selectedCode: string | null;
   compact?: boolean;
-  localSortNote?: boolean;
+  localSortNote?: number;
   scrollResetKey?: unknown;
 };
 
@@ -120,9 +101,9 @@ function FlowTable({
           sx={{ mb: 1.5, flexShrink: 0 }}
         >
           <Typography variant="h6">{title}</Typography>
-          {localSortNote && (
+          {!!localSortNote && (
             <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-              ※ 本地排序（前 100 名内）
+              ※ 本地排序（仅含返回的 {localSortNote} 条）
             </Typography>
           )}
         </Stack>
@@ -263,6 +244,7 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
   const [rawRes, setRawRes] = useState<MainFlowRankingResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [dialogStock, setDialogStock] = useState<MainFlowRankingItem | null>(null);
 
   // sortBy 变化时重新请求（后端支持 sort_by 后自动生效）
@@ -271,6 +253,7 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
     setLoading(true);
     setError('');
     setDialogStock(null);
+    setRawRes(null);
 
     fetchMainFlowRanking({
       trade_date: tradeDate,
@@ -291,30 +274,26 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [tradeDate, sortBy]);
+  }, [tradeDate, sortBy, attempt]);
 
-  // 类型守卫：后端已支持 dual 时直接用，否则 fallback 本地排序
-  const isDualRes = rawRes != null && 'topInflow' in rawRes;
-  const isLocalSort = !isDualRes;
-
-  const inflowRows: MainFlowRankingItem[] = isDualRes
-    ? (
-        rawRes as { topInflow: MainFlowRankingItem[]; topOutflow: MainFlowRankingItem[] }
-      ).topInflow.slice(0, topN)
-    : sortRows(
-        (rawRes as { data: MainFlowRankingItem[] } | null)?.data ?? [],
-        sortBy,
-        'desc'
-      ).slice(0, topN);
-
-  const outflowRows: MainFlowRankingItem[] = isDualRes
-    ? (
-        rawRes as { topInflow: MainFlowRankingItem[]; topOutflow: MainFlowRankingItem[] }
-      ).topOutflow.slice(0, topN)
-    : sortRows((rawRes as { data: MainFlowRankingItem[] } | null)?.data ?? [], sortBy, 'asc').slice(
-        0,
-        topN
-      );
+  const { field, label } = METRICS[sortBy];
+  const localRows = rawRes && 'data' in rawRes ? rawRes.data : null;
+  const positive = sortBy === 'pct_chg' ? '涨幅' : '净流入';
+  const negative = sortBy === 'pct_chg' ? '跌幅' : '净流出';
+  const isLocalSort = localRows?.length ?? 0;
+  const rank = (rows: MainFlowRankingItem[], direction: 1 | -1) =>
+    rows
+      .filter((row) => row[field] != null && row[field] * direction > 0)
+      .sort((a, b) => ((b[field] ?? 0) - (a[field] ?? 0)) * direction)
+      .slice(0, topN);
+  const inflowRows = rank(
+    rawRes && 'topInflow' in rawRes ? rawRes.topInflow : (localRows ?? []),
+    1
+  );
+  const outflowRows = rank(
+    rawRes && 'topOutflow' in rawRes ? rawRes.topOutflow : (localRows ?? []),
+    -1
+  );
 
   const handleRowClick = (item: MainFlowRankingItem) => {
     setDialogStock(item);
@@ -322,7 +301,15 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
 
   const isDual = flowDir === 'dual';
 
-  if (error) return <Alert severity="error">{error}</Alert>;
+  if (error)
+    return (
+      <Alert
+        severity="error"
+        action={<Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>}
+      >
+        {error}
+      </Alert>
+    );
 
   return (
     <>
@@ -378,7 +365,7 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
 
             <Stack direction="row" alignItems="center" spacing={1}>
               <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                流向
+                {sortBy === 'pct_chg' ? '方向' : '流向'}
               </Typography>
               <ToggleButtonGroup
                 exclusive
@@ -390,7 +377,11 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
               >
                 {DIR_OPTIONS.map((opt) => (
                   <ToggleButton key={opt.value} value={opt.value}>
-                    {opt.label}
+                    {opt.value === 'inflow'
+                      ? positive
+                      : opt.value === 'outflow'
+                        ? negative
+                        : opt.label}
                   </ToggleButton>
                 ))}
               </ToggleButtonGroup>
@@ -408,7 +399,7 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
         <Grid container spacing={3}>
           <Grid size={{ xs: 12, md: 6 }}>
             <FlowTable
-              title={`主力净流入 Top ${topN}`}
+              title={`${label}${positive} Top ${topN}`}
               rows={inflowRows}
               onRowClick={handleRowClick}
               selectedCode={dialogStock?.tsCode ?? null}
@@ -419,7 +410,7 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
           </Grid>
           <Grid size={{ xs: 12, md: 6 }}>
             <FlowTable
-              title={`主力净流出 Top ${topN}`}
+              title={`${label}${negative} Top ${topN}`}
               rows={outflowRows}
               onRowClick={handleRowClick}
               selectedCode={dialogStock?.tsCode ?? null}
@@ -431,7 +422,11 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
         </Grid>
       ) : (
         <FlowTable
-          title={flowDir === 'inflow' ? `主力净流入 Top ${topN}` : `主力净流出 Top ${topN}`}
+          title={
+            flowDir === 'inflow'
+              ? `${label}${positive} Top ${topN}`
+              : `${label}${negative} Top ${topN}`
+          }
           rows={flowDir === 'inflow' ? inflowRows : outflowRows}
           onRowClick={handleRowClick}
           selectedCode={dialogStock?.tsCode ?? null}
@@ -444,6 +439,7 @@ export function MainFlowRankingTable({ tradeDate }: Props) {
       {dialogStock != null && (
         <StockFlowDetailDialog
           open
+          tradeDate={tradeDate}
           tsCode={dialogStock.tsCode}
           stockName={dialogStock.name ?? dialogStock.tsCode}
           onClose={() => setDialogStock(null)}

@@ -53,7 +53,7 @@ export function EventAnalysisSamplesTable({ title, samples, color, onSampleClick
                 </TableRow>
               ) : (
                 samples.map((sample) => {
-                  const carLabel = `${sample.car > 0 ? '+' : ''}${(sample.car * 100).toFixed(2)}%`;
+                  const carLabel = `${sample.car > 0 ? '+' : ''}${sample.car.toFixed(2)}%`;
                   const carColor = getAShareReturnColor(sample.car, 'default');
                   return (
                     <TableRow

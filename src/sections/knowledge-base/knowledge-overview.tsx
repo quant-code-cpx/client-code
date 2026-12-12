@@ -60,10 +60,16 @@ export function KnowledgeOverview() {
                       {major.summary}
                     </Typography>
                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                      已发布 {major.topics.length} / {major.plannedTopicCount} 个小专题
+                      已发布 {major.publishedTopicCount} / {major.plannedTopicCount} 个小专题
                     </Typography>
                   </Stack>
-                  <Stack component="span" direction="row" spacing={0.5} alignItems="center" sx={{ color: 'primary.main' }}>
+                  <Stack
+                    component="span"
+                    direction="row"
+                    spacing={0.5}
+                    alignItems="center"
+                    sx={{ color: 'primary.main' }}
+                  >
                     <Box component="span" sx={{ typography: 'button', whiteSpace: 'nowrap' }}>
                       进入
                     </Box>

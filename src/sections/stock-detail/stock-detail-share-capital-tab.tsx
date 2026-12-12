@@ -19,8 +19,8 @@ import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 import TableContainer from '@mui/material/TableContainer';
 
-import { fWanYuan } from 'src/utils/format-number';
 import { fmtTradeDate } from 'src/utils/format-time';
+import { fNumber, fWanYuan } from 'src/utils/format-number';
 
 import { stockDetailApiExtra } from 'src/api/stock';
 
@@ -85,14 +85,17 @@ export function StockDetailShareCapitalTab({ tsCode }: Props) {
     tooltip: { y: { formatter: (v: number) => `${fWanYuan(v)}股` } },
   });
 
-  const pieSeries = latest ? [latest.floatShare ?? 0, latest.restrictedShare ?? 0] : [];
+  const pieSeries =
+    latest?.floatShare != null && latest.restrictedShare != null
+      ? [latest.floatShare, latest.restrictedShare]
+      : [];
 
   if (loading) {
     return (
       <Stack spacing={2}>
         <Grid container spacing={2}>
-          {[...Array(6)].map((_, i) => (
-            <Grid key={i} size={{ xs: 6, sm: 4, md: 2 }}>
+          {[...Array(4)].map((_, i) => (
+            <Grid key={i} size={{ xs: 6, sm: 4, md: 3 }}>
               <Skeleton variant="rectangular" height={72} sx={{ borderRadius: 1.5 }} />
             </Grid>
           ))}
@@ -107,37 +110,28 @@ export function StockDetailShareCapitalTab({ tsCode }: Props) {
   }
 
   const fmtShare = (v: number | null | undefined) => (v != null ? `${fWanYuan(v)}股` : '-');
-  const fmtValue = (v: number | null | undefined) => (v != null ? fWanYuan(v) : '-');
-  const fmtDate = (v: string | null | undefined) => (v ? String(v).slice(0, 10) : '-');
-
   return (
     <Stack spacing={3}>
       {/* 最新股本统计卡片 */}
       {latest && (
         <Grid container spacing={2}>
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
+          <Grid size={{ xs: 6, sm: 4, md: 3 }}>
             <StatCard label="总股本" value={fmtShare(latest.totalShare)} />
           </Grid>
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
+          <Grid size={{ xs: 6, sm: 4, md: 3 }}>
             <StatCard label="流通股本" value={fmtShare(latest.floatShare)} />
           </Grid>
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
+          <Grid size={{ xs: 6, sm: 4, md: 3 }}>
             <StatCard label="自由流通" value={fmtShare(latest.freeShare)} />
           </Grid>
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
+          <Grid size={{ xs: 6, sm: 4, md: 3 }}>
             <StatCard label="限售股份" value={fmtShare(latest.restrictedShare)} />
-          </Grid>
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
-            <StatCard label="总市值" value={fmtValue(latest.totalMv)} />
-          </Grid>
-          <Grid size={{ xs: 6, sm: 4, md: 2 }}>
-            <StatCard label="流通市值" value={fmtValue(latest.circMv)} />
           </Grid>
         </Grid>
       )}
 
       {/* 股本结构饼图 */}
-      {latest && (latest.floatShare != null || latest.restrictedShare != null) && (
+      {pieSeries.length > 0 && (
         <Card>
           <CardContent>
             <Typography variant="subtitle1" sx={{ mb: 2 }}>
@@ -163,23 +157,23 @@ export function StockDetailShareCapitalTab({ tsCode }: Props) {
                   <TableRow>
                     <TableCell>公告日期</TableCell>
                     <TableCell>变动原因</TableCell>
-                    <TableCell align="right">变动前总股本（万）</TableCell>
-                    <TableCell align="right">变动后总股本（万）</TableCell>
-                    <TableCell align="right">变动量（万）</TableCell>
+                    <TableCell align="right">变动前总股本（万股）</TableCell>
+                    <TableCell align="right">变动后总股本（万股）</TableCell>
+                    <TableCell align="right">变动量（万股）</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {changes.map((row, i) => (
                     <TableRow key={i} hover>
                       <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>
-                        {fmtTradeDate(row.annDate ?? '') || '-'}
+                        {fmtTradeDate(row.annDate, 'YYYY-MM-DD', '-')}
                       </TableCell>
                       <TableCell>{row.changeReason ?? '-'}</TableCell>
                       <TableCell align="right">
-                        {row.totalShareBefore != null ? fWanYuan(row.totalShareBefore) : '-'}
+                        {row.totalShareBefore != null ? fNumber(row.totalShareBefore) : '-'}
                       </TableCell>
                       <TableCell align="right">
-                        {row.totalShareAfter != null ? fWanYuan(row.totalShareAfter) : '-'}
+                        {row.totalShareAfter != null ? fNumber(row.totalShareAfter) : '-'}
                       </TableCell>
                       <TableCell align="right">
                         {row.changeAmount != null ? (
@@ -190,7 +184,7 @@ export function StockDetailShareCapitalTab({ tsCode }: Props) {
                             }}
                           >
                             {row.changeAmount > 0 ? '+' : ''}
-                            {fWanYuan(row.changeAmount)}
+                            {fNumber(row.changeAmount)}
                           </Box>
                         ) : (
                           '-'
@@ -237,38 +231,28 @@ export function StockDetailShareCapitalTab({ tsCode }: Props) {
                   <TableHead>
                     <TableRow>
                       <TableCell>日期</TableCell>
-                      <TableCell align="right">总股本（万）</TableCell>
-                      <TableCell align="right">流通股本（万）</TableCell>
-                      <TableCell align="right">自由流通（万）</TableCell>
-                      <TableCell align="right">限售股（万）</TableCell>
-                      <TableCell align="right">总市值（万）</TableCell>
-                      <TableCell align="right">流通市值（万）</TableCell>
+                      <TableCell align="right">总股本（万股）</TableCell>
+                      <TableCell align="right">流通股本（万股）</TableCell>
+                      <TableCell>变动原因</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {history.map((row, i) => (
                       <TableRow key={i} hover>
                         <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>
-                          {fmtDate(row.endDate ?? row.changeDate ?? row.announceDate)}
+                          {fmtTradeDate(
+                            row.changeDate ?? row.endDate ?? row.announceDate,
+                            'YYYY-MM-DD',
+                            '-'
+                          )}
                         </TableCell>
                         <TableCell align="right">
-                          {row.totalShare != null ? fWanYuan(row.totalShare) : '-'}
+                          {row.totalShare != null ? fNumber(row.totalShare) : '-'}
                         </TableCell>
                         <TableCell align="right">
-                          {row.floatShare != null ? fWanYuan(row.floatShare) : '-'}
+                          {row.floatShare != null ? fNumber(row.floatShare) : '-'}
                         </TableCell>
-                        <TableCell align="right">
-                          {row.freeShare != null ? fWanYuan(row.freeShare) : '-'}
-                        </TableCell>
-                        <TableCell align="right">
-                          {row.restrictedShare != null ? fWanYuan(row.restrictedShare) : '-'}
-                        </TableCell>
-                        <TableCell align="right">
-                          {row.totalMv != null ? fWanYuan(row.totalMv) : '-'}
-                        </TableCell>
-                        <TableCell align="right">
-                          {row.circMv != null ? fWanYuan(row.circMv) : '-'}
-                        </TableCell>
+                        <TableCell>{row.changeReason ?? '-'}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -279,7 +263,9 @@ export function StockDetailShareCapitalTab({ tsCode }: Props) {
         </Card>
       )}
 
-      {!data && !loading && <Alert severity="info">暂无股本结构数据</Alert>}
+      {!latest && history.length === 0 && changes.length === 0 && (
+        <Alert severity="info">暂无股本结构数据</Alert>
+      )}
     </Stack>
   );
 }

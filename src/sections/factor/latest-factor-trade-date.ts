@@ -1,5 +1,7 @@
 import type { FactorDef } from 'src/api/factor';
 
+import { parseTradeDate } from 'src/utils/format-time';
+
 const TRADE_DATE_PATTERN = /^\d{8}$/;
 
 /**
@@ -9,7 +11,8 @@ const TRADE_DATE_PATTERN = /^\d{8}$/;
 export function resolveLatestFactorTradeDate(factors: FactorDef[]): string | null {
   return factors.reduce<string | null>((latest, factor) => {
     const candidate = factor.latestDate;
-    if (!candidate || !TRADE_DATE_PATTERN.test(candidate)) return latest;
+    if (!candidate || !TRADE_DATE_PATTERN.test(candidate) || !parseTradeDate(candidate))
+      return latest;
     return !latest || candidate > latest ? candidate : latest;
   }, null);
 }

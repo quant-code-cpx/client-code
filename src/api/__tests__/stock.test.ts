@@ -61,11 +61,14 @@ describe('stockDetailApi.overview', () => {
       basic: null,
       company: null,
       latestQuote: null,
+      latestTradeDate: null,
+      quoteStatus: 'MISSING',
       latestValuation: null,
       latestExpress: null,
     });
 
-    await stockDetailApi.overview('000001.SZ');
+    const result = await stockDetailApi.overview('000001.SZ');
+    expect(result).toMatchObject({ latestTradeDate: null, quoteStatus: 'MISSING' });
 
     expect(mockPost()).toHaveBeenCalledWith('/api/stock/detail/overview', { code: '000001.SZ' });
   });
@@ -133,6 +136,22 @@ describe('stockDetailApi.todayFlow', () => {
 // ----------------------------------------------------------------------
 
 describe('searchStocks', () => {
+  it('保留交易所和空值，不把搜索结果补成已上市状态', async () => {
+    const row = {
+      tsCode: '600000.SH',
+      symbol: null,
+      name: null,
+      industry: null,
+      market: null,
+      exchange: 'SSE',
+    };
+    mockPost().mockResolvedValueOnce([row]);
+
+    const result = await searchStocks({ keyword: '600000' });
+    expect(result).toStrictEqual({ items: [row], total: 1 });
+    expect(result.items[0]).not.toHaveProperty('listStatus');
+  });
+
   it('calls POST /api/stock/search with keyword and optional limit', async () => {
     mockPost().mockResolvedValueOnce([]);
 

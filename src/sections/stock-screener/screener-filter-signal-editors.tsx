@@ -97,7 +97,7 @@ export function TechnicalFilterEditor({ filters, setFilter }: FilterEditorProps)
       </Grid>
       <Grid size={{ xs: 12, sm: 6 }}>
         <SelectFilter
-          label="均线趋势"
+          label="中轨与 DIF"
           value={filters.maTrend}
           options={MA_TREND_OPTIONS}
           onChange={(value) => setFilter('maTrend', value as ScreenerFilters['maTrend'])}

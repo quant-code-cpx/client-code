@@ -1,5 +1,10 @@
-import { screen, fireEvent } from '@testing-library/react';
+import { Route, Routes } from 'react-router';
+import { act, screen, fireEvent } from '@testing-library/react';
 
+import { listRuns } from 'src/api/backtest';
+import { listReports } from 'src/api/report';
+import DashboardPage from 'src/pages/dashboard';
+import { listPortfolios } from 'src/api/portfolio';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { OverviewDashboardView } from '../view/overview-dashboard-view';
@@ -12,17 +17,17 @@ const state = vi.hoisted(() => ({
   } | null,
 }));
 
-vi.mock('src/auth', () => ({ useAuth: () => ({ userProfile: state.profile }) }));
-
-vi.mock('src/permission/use-permission', () => ({
-  usePermission: () => ({ hasMinRole: () => state.isAdmin }),
+vi.mock('src/auth', () => ({
+  useAuth: () => ({ userProfile: state.profile, role: state.isAdmin ? 'ADMIN' : 'USER' }),
 }));
+vi.mock('src/api/backtest', () => ({ listRuns: vi.fn() }));
+vi.mock('src/api/portfolio', () => ({ listPortfolios: vi.fn() }));
+vi.mock('src/api/report', () => ({ listReports: vi.fn() }));
 
 vi.mock('src/layouts/dashboard', () => ({
   DashboardContent: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
 }));
 
-vi.mock('../dashboard-quick-nav', () => ({ DashboardQuickNav: () => <div>快捷导航</div> }));
 vi.mock('../dashboard-market-pulse', () => ({
   DashboardMarketPulse: ({ refreshKey }: { refreshKey: number }) => (
     <div>{`市场脉搏-${refreshKey}`}</div>
@@ -71,6 +76,7 @@ vi.mock('../dashboard-system-status', () => ({
 }));
 
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.useFakeTimers();
   state.isAdmin = false;
   state.profile = { nickname: '小量', account: 'quant' };
@@ -81,19 +87,52 @@ afterEach(() => {
 });
 
 describe('OverviewDashboardView', () => {
+  it.each([false, true])(
+    '首页保留新闻和回测工作台链接，移出的三张卡片不发请求，管理员=%s',
+    (isAdmin) => {
+      state.isAdmin = isAdmin;
+      renderWithProviders(
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+        </Routes>
+      );
+      expect(screen.getByText('新闻精选-0')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '前往回测工作台' })).toHaveAttribute(
+        'href',
+        '/backtest'
+      );
+      expect(Boolean(screen.queryByText('系统状态'))).toBe(isAdmin);
+      fireEvent.click(screen.getByRole('button', { name: '刷新全部数据' }));
+      expect(screen.getByText('新闻精选-1')).toBeInTheDocument();
+      expect(listPortfolios).not.toHaveBeenCalled();
+      expect(listRuns).not.toHaveBeenCalled();
+      expect(listReports).not.toHaveBeenCalled();
+    }
+  );
+
   it('展示昵称、开市状态，回传并格式化最新交易日', () => {
     vi.setSystemTime(new Date(2026, 7, 13, 10, 0));
     renderWithProviders(<OverviewDashboardView />);
 
     expect(screen.getByRole('heading', { name: '早上好，小量' })).toBeInTheDocument();
     expect(screen.getByText('交易中')).toBeInTheDocument();
-    expect(screen.getByText('快捷导航')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: '快速导航' })).toBeInTheDocument();
     expect(screen.queryByText('系统状态')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '市场温度-0' }));
     expect(screen.getByText('2026-08-12')).toBeInTheDocument();
   });
 
+  it('跨过上海收盘时刻自动刷新，窗口重新聚焦后立即校正', () => {
+    vi.setSystemTime(new Date('2026-08-13T06:59:47Z'));
+    renderWithProviders(<OverviewDashboardView />);
+    expect(screen.getByText('交易中')).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(13000));
+    expect(screen.getByText('已收盘')).toBeInTheDocument();
+    vi.setSystemTime(new Date('2026-08-14T02:00:00Z'));
+    fireEvent.focus(window);
+    expect(screen.getByText('交易中')).toBeInTheDocument();
+  });
   it('全局刷新把 refreshKey 同步传给全部数据面板', () => {
     vi.setSystemTime(new Date(2026, 7, 13, 15, 30));
     renderWithProviders(<OverviewDashboardView />);

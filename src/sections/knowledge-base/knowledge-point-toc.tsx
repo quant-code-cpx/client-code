@@ -50,7 +50,11 @@ export function KnowledgePointToc({ points, activePointId, onPointSelect }: Prop
                     bgcolor: 'currentColor',
                     content: '""',
                   },
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+                  '&:focus-visible': {
+                    outline: '2px solid',
+                    outlineColor: 'primary.main',
+                    outlineOffset: 2,
+                  },
                 }}
               >
                 {point.title}

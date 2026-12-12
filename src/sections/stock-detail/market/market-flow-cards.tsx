@@ -46,8 +46,7 @@ function FlowBar({
   const total = buyAmount != null && sellAmount != null ? buyAmount + sellAmount : null;
   const buyRatio =
     buyAmount != null && total != null && total > 0 ? (buyAmount / total) * 100 : null;
-  const isPositive =
-    buyAmount != null && sellAmount != null ? buyAmount >= sellAmount : false;
+  const isPositive = buyAmount != null && sellAmount != null ? buyAmount >= sellAmount : false;
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 130 }}>
@@ -259,16 +258,9 @@ export function MoneyFlowCard({
 }) {
   const theme = useTheme();
   const items = data?.items ?? [];
-  const summarizeNet = (days: number): number | null => {
-    const values = items
-      .slice(-days)
-      .map((item) => item.netMfAmount)
-      .filter((value): value is number => value != null && Number.isFinite(value));
-    return values.length > 0 ? values.reduce((total, value) => total + value, 0) : null;
-  };
-  const net5d = summarizeNet(5);
-  const net20d = summarizeNet(20);
-  const net60d = summarizeNet(60);
+  const net5d = data?.summary?.netMfAmount5d ?? null;
+  const net20d = data?.summary?.netMfAmount20d ?? null;
+  const net60d = data?.summary?.netMfAmount60d ?? null;
   const series = [
     {
       name: '净流入',
@@ -350,6 +342,11 @@ export function MoneyFlowCard({
             <SummaryCard label="5日净流入" value={net5d} />
             <SummaryCard label="20日净流入" value={net20d} />
             <SummaryCard label="60日净流入" value={net60d} />
+            {!error && items.length > 0 && [net5d, net20d, net60d].includes(null) && (
+              <Typography variant="caption" color="text.secondary" sx={{ width: '100%' }}>
+                交易日不足或数据缺失的区间不展示累计值。
+              </Typography>
+            )}
           </Box>
         )}
         {error ? (

@@ -20,6 +20,7 @@ const STATUS_LABEL: Record<
   saving: { text: '保存中…', color: 'info' },
   saved: { text: '已保存', color: 'success' },
   error: { text: '保存失败', color: 'error' },
+  invalid: { text: '待完善', color: 'warning' },
   offline: { text: '离线', color: 'error' },
 };
 
@@ -67,7 +68,7 @@ export function ResearchNoteDetailHeader({
         </IconButton>
       </Tooltip>
 
-      <Typography variant="h5" sx={{ flexGrow: 1, minWidth: 0 }} noWrap>
+      <Typography component="h1" variant="h5" sx={{ flexGrow: 1, minWidth: 0 }} noWrap>
         {isUnsavedNewNote ? '新建笔记' : title || '（未命名笔记）'}
       </Typography>
 

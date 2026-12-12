@@ -10,13 +10,10 @@ import Stack from '@mui/material/Stack';
 import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 
+import { getAShareReturnTextColor } from 'src/utils/market-color';
+
 import { getScatterSectorKey, type ScatterInsightLists } from './utils';
-import {
-  signedScatterYi,
-  scatterFlowColor,
-  scatterPercentColor,
-  signedScatterPercent,
-} from './heatmap-scatter-formatters';
+import { signedScatterYi, signedScatterPercent } from './heatmap-scatter-formatters';
 
 type InsightValueMode = 'flow' | 'pct' | 'crowded';
 
@@ -89,7 +86,7 @@ function InsightRow({
       {valueMode === 'flow' && (
         <Typography
           variant="body2"
-          sx={{ flexShrink: 0, color: scatterFlowColor(netAmount), fontWeight: 700 }}
+          sx={{ flexShrink: 0, color: getAShareReturnTextColor(netAmount), fontWeight: 700 }}
         >
           {signedScatterYi(netAmount)}
         </Typography>
@@ -97,7 +94,7 @@ function InsightRow({
       {valueMode === 'pct' && (
         <Typography
           variant="body2"
-          sx={{ flexShrink: 0, color: scatterPercentColor(pctChange), fontWeight: 700 }}
+          sx={{ flexShrink: 0, color: getAShareReturnTextColor(pctChange), fontWeight: 700 }}
         >
           {signedScatterPercent(pctChange)}
         </Typography>
@@ -106,13 +103,13 @@ function InsightRow({
         <Stack alignItems="flex-end" sx={{ flexShrink: 0 }}>
           <Typography
             variant="caption"
-            sx={{ color: scatterPercentColor(pctChange), fontWeight: 700 }}
+            sx={{ color: getAShareReturnTextColor(pctChange), fontWeight: 700 }}
           >
             {signedScatterPercent(pctChange)}
           </Typography>
           <Typography
             variant="caption"
-            sx={{ color: scatterFlowColor(netAmount), fontWeight: 700 }}
+            sx={{ color: getAShareReturnTextColor(netAmount), fontWeight: 700 }}
           >
             {signedScatterYi(netAmount)}
           </Typography>

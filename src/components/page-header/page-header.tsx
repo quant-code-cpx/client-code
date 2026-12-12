@@ -11,13 +11,33 @@ import type { PageHeaderProps } from './types';
  * Usage:
  *   <PageHeader title="我的组合" action={<Button>新建</Button>} sx={{ mb: 3 }} />
  */
-export function PageHeader({ title, action, description, variant = 'h4', sx }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  action,
+  description,
+  variant = 'h4',
+  component = 'h1',
+  sx = [],
+}: PageHeaderProps) {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', ...sx }}>
-      <Box>
-        <Typography variant={variant}>{title}</Typography>
+    <Box
+      sx={[
+        {
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          flexWrap: 'wrap',
+        },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
+    >
+      <Box sx={{ minWidth: 0 }}>
+        <Typography component={component} variant={variant}>
+          {title}
+        </Typography>
         {description && (
-          <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
+          <Typography component="div" variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
             {description}
           </Typography>
         )}

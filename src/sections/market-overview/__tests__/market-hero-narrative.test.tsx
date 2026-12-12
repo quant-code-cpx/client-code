@@ -10,14 +10,10 @@ import type {
 import { useState } from 'react';
 import { act, screen, within, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 
 import { MarketHeroNarrative } from '../market-hero-narrative';
-
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-};
 
 const apiMock = vi.hoisted(() => ({
   fetchMoneyFlow: vi.fn(),
@@ -32,14 +28,6 @@ vi.mock('src/api/market', () => ({
 }));
 
 vi.mock('src/components/iconify', () => ({ Iconify: () => null }));
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((promiseResolve) => {
-    resolve = promiseResolve;
-  });
-  return { promise, resolve };
-}
 
 function tier(): TierFlow {
   return {
@@ -61,7 +49,7 @@ function moneyFlow(netMfAmount: number | null): MarketMoneyFlowDetail {
     pctChangeSz: null,
     totalAmount: null,
     netMfAmount,
-    main: tier(),
+    main: { ...tier(), netAmount: 12_000_000_000 },
     retail: tier(),
     elg: tier(),
     lg: tier(),
@@ -142,6 +130,13 @@ describe('MarketHeroNarrative', () => {
     apiMock.fetchMarketBreadth.mockResolvedValue(breadth());
   });
 
+  it('宽度无日期时保留最新交易日文案，不拼接其他日期的资金', async () => {
+    apiMock.fetchMarketBreadth.mockResolvedValue(breadth({ tradeDate: '' }));
+    renderWithProviders(<MarketHeroNarrative />);
+    expect(await screen.findByText('最新交易日')).toBeInTheDocument();
+    expect(screen.queryByText(/120.00亿/)).not.toBeInTheDocument();
+  });
+
   it('等待必需宽度数据后合并三接口，展示格式化日期、亿元和情绪分数', async () => {
     const pendingBreadth = deferred<MarketBreadthResult>();
     apiMock.fetchMarketBreadth.mockReturnValue(pendingBreadth.promise);
@@ -177,6 +172,26 @@ describe('MarketHeroNarrative', () => {
     expect(onTradeDateResolved).not.toHaveBeenCalled();
   });
 
+  it('逐笔资金与主力资金相反时按主力口径描述，明细过期时不报告涨停潮', async () => {
+    apiMock.fetchMarketBreadth.mockResolvedValue(
+      breadth({
+        limitListStatus: 'STALE',
+        limitListTradeDate: '20260807',
+        limitUp: null,
+        limitDown: null,
+      })
+    );
+    apiMock.fetchMoneyFlow.mockResolvedValue({
+      ...moneyFlow(12_000_000_000),
+      main: { ...tier(), netAmount: -13_000_000_000 },
+    });
+    renderWithProviders(<MarketHeroNarrative />);
+    expect(await screen.findByText(/主力大幅撤离/)).toBeInTheDocument();
+    expect(screen.getByText('+120.00 亿')).toBeInTheDocument();
+    expect(screen.getAllByText('未更新')).toHaveLength(2);
+    expect(screen.queryByText(/主力大幅流入|涨停潮|量能配合/)).not.toBeInTheDocument();
+  });
+
   it('资金和情绪接口局部失败仍保留市场宽度，并仅在自动日期时回填父视图', async () => {
     apiMock.fetchMarketBreadth.mockResolvedValue(neutralBreadth());
     apiMock.fetchMoneyFlow.mockRejectedValue(new Error('资金流失败'));
@@ -186,7 +201,7 @@ describe('MarketHeroNarrative', () => {
       <MarketHeroNarrative hsgtHistory={null} onTradeDateResolved={onTradeDateResolved} />
     );
 
-    expect(await screen.findByText('震荡整理')).toBeInTheDocument();
+    expect(await screen.findByText('市场宽度')).toBeInTheDocument();
     expect(screen.getByText('震荡整理，方向待明')).toBeInTheDocument();
     expect(screen.getAllByText('暂无数据')).toHaveLength(2);
     expect(screen.getByText('—')).toBeInTheDocument();
@@ -204,15 +219,11 @@ describe('MarketHeroNarrative', () => {
       </RefreshHarness>
     );
 
-    expect(
-      await screen.findByText('市场叙事数据加载失败，请点击刷新重试')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('市场叙事数据加载失败，请点击刷新重试')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '触发刷新' }));
 
     expect(await screen.findByText('做多格局')).toBeInTheDocument();
-    expect(
-      screen.queryByText('市场叙事数据加载失败，请点击刷新重试')
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('市场叙事数据加载失败，请点击刷新重试')).not.toBeInTheDocument();
     expect(apiMock.fetchMarketBreadth).toHaveBeenCalledTimes(2);
     expect(apiMock.fetchMoneyFlow).toHaveBeenCalledTimes(2);
     expect(apiMock.fetchSentiment).toHaveBeenCalledTimes(2);
@@ -222,11 +233,7 @@ describe('MarketHeroNarrative', () => {
     apiMock.fetchMarketBreadth.mockResolvedValue(neutralBreadth());
     apiMock.fetchSentiment.mockResolvedValue(sentiment());
 
-    async function expectMoneyColor(
-      netMfAmount: number | null,
-      text: string,
-      color: string
-    ) {
+    async function expectMoneyColor(netMfAmount: number | null, text: string, color: string) {
       apiMock.fetchMoneyFlow.mockResolvedValue(moneyFlow(netMfAmount));
       const rendered = renderWithProviders(<MarketHeroNarrative />);
       const value = await within(rendered.container).findByText(text);
@@ -236,7 +243,7 @@ describe('MarketHeroNarrative', () => {
 
     await expectMoneyColor(null, '暂无数据', 'var(--palette-text-secondary)');
     await expectMoneyColor(0, '0.00 亿', 'var(--palette-text-secondary)');
-    await expectMoneyColor(100_000_000, '+1.00 亿', 'var(--palette-error-main)');
-    await expectMoneyColor(-100_000_000, '-1.00 亿', 'var(--palette-success-main)');
+    await expectMoneyColor(100_000_000, '+1.00 亿', 'var(--palette-text-rise)');
+    await expectMoneyColor(-100_000_000, '-1.00 亿', 'var(--palette-text-fall)');
   });
 });

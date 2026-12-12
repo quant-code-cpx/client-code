@@ -36,6 +36,7 @@ describe('IndustryRotationView focused sector', () => {
     );
 
     const closeButton = await screen.findByRole('button', { name: '关闭测试抽屉' });
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(onConsumed).toHaveBeenCalledTimes(1);
     await user.click(closeButton);
     expect(screen.queryByRole('button', { name: '关闭测试抽屉' })).not.toBeInTheDocument();

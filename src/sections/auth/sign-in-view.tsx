@@ -1,6 +1,7 @@
 import type { CaptchaResponse } from 'src/api/auth';
 
 import { useLocation } from 'react-router';
+import { varAlpha } from 'minimal-shared/utils';
 import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
@@ -33,7 +34,7 @@ function toCaptchaImageSource(svgImage: string): string {
 export function SignInView() {
   const router = useRouter();
   const location = useLocation();
-  const { signIn, loadProfile } = useAuth();
+  const { signIn, loadProfile, passwordChanged } = useAuth();
 
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
@@ -47,11 +48,13 @@ export function SignInView() {
   const initialCaptchaRequestedRef = useRef(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState('');
   const passwordVisibilityLabel = showPassword ? '隐藏密码' : '显示密码';
 
   const fetchCaptcha = useCallback(async (keepError = false) => {
     setCaptchaLoading(true);
+    setCaptcha(null);
     setCaptchaExpired(false);
     if (!keepError) setErrorMsg('');
     if (expireTimerRef.current) clearTimeout(expireTimerRef.current);
@@ -80,6 +83,11 @@ export function SignInView() {
   }, [fetchCaptcha]);
 
   const handleSignIn = useCallback(async () => {
+    if (submittingRef.current || captchaLoading) return;
+    if (captchaExpired) {
+      setErrorMsg('验证码已过期，请点击刷新后重试');
+      return;
+    }
     if (!account.trim()) {
       setErrorMsg('请输入账号');
       return;
@@ -97,24 +105,30 @@ export function SignInView() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setErrorMsg('');
 
     try {
-      const { accessToken } = await authApi.login({
+      const { accessToken, mustChangePassword } = await authApi.login({
         account: account.trim(),
         password,
         captchaId: captcha.captchaId,
         captchaCode: captchaCode.trim(),
       });
-      signIn(accessToken);
-      await loadProfile();
+      if (mustChangePassword) {
+        signIn(accessToken, true);
+      } else {
+        signIn(accessToken);
+        await loadProfile();
+      }
       router.replace(getPostSignInTarget(location.state));
     } catch (err) {
       const msg = err instanceof Error ? err.message : '登录失败，请重试';
       setErrorMsg(msg);
       fetchCaptcha(true);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }, [
@@ -122,19 +136,14 @@ export function SignInView() {
     password,
     captchaCode,
     captcha,
+    captchaLoading,
+    captchaExpired,
     signIn,
     loadProfile,
     router,
     fetchCaptcha,
     location.state,
   ]);
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') handleSignIn();
-    },
-    [handleSignIn]
-  );
 
   const renderCaptchaRow = (
     <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'stretch', mb: 3 }}>
@@ -143,7 +152,6 @@ export function SignInView() {
         label="验证码"
         value={captchaCode}
         onChange={(e) => setCaptchaCode(e.target.value)}
-        onKeyDown={handleKeyDown}
         slotProps={{ inputLabel: { shrink: true } }}
       />
 
@@ -152,7 +160,7 @@ export function SignInView() {
         onClick={() => fetchCaptcha()}
         aria-label="刷新验证码"
         title="点击刷新验证码"
-        disabled={captchaLoading}
+        disabled={captchaLoading || submitting}
         sx={{
           position: 'relative',
           width: 120,
@@ -195,7 +203,7 @@ export function SignInView() {
                 sx={{
                   position: 'absolute',
                   inset: 0,
-                  bgcolor: 'rgba(0,0,0,0.6)',
+                  bgcolor: (theme) => varAlpha(theme.vars.palette.grey['900Channel'], 0.78),
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
@@ -203,8 +211,11 @@ export function SignInView() {
                   gap: 0.25,
                 }}
               >
-                <Iconify icon="solar:restart-bold" sx={{ color: '#fff', fontSize: 18 }} />
-                <Typography variant="caption" sx={{ color: '#fff', lineHeight: 1.3, fontSize: 12 }}>
+                <Iconify icon="solar:restart-bold" sx={{ color: 'common.white', fontSize: 18 }} />
+                <Typography
+                  variant="caption"
+                  sx={{ color: 'common.white', lineHeight: 1.3, fontSize: 12 }}
+                >
                   已过期
                 </Typography>
               </Box>
@@ -218,7 +229,7 @@ export function SignInView() {
   return (
     <>
       <Box sx={{ mb: 5, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <Typography variant="h5" sx={{ mb: 0.5 }}>
+        <Typography component="h1" variant="h5" sx={{ mb: 0.5 }}>
           用户登录
         </Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -226,7 +237,19 @@ export function SignInView() {
         </Typography>
       </Box>
 
-      <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+      <Box
+        component="form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleSignIn();
+        }}
+        sx={{ display: 'flex', flexDirection: 'column' }}
+      >
+        {passwordChanged && (
+          <Alert severity="success" sx={{ mb: 2 }}>
+            密码已修改，请使用新密码重新登录
+          </Alert>
+        )}
         {errorMsg && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErrorMsg('')}>
             {errorMsg}
@@ -236,9 +259,9 @@ export function SignInView() {
         <TextField
           fullWidth
           label="账号"
+          autoComplete="username"
           value={account}
           onChange={(e) => setAccount(e.target.value)}
-          onKeyDown={handleKeyDown}
           slotProps={{ inputLabel: { shrink: true } }}
           sx={{ mb: 3 }}
         />
@@ -246,10 +269,10 @@ export function SignInView() {
         <TextField
           fullWidth
           label="密码"
+          autoComplete="current-password"
           value={password}
           type={showPassword ? 'text' : 'password'}
           onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={handleKeyDown}
           slotProps={{
             inputLabel: { shrink: true },
             input: {
@@ -280,10 +303,9 @@ export function SignInView() {
           color="primary"
           variant="contained"
           loading={submitting}
-          disabled={submitting}
-          onClick={handleSignIn}
+          disabled={submitting || captchaLoading}
         >
-              {submitting ? '登录中…' : '登 录'}
+          {submitting ? '登录中…' : '登 录'}
         </Button>
       </Box>
     </>

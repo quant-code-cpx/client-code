@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { act, screen } from '@testing-library/react';
 import { it, vi, expect, describe, beforeEach } from 'vitest';
 
+import { deferred } from 'src/test/deferred';
 import { fetchSectorTopBottom } from 'src/api/market';
 import { renderWithProviders } from 'src/test/test-utils';
 
@@ -103,27 +104,13 @@ function sectorResult(): SectorTopBottomResult {
       { tsCode: 'I_NULL', name: null, pctChange: null, netAmount: null },
     ],
     pctLosers: [],
-    flowGainers: [
-      { tsCode: 'I_BANK', name: '银行', pctChange: 1.25, netAmount: 300_000_000 },
-    ],
-    flowLosers: [
-      { tsCode: 'I_TECH', name: '电子', pctChange: -0.8, netAmount: -200_000_000 },
-    ],
+    flowGainers: [{ tsCode: 'I_BANK', name: '银行', pctChange: 1.25, netAmount: 300_000_000 }],
+    flowLosers: [{ tsCode: 'I_TECH', name: '电子', pctChange: -0.8, netAmount: -200_000_000 }],
     gainersCount: 2,
     losersCount: 0,
     flatCount: 0,
     totalCount: 2,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
 }
 
 function RefreshHarness({ children }: { children: (refreshKey: number) => ReactNode }) {

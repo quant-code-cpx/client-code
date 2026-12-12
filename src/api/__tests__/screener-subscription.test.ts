@@ -25,6 +25,18 @@ describe('screener subscription v3 API contract', () => {
     });
   });
 
+  it('目录版本变化时返回新目录和单个更新提示', async () => {
+    const warning = { code: 'CATALOG_VERSION_UPDATED', message: '指标目录已更新' };
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ catalogVersion: 'v2', metrics: [], warning });
+    const catalog = await getSubscriptionMetrics(['STOCK'], 'v1');
+    expect(apiClient.post).toHaveBeenCalledWith('/api/screener-subscription/metrics', {
+      sources: ['STOCK'],
+      catalogVersion: 'v1',
+    });
+    expect(catalog.warning?.code).toBe('CATALOG_VERSION_UPDATED');
+    expect(catalog.catalogVersion).toBe('v2');
+  });
+
   it('previews the exact v1 rule payload through POST', () => {
     const ruleSpec = {
       type: 'STOCK_SCREENING' as const,

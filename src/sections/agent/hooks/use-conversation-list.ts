@@ -13,7 +13,8 @@ export function useConversationList() {
   const dispatch = useAgentDispatch();
   const stateRef = useRef(state);
   const controllerRef = useRef<AbortController | null>(null);
-  const items = useMemo(() => selectConversationList(state), [state]);
+  const { conversations } = state;
+  const items = useMemo(() => selectConversationList({ conversations }), [conversations]);
 
   useEffect(() => {
     stateRef.current = state;
@@ -69,6 +70,7 @@ export function useConversationList() {
   return {
     items,
     refresh,
+    retry: state.list.failedAppend ? loadMore : refresh,
     loadMore,
     status: state.list.status,
     error: state.list.error,

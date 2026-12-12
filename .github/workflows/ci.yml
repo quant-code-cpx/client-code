@@ -56,7 +56,11 @@ jobs:
         run: yarn test:coverage
 
       - name: Check changed-line coverage
-        run: yarn test:coverage:changed
+        env:
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          node --test scripts/__tests__/*.test.mjs
+          yarn test:coverage:changed
 
       - name: Build
         run: yarn build

@@ -4,6 +4,8 @@ import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import TextField from '@mui/material/TextField';
 
+import { validateNoteTags } from './note-validation';
+
 // ----------------------------------------------------------------------
 
 type Props = {
@@ -21,10 +23,12 @@ export function ResearchNoteTagInput({
 }: Props) {
   const [inputValue, setInputValue] = useState('');
 
+  const trimmed = inputValue.trim();
+  const error = validateNoteTags(trimmed && !tags.includes(trimmed) ? [...tags, trimmed] : tags);
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      const trimmed = inputValue.trim();
+      if (error) return;
       if (trimmed && !tags.includes(trimmed)) {
         onChange([...tags, trimmed]);
       }
@@ -54,6 +58,8 @@ export function ResearchNoteTagInput({
         size="small"
         fullWidth
         value={inputValue}
+        error={Boolean(error)}
+        helperText={error}
         placeholder={placeholder}
         onChange={(e) => setInputValue(e.target.value)}
         onKeyDown={handleKeyDown}

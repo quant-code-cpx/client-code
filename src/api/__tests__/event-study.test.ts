@@ -1,4 +1,4 @@
-import { getEventCalendar } from '../event-study';
+import { getScanJob, getEventCalendar, scanSignalsAsync, previewSignalRule } from '../event-study';
 
 const authEpochs = vi.hoisted(() => ({ token: 1, session: 1 }));
 
@@ -70,9 +70,7 @@ describe('event calendar single-flight', () => {
     const oldPending = new Promise<CalendarResult>((resolve) => {
       resolveOldRequest = resolve;
     });
-    mockPost
-      .mockReturnValueOnce(oldPending)
-      .mockResolvedValueOnce({ cells: [{ session: 'new' }] });
+    mockPost.mockReturnValueOnce(oldPending).mockResolvedValueOnce({ cells: [{ session: 'new' }] });
     const params = { startDate: '20260621', endDate: '20260820' };
 
     const first = getEventCalendar(params);
@@ -90,4 +88,56 @@ describe('event calendar single-flight', () => {
     expect(second).not.toBe(first);
     expect(mockPost).toHaveBeenCalledTimes(2);
   });
+});
+
+it.each([
+  ['FORECAST', 'annDate'],
+  ['SHARE_FLOAT', 'floatDate'],
+  ['DIVIDEND_EX', 'exDate'],
+  ['DISCLOSURE', 'actualDate'],
+] as const)('按 %s 原始日期字段预览', async (eventType, field) => {
+  mockPost.mockResolvedValueOnce({
+    total: 360,
+    sampledCount: 200,
+    matchCount: 1,
+    distribution: {},
+    samples: [{ tsCode: '600000.SH', [field]: '2026-08-11T00:00:00.000Z' }],
+  });
+  const data = await previewSignalRule({ eventType, conditions: {} });
+  expect(data).toMatchObject({
+    total: 360,
+    sampledCount: 200,
+    samples: [{ tsCode: '600000.SH', name: null, eventDate: '20260811' }],
+  });
+});
+
+it('扫描使用异步回执和任务状态两种契约，取消信号只传输给查询', async () => {
+  const controller = new AbortController();
+  const tradeDate = '20260812';
+  const jobId = 'scan-42';
+  const receipt = { tradeDate, jobId, status: 'QUEUED' };
+  const completed = {
+    tradeDate,
+    jobId,
+    status: 'COMPLETED',
+    state: 'completed',
+    progress: 100,
+    result: { tradeDate, signalsGenerated: 12, completedAt: '2026-08-12T08:00:00Z' },
+    failedReason: null,
+    createdAt: null,
+    processedAt: null,
+    finishedAt: null,
+  };
+  mockPost.mockResolvedValueOnce(receipt).mockResolvedValueOnce(completed);
+  await expect(scanSignalsAsync({ tradeDate })).resolves.toEqual(receipt);
+  expect(mockPost).toHaveBeenNthCalledWith(1, '/api/event-study/signal-rules/scan/async', {
+    tradeDate,
+  });
+  await expect(getScanJob(jobId, controller.signal)).resolves.toEqual(completed);
+  expect(mockPost).toHaveBeenNthCalledWith(
+    2,
+    '/api/event-study/signal-rules/scan/jobs/get',
+    { jobId },
+    controller.signal
+  );
 });

@@ -7,12 +7,10 @@ import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Slider from '@mui/material/Slider';
 import Button from '@mui/material/Button';
-import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
 import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import InputLabel from '@mui/material/InputLabel';
-import FormControl from '@mui/material/FormControl';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -26,10 +24,12 @@ type Props = {
   filters: FactorLibraryFilters;
   onChange: (patch: Partial<FactorLibraryFilters>) => void;
   onReset: () => void;
+  hasIc: boolean;
+  hasIr: boolean;
 };
 
 const SOURCE_OPTIONS: FactorSourceType[] = ['FIELD_REF', 'DERIVED', 'CUSTOM_SQL'];
-const STATUS_OPTIONS: FactorStatus[] = ['FRESH', 'STALE', 'FAILED', 'NEVER', 'DISABLED'];
+const STATUS_OPTIONS: FactorStatus[] = ['FRESH', 'STALE', 'MISSING', 'DISABLED'];
 
 const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: 'ir', label: 'IR' },
@@ -39,7 +39,7 @@ const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: 'name', label: '字母序' },
 ];
 
-export function FactorLibraryFilterBar({ filters, onChange, onReset }: Props) {
+export function FactorLibraryFilterBar({ filters, onChange, onReset, hasIc, hasIr }: Props) {
   const theme = useTheme();
 
   const toggleArrayValue = <T extends string>(arr: T[], v: T): T[] =>
@@ -51,7 +51,7 @@ export function FactorLibraryFilterBar({ filters, onChange, onReset }: Props) {
     filters.icMin !== null ||
     filters.coverageMin !== null ||
     filters.search !== '' ||
-    filters.sortBy !== 'ir' ||
+    filters.sortBy !== 'coverage' ||
     filters.sortOrder !== 'desc';
 
   return (
@@ -126,24 +126,25 @@ export function FactorLibraryFilterBar({ filters, onChange, onReset }: Props) {
           </Stack>
         </Box>
 
-        {/* IC ≥ */}
-        <Box sx={{ minWidth: 180 }}>
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: 12 }}>
-            IC 10d ≥ {filters.icMin === null ? '不限' : filters.icMin.toFixed(2)}
-          </Typography>
-          <Slider
-            size="small"
-            min={0}
-            max={0.2}
-            step={0.01}
-            value={filters.icMin ?? 0}
-            onChange={(_, v) => onChange({ icMin: typeof v === 'number' ? v : 0 })}
-            onChangeCommitted={(_, v) =>
-              onChange({ icMin: typeof v === 'number' && v > 0 ? v : null })
-            }
-          />
-        </Box>
-
+        {hasIc && (
+          <Box sx={{ minWidth: 180 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: 12 }}>
+              IC 10d ≥ {filters.icMin === null ? '不限' : filters.icMin.toFixed(2)}
+            </Typography>
+            <Slider
+              aria-label="IC 10d 下限"
+              size="small"
+              min={0}
+              max={0.2}
+              step={0.01}
+              value={filters.icMin ?? 0}
+              onChange={(_, v) => onChange({ icMin: typeof v === 'number' ? v : 0 })}
+              onChangeCommitted={(_, v) =>
+                onChange({ icMin: typeof v === 'number' && v > 0 ? v : null })
+              }
+            />
+          </Box>
+        )}
         {/* 覆盖度 ≥ */}
         <Box sx={{ minWidth: 180 }}>
           <Typography variant="caption" color="text.secondary" sx={{ fontSize: 12 }}>
@@ -151,6 +152,8 @@ export function FactorLibraryFilterBar({ filters, onChange, onReset }: Props) {
             {filters.coverageMin === null ? '不限' : `${(filters.coverageMin * 100).toFixed(0)}%`}
           </Typography>
           <Slider
+            aria-label="覆盖度下限"
+            getAriaValueText={(value) => (value ? `${Math.round(value * 100)}%` : '不限')}
             size="small"
             min={0}
             max={1}
@@ -163,37 +166,22 @@ export function FactorLibraryFilterBar({ filters, onChange, onReset }: Props) {
           />
         </Box>
 
-        {/* 收益周期 */}
-        <FormControl size="small" sx={{ minWidth: 90 }}>
-          <InputLabel sx={{ fontSize: 12 }}>周期</InputLabel>
-          <Select
-            label="周期"
-            value={filters.icPeriod}
-            onChange={(e) =>
-              onChange({ icPeriod: e.target.value as FactorLibraryFilters['icPeriod'] })
-            }
-          >
-            <MenuItem value="5d">5 日</MenuItem>
-            <MenuItem value="10d">10 日</MenuItem>
-            <MenuItem value="20d">20 日</MenuItem>
-          </Select>
-        </FormControl>
-
-        {/* 排序 */}
-        <FormControl size="small" sx={{ minWidth: 130 }}>
-          <InputLabel sx={{ fontSize: 12 }}>排序</InputLabel>
-          <Select
-            label="排序"
-            value={filters.sortBy}
-            onChange={(e) => onChange({ sortBy: e.target.value as SortKey })}
-          >
-            {SORT_OPTIONS.map((opt) => (
-              <MenuItem key={opt.value} value={opt.value}>
-                {opt.label}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+        <TextField
+          select
+          size="small"
+          sx={{ minWidth: 130 }}
+          label="排序"
+          value={filters.sortBy}
+          onChange={(e) => onChange({ sortBy: e.target.value as SortKey })}
+        >
+          {SORT_OPTIONS.filter(
+            ({ value }) => (value !== 'ir' || hasIr) && (value !== 'ic10d' || hasIc)
+          ).map((opt) => (
+            <MenuItem key={opt.value} value={opt.value}>
+              {opt.label}
+            </MenuItem>
+          ))}
+        </TextField>
 
         <Button
           size="small"

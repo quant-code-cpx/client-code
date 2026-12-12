@@ -76,7 +76,7 @@ describe('factor analysis API contracts', () => {
   });
 
   it('routes every factor-library and analysis operation through POST with its body intact', async () => {
-    mockPost().mockResolvedValue({});
+    mockPost().mockResolvedValue({}).mockResolvedValueOnce({ categories: [] });
 
     await factorApi.library();
     await factorApi.values({ factorName: 'momentum', tradeDate: '20260812' });
@@ -215,7 +215,11 @@ describe('factor analysis API contracts', () => {
         '/api/factor/admin/backfill',
         { factorNames: ['momentum'], startDate: '20260101', endDate: '20260812' },
       ],
-      [() => adminJobList({ page: 1, pageSize: 20 }), '/api/factor/admin/jobs', { page: 1, pageSize: 20 }],
+      [
+        () => adminJobList({ page: 1, pageSize: 20 }),
+        '/api/factor/admin/jobs',
+        { page: 1, pageSize: 20 },
+      ],
       [
         () => adminJobDetail({ tradeDate: '20260812' }),
         '/api/factor/admin/jobs/detail',

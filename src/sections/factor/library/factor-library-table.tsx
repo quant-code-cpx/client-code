@@ -1,6 +1,6 @@
-import type { FactorDef, FactorStatus } from 'src/api/factor';
+import type { FactorDef } from 'src/api/factor';
 
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -20,7 +20,8 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 
-import { deriveStatus, getStatusMeta, SOURCE_LABELS, CATEGORY_LABELS } from '../constants';
+import { fmtNum, fmtDate, fmtPercent } from './factor-library-metrics';
+import { getStatusMeta, SOURCE_LABELS, CATEGORY_LABELS, resolveFactorStatus } from '../constants';
 
 // ----------------------------------------------------------------------
 
@@ -34,18 +35,6 @@ type Props = {
   onDelete: (factor: FactorDef) => void;
   onPrecompute: (factor: FactorDef) => void;
   precomputingNames: Set<string>;
-};
-
-const fmtNum = (v: number | null | undefined, digits = 2): string =>
-  v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(digits);
-
-const fmtPercent = (v: number | null | undefined): string =>
-  v === null || v === undefined || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(0)}%`;
-
-const fmtDate = (v: string | null | undefined): string => {
-  if (!v) return '—';
-  if (/^\d{8}$/.test(v)) return `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`;
-  return v;
 };
 
 export function FactorLibraryTable({
@@ -80,6 +69,7 @@ export function FactorLibraryTable({
             <TableRow>
               <TableCell padding="checkbox">
                 <Checkbox
+                  slotProps={{ input: { 'aria-label': '全选当前页因子' } }}
                   size="small"
                   checked={allSelected}
                   indeterminate={someSelected}
@@ -110,14 +100,7 @@ export function FactorLibraryTable({
           </TableHead>
           <TableBody>
             {factors.map((factor) => {
-              const status: FactorStatus =
-                factor.status ??
-                deriveStatus({
-                  isEnabled: factor.isEnabled,
-                  lastComputeDate: factor.summary?.lastComputeDate,
-                  latencyDays: factor.summary?.latencyDays,
-                });
-              const statusMeta = getStatusMeta(status);
+              const statusMeta = getStatusMeta(resolveFactorStatus(factor));
               const dotColor =
                 statusMeta.color === 'default'
                   ? theme.palette.text.disabled
@@ -156,6 +139,9 @@ export function FactorLibraryTable({
                 >
                   <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
                     <Checkbox
+                      slotProps={{
+                        input: { 'aria-label': `选择因子 ${factor.label} ${factor.name}` },
+                      }}
                       size="small"
                       checked={selected}
                       onChange={() => onToggleSelect(factor)}
@@ -197,17 +183,28 @@ export function FactorLibraryTable({
                     {fmtDate(factor.summary?.lastComputeDate)}
                   </TableCell>
                   <TableCell align="center">
-                    <Tooltip title={statusMeta.label}>
+                    <Typography
+                      variant="caption"
+                      component="span"
+                      sx={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 0.75,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
                       <Box
+                        component="span"
+                        aria-hidden
                         sx={{
                           width: 8,
                           height: 8,
                           borderRadius: '50%',
-                          mx: 'auto',
                           bgcolor: dotColor,
                         }}
                       />
-                    </Tooltip>
+                      {statusMeta.label}
+                    </Typography>
                   </TableCell>
                   <TableCell align="right" onClick={(e) => e.stopPropagation()}>
                     <Box sx={{ display: 'inline-flex', gap: 0.25, alignItems: 'center' }}>

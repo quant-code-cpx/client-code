@@ -1,7 +1,5 @@
-import type { TradeLogItem, TradeLogSummaryResponse } from 'src/api/portfolio';
-
 import dayjs from 'dayjs';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -21,6 +19,8 @@ import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 import FormControl from '@mui/material/FormControl';
 import TableContainer from '@mui/material/TableContainer';
+
+import { useListRequest } from 'src/hooks/use-list-request';
 
 import { fDateTime } from 'src/utils/format-time';
 
@@ -57,61 +57,39 @@ interface PortfolioTradeLogTabProps {
 }
 
 export function PortfolioTradeLogTab({ portfolioId }: PortfolioTradeLogTabProps) {
+  return <TradeLogQuery key={portfolioId} portfolioId={portfolioId} />;
+}
+
+function TradeLogQuery({ portfolioId }: PortfolioTradeLogTabProps) {
   const [startDate, setStartDate] = useState(defaultStartDate);
   const [endDate, setEndDate] = useState(defaultEndDate);
   const [actionFilter, setActionFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [summary, setSummary] = useState<TradeLogSummaryResponse | null>(null);
-  const [items, setItems] = useState<TradeLogItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const fetchData = useCallback(
-    async (currentPage: number) => {
-      setLoading(true);
-      setError('');
-      try {
-        const [logRes, sumRes] = await Promise.all([
-          queryTradeLog({
-            portfolioId,
-            startDate: toApiDate(startDate),
-            endDate: toApiDate(endDate),
-            action: actionFilter || undefined,
-            page: currentPage,
-            pageSize: PAGE_SIZE,
-          }),
-          tradeLogSummary({
-            portfolioId,
-            startDate: toApiDate(startDate),
-            endDate: toApiDate(endDate),
-          }),
-        ]);
-        setItems(logRes.items);
-        setTotal(logRes.total);
-        setSummary(sumRes);
-      } catch {
-        setError('加载交易日志失败');
-      } finally {
-        setLoading(false);
-      }
+  const loadTrades = useCallback(
+    async (signal: AbortSignal) => {
+      const range = { portfolioId, startDate: toApiDate(startDate), endDate: toApiDate(endDate) };
+      const [logs, summary] = await Promise.all([
+        queryTradeLog(
+          { ...range, action: actionFilter || undefined, page, pageSize: PAGE_SIZE },
+          signal
+        ),
+        tradeLogSummary(range, signal),
+      ]);
+      return { ...logs, summary };
     },
-    [portfolioId, startDate, endDate, actionFilter]
+    [portfolioId, startDate, endDate, actionFilter, page]
   );
 
-  useEffect(() => {
-    fetchData(1);
-    setPage(1);
-  }, [fetchData]);
+  const { data, loading, error, reload } = useListRequest(loadTrades, {
+    errorMessage: '加载交易日志失败',
+  });
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const summary = data?.summary;
 
   const handleQuery = () => {
-    fetchData(1);
-    setPage(1);
-  };
-
-  const handlePageChange = (_: React.ChangeEvent<unknown>, newPage: number) => {
-    setPage(newPage);
-    fetchData(newPage);
+    if (page === 1) reload();
+    else setPage(1);
   };
 
   return (
@@ -157,19 +135,28 @@ export function PortfolioTradeLogTab({ portfolioId }: PortfolioTradeLogTabProps)
             <DatePicker
               label="开始日期"
               value={startDate ? dayjs(startDate) : null}
-              onChange={(v) => setStartDate(v?.format('YYYY-MM-DD') ?? '')}
+              onChange={(v) => {
+                setStartDate(v?.format('YYYY-MM-DD') ?? '');
+                setPage(1);
+              }}
             />
             <DatePicker
               label="结束日期"
               value={endDate ? dayjs(endDate) : null}
-              onChange={(v) => setEndDate(v?.format('YYYY-MM-DD') ?? '')}
+              onChange={(v) => {
+                setEndDate(v?.format('YYYY-MM-DD') ?? '');
+                setPage(1);
+              }}
             />
             <FormControl size="small" sx={{ minWidth: 120 }}>
               <InputLabel>操作类型</InputLabel>
               <Select
                 value={actionFilter}
                 label="操作类型"
-                onChange={(e) => setActionFilter(e.target.value)}
+                onChange={(e) => {
+                  setActionFilter(e.target.value);
+                  setPage(1);
+                }}
               >
                 <MenuItem value="">全部</MenuItem>
                 <MenuItem value="BUY">买入</MenuItem>
@@ -185,7 +172,18 @@ export function PortfolioTradeLogTab({ portfolioId }: PortfolioTradeLogTabProps)
       </Card>
 
       {loading && <Skeleton variant="rectangular" height={300} sx={{ borderRadius: 2 }} />}
-      {!loading && error && <Alert severity="error">{error}</Alert>}
+      {!loading && error && (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={reload}>
+              重试
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
+      )}
       {!loading && !error && (
         <Card>
           <TableContainer>
@@ -261,7 +259,7 @@ export function PortfolioTradeLogTab({ portfolioId }: PortfolioTradeLogTabProps)
               <Pagination
                 count={Math.ceil(total / PAGE_SIZE)}
                 page={page}
-                onChange={handlePageChange}
+                onChange={(_, nextPage) => setPage(nextPage)}
                 color="primary"
               />
             </Box>

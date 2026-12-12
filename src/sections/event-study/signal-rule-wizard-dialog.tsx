@@ -7,7 +7,7 @@ import type {
   SignalRulePreviewResult,
 } from 'src/api/event-study';
 
-import { useState, useEffect } from 'react';
+import { useId, useRef, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Step from '@mui/material/Step';
@@ -56,6 +56,14 @@ type Props = {
 
 export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, eventTypes }: Props) {
   const isEdit = !!editingRule;
+  const eventLabel = useId();
+  const submittingRef = useRef(false);
+  const session = useRef(0);
+  const previewRequest = useRef(0);
+
+  const handleClose = () => {
+    if (!submittingRef.current) onClose();
+  };
 
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
@@ -64,6 +72,7 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
   const [signalType, setSignalType] = useState<SignalType>('BUY');
   const [conditions, setConditions] = useState<Record<string, unknown>>({});
 
+  const [conditionsError, setConditionsError] = useState('');
   const [schemaFields, setSchemaFields] = useState<EventSchemaField[]>([]);
   const [schemaLoading, setSchemaLoading] = useState(false);
 
@@ -75,7 +84,10 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
 
   // 重置 / 初始化
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
+    setSubmitting(false);
+    setPreviewLoading(false);
+    setConditionsError('');
     setStep(0);
     setError('');
     setPreview(null);
@@ -93,6 +105,11 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
       setConditions({});
       setSchemaFields([]);
     }
+    return () => {
+      session.current += 1;
+      previewRequest.current += 1;
+      submittingRef.current = false;
+    };
   }, [open, editingRule]);
 
   // 切换 eventType 后取 schema
@@ -102,6 +119,7 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
     }
     let cancelled = false;
     setSchemaLoading(true);
+    setSchemaFields([]);
     getEventSchema(eventType)
       .then((s) => {
         if (!cancelled) setSchemaFields(s.fields);
@@ -132,6 +150,10 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
       return;
     }
     if (step === 1) {
+      if (conditionsError || schemaLoading) {
+        setError(conditionsError || '正在加载条件字段');
+        return;
+      }
       if (Object.keys(conditions).length === 0) {
         setError('请至少添加一个条件');
         return;
@@ -139,33 +161,40 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
       setError('');
       setStep(2);
       // 自动加载预览
+      setPreview(null);
       setPreviewLoading(true);
+      const id = ++previewRequest.current;
       try {
         const data = await previewSignalRule({
           eventType: eventType as EventType,
           conditions,
-          signalType,
         });
-        setPreview(data);
+        if (id === previewRequest.current) setPreview(data);
       } catch (e) {
-        setError(e instanceof Error ? e.message : '预览失败');
+        if (id === previewRequest.current) setError(e instanceof Error ? e.message : '预览失败');
       } finally {
-        setPreviewLoading(false);
+        if (id === previewRequest.current) setPreviewLoading(false);
       }
       return;
     }
     if (step === 2) {
+      previewRequest.current += 1;
       setError('');
       setStep(3);
     }
   };
 
   const goBack = () => {
+    previewRequest.current += 1;
+    setPreviewLoading(false);
     setError('');
     setStep((s) => Math.max(0, s - 1));
   };
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
+    const currentSession = session.current;
+    submittingRef.current = true;
     setSubmitting(true);
     setError('');
     try {
@@ -185,17 +214,21 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
           signalType,
         });
       }
+      if (currentSession !== session.current) return;
       onSaved();
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存失败');
+      if (currentSession === session.current) setError(e instanceof Error ? e.message : '保存失败');
     } finally {
-      setSubmitting(false);
+      if (currentSession === session.current) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
       <DialogTitle>{isEdit ? '编辑信号规则' : '创建信号规则'}</DialogTitle>
 
       <DialogContent>
@@ -232,11 +265,16 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
               onChange={(e) => setDescription(e.target.value)}
             />
             <FormControl fullWidth disabled={isEdit}>
-              <InputLabel>事件类型 *</InputLabel>
+              <InputLabel id={eventLabel}>事件类型 *</InputLabel>
               <Select
+                labelId={eventLabel}
                 value={eventType}
                 label="事件类型 *"
-                onChange={(e) => setEventType(e.target.value as EventType)}
+                onChange={(e) => {
+                  setEventType(e.target.value as EventType);
+                  setConditions({});
+                  setConditionsError('');
+                }}
               >
                 {eventTypes.map((et) => (
                   <MenuItem key={et.type} value={et.type}>
@@ -250,6 +288,7 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
                 信号类型
               </Typography>
               <ToggleButtonGroup
+                aria-label="信号类型"
                 exclusive
                 value={signalType}
                 onChange={(_, v: SignalType | null) => {
@@ -273,6 +312,7 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
             <SignalRuleConditionForm
               schemaFields={schemaFields}
               value={conditions}
+              onValidation={setConditionsError}
               onChange={setConditions}
             />
           </DataState>
@@ -283,6 +323,16 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
           <DataState loading={previewLoading} skeletonHeight={200}>
             {preview ? (
               <Stack spacing={2}>
+                <Typography variant="body2" color="text.secondary">
+                  {preview.total != null ? (
+                    <>
+                      共 {preview.total} 条候选事件，预览最近{' '}
+                      {preview.sampledCount ?? Math.min(preview.total, 200)} 条
+                    </>
+                  ) : (
+                    '仅预览最近最多 200 条候选事件'
+                  )}
+                </Typography>
                 <Card variant="outlined" sx={{ p: 2 }}>
                   <Stack direction="row" spacing={3} flexWrap="wrap">
                     <Box>
@@ -310,9 +360,9 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
                     <Typography variant="body2" color="text.secondary">
                       命中样本（前 10）
                     </Typography>
-                    {preview.samples.slice(0, 10).map((s) => (
+                    {preview.samples.slice(0, 10).map((s, index) => (
                       <Typography
-                        key={`${s.tsCode}-${s.eventDate}`}
+                        key={`${s.tsCode}-${s.eventDate}-${index}`}
                         variant="caption"
                         sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}
                       >
@@ -322,7 +372,7 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
                   </Stack>
                 ) : null}
                 {preview.matchCount === 0 ? (
-                  <Alert severity="warning">该条件未命中任何事件，建议放宽阈值后重试。</Alert>
+                  <Alert severity="warning">本次预览样本中未命中事件，建议放宽阈值后重试。</Alert>
                 ) : null}
               </Stack>
             ) : null}
@@ -383,7 +433,7 @@ export function SignalRuleWizardDialog({ open, onClose, onSaved, editingRule, ev
       </DialogContent>
 
       <DialogActions>
-        <Button color="inherit" onClick={onClose} disabled={submitting}>
+        <Button color="inherit" onClick={handleClose} disabled={submitting}>
           取消
         </Button>
         {step > 0 && (

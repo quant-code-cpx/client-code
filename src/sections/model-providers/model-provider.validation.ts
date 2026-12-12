@@ -36,7 +36,7 @@ export function validateDeploymentFields(input: {
   reasoningMode: string;
   reasoningEfforts: string[];
   defaultReasoningEffort?: string;
-  reasoningBudgetTokens?: number;
+  reasoningBudgetTokens?: number | null;
   maxOutputTokens: number;
 }): ModelProviderFieldErrors {
   const errors: ModelProviderFieldErrors = {};
@@ -58,7 +58,11 @@ export function validateDeploymentFields(input: {
     }
   }
   if (input.reasoningMode === 'TOKEN_BUDGET') {
-    if (!input.reasoningBudgetTokens || input.reasoningBudgetTokens < 1) {
+    if (
+      !input.reasoningBudgetTokens ||
+      !Number.isInteger(input.reasoningBudgetTokens) ||
+      input.reasoningBudgetTokens < 1
+    ) {
       errors.reasoningBudgetTokens = '请输入正整数 Token 预算';
     } else if (input.reasoningBudgetTokens >= input.maxOutputTokens) {
       errors.reasoningBudgetTokens = 'Token 预算必须小于最大输出';

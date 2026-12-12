@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 
@@ -26,6 +26,23 @@ const value: NewsUrlState = {
 
 describe('新闻筛选响应式交互', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('单边日期阻止提交并保留输入，补全后再应用', async () => {
+    const onApply = vi.fn();
+    const { user } = renderWithProviders(
+      <NewsFilterBar value={value} errors={{}} onApply={onApply} onClear={vi.fn()} />
+    );
+    fireEvent.change(screen.getByLabelText('开始日'), { target: { value: '2026-12-05' } });
+    await user.click(screen.getByRole('button', { name: '应用筛选' }));
+    expect(onApply).not.toHaveBeenCalled();
+    expect(screen.getByText(/日期范围必须完整/)).toBeInTheDocument();
+    expect(screen.getByLabelText('开始日')).toHaveValue('2026-12-05');
+    fireEvent.change(screen.getByLabelText('结束日'), { target: { value: '2026-12-07' } });
+    await user.click(screen.getByRole('button', { name: '应用筛选' }));
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ from: '2026-12-05', to: '2026-12-07' })
+    );
+  });
 
   it('NEWS-FE-E2E-007：移动端只显示紧凑入口，筛选在 Drawer 内提交并关闭', async () => {
     const originalMatchMedia = window.matchMedia;

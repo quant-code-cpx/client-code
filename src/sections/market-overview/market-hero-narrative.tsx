@@ -1,8 +1,4 @@
-import type {
-  SentimentResult,
-  HsgtFlowHistoryItem,
-  MarketMoneyFlowDetail,
-} from 'src/api/market';
+import type { SentimentResult, HsgtFlowHistoryItem, MarketMoneyFlowDetail } from 'src/api/market';
 
 import { useState, useEffect } from 'react';
 import { varAlpha } from 'minimal-shared/utils';
@@ -15,12 +11,12 @@ import Skeleton from '@mui/material/Skeleton';
 import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 
-import { fmtTradeDate } from 'src/utils/format-time';
 import { getAShareReturnTextColor } from 'src/utils/market-color';
+import { fmtTradeDate, isSameTradeDate } from 'src/utils/format-time';
 
 import { fetchMoneyFlow, fetchSentiment, fetchMarketBreadth } from 'src/api/market';
 
-import { Iconify } from 'src/components/iconify';
+import { Iconify, type IconifyProps } from 'src/components/iconify';
 
 import {
   type MarketTone,
@@ -150,7 +146,7 @@ function ToneChip({ tone }: { tone: MarketTone }) {
 
   const config: Record<
     MarketTone,
-    { label: string; icon: string; color: string; channel: string }
+    { label: string; icon: IconifyProps['icon']; color: string; channel: string }
   > = {
     bullish: {
       label: '做多格局',
@@ -171,8 +167,8 @@ function ToneChip({ tone }: { tone: MarketTone }) {
       channel: theme.vars.palette.warning.mainChannel,
     },
     neutral: {
-      label: '震荡整理',
-      icon: 'solar:align-horizontally-bold',
+      label: '市场宽度',
+      icon: 'solar:chart-2-bold',
       color: theme.palette.text.secondary,
       channel: theme.vars.palette.text.primaryChannel,
     },
@@ -186,7 +182,7 @@ function ToneChip({ tone }: { tone: MarketTone }) {
       label={c.label}
       icon={
         <Iconify
-          icon={c.icon as any}
+          icon={c.icon}
           width={14}
           sx={{ color: `${c.color} !important`, ml: '6px !important' }}
         />
@@ -226,7 +222,13 @@ export function MarketHeroNarrative({
 
   // Derive north money at render time from shared prop — no extra API call needed
   const todayHsgt = (hsgtHistory ?? []).slice(-1)[0] ?? null;
-  const northMoneyYi = todayHsgt?.northMoney != null ? todayHsgt.northMoney / 100 : null;
+  const northMoneyYi =
+    todayHsgt?.northMoney != null &&
+    todayHsgt.tradeDate &&
+    data &&
+    isSameTradeDate(todayHsgt.tradeDate, data.tradeDate)
+      ? todayHsgt.northMoney / 100
+      : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -251,7 +253,9 @@ export function MarketHeroNarrative({
       }
 
       // money-flow: netMfAmount is in 元 → convert to 亿元
-      const moneyFlowYi = mf?.netMfAmount != null ? mf.netMfAmount / 1e8 : null;
+      const sameDay = isSameTradeDate(mf?.tradeDate, breadth.tradeDate);
+      const mainFlowYi = sameDay && mf?.main?.netAmount != null ? mf.main.netAmount / 1e8 : null;
+      const moneyFlowYi = sameDay && mf?.netMfAmount != null ? mf.netMfAmount / 1e8 : null;
 
       // sentiment score: net-breadth formula, 0–100 where 50 = neutral
       // score = ((rise−fall) / total) × 50 + 50
@@ -260,15 +264,16 @@ export function MarketHeroNarrative({
       // ▸ total = all A-shares (flat stocks dilute score toward 50, correct behavior)
       const riseTotal = sent != null ? (sent.bigRise ?? 0) + (sent.rise ?? 0) : 0;
       const fallTotal = sent != null ? (sent.bigFall ?? 0) + (sent.fall ?? 0) : 0;
-      const sentTotal = sent?.total ?? 0;
+      const sentTotal = sent && isSameTradeDate(sent.tradeDate, breadth.tradeDate) ? sent.total : 0;
       const sentimentScore = sentTotal > 0 ? ((riseTotal - fallTotal) / sentTotal) * 50 + 50 : null;
 
-      const tone = deriveMarketTone(breadth, moneyFlowYi);
+      const tone = deriveMarketTone(breadth, mainFlowYi);
 
       setData({
         tone,
         breadth,
         moneyFlowYi,
+        mainFlowYi,
         sentimentScore,
         sentimentLabel: sentimentScore != null ? getSentimentLabel(sentimentScore) : '-',
         tradeDate: breadth.tradeDate ?? '',
@@ -284,8 +289,7 @@ export function MarketHeroNarrative({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tradeDate, refreshKey]);
+  }, [tradeDate, refreshKey, onTradeDateResolved]);
 
   if (loading) {
     return <Skeleton variant="rectangular" height={148} sx={{ borderRadius: 2 }} />;
@@ -308,7 +312,12 @@ export function MarketHeroNarrative({
     );
   }
 
-  const headline = buildMarketHeadline(data.tone, data.breadth, data.moneyFlowYi);
+  if (data.breadth.total <= 0)
+    return <Typography color="text.secondary">暂无市场宽度数据</Typography>;
+  const { limitListStatus, limitListTradeDate } = data.breadth;
+  const limitNotice =
+    limitListStatus === 'STALE' ? '未更新' : limitListStatus === 'MISSING' ? '暂无数据' : null;
+  const headline = buildMarketHeadline(data.tone, data.breadth, data.mainFlowYi);
 
   const toneConfig: Record<MarketTone, { color: string; channel: string }> = {
     bullish: { color: theme.palette.error.main, channel: theme.vars.palette.error.mainChannel },
@@ -384,7 +393,7 @@ export function MarketHeroNarrative({
             }}
           />
           <Typography variant="caption" sx={{ color: 'text.disabled', letterSpacing: 0.5 }}>
-            {fmtTradeDate(data.tradeDate) || '最新交易日'}
+            {fmtTradeDate(data.tradeDate, 'YYYY-MM-DD', '最新交易日')}
           </Typography>
         </Stack>
       </Stack>
@@ -408,7 +417,7 @@ export function MarketHeroNarrative({
                 variant="caption"
                 sx={{ color: 'error.main', fontWeight: 700, ml: 0.5 }}
               >
-                {data.breadth.limitUp}
+                {limitNotice ?? data.breadth.limitUp ?? '—'}
               </Typography>
             </Typography>
           </Stack>
@@ -422,12 +431,15 @@ export function MarketHeroNarrative({
                 variant="caption"
                 sx={{ color: 'success.main', fontWeight: 700, ml: 0.5 }}
               >
-                {data.breadth.limitDown}
+                {limitNotice ?? data.breadth.limitDown ?? '—'}
               </Typography>
             </Typography>
           </Stack>
           <Divider orientation="vertical" flexItem sx={{ height: 12, alignSelf: 'center' }} />
           <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+            {limitListStatus === 'STALE' && limitListTradeDate && (
+              <>明细截至 {fmtTradeDate(limitListTradeDate)} · </>
+            )}
             共 {data.breadth.total.toLocaleString()} 家
           </Typography>
         </Stack>
@@ -457,7 +469,7 @@ export function MarketHeroNarrative({
           valueColor={mfColor}
         />
         <StatItem
-          label="北向成交额（今日）"
+          label="北向净买入"
           value={northMoneyYi != null ? `${northMoneyYi.toFixed(2)} 亿` : '—'}
         />
         <StatItem

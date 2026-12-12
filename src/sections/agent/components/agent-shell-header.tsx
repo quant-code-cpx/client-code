@@ -1,6 +1,6 @@
 import type { AgentRunStatus } from 'src/types/agent/generated';
 
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Menu from '@mui/material/Menu';
@@ -15,10 +15,13 @@ import { Iconify } from 'src/components/iconify';
 
 import { AgentMemoryDrawer } from './agent-memory-drawer';
 import { ConversationModelControl } from './conversation-model-control';
-import { AgentReportLibraryDialog } from './agent-report-library-dialog';
 import { NotificationChannelSettings } from './notification-channel-settings';
 
 import type { AgentModel } from '../hooks/use-agent-model-catalog';
+
+const AgentReportLibraryDialog = lazy(async () => ({
+  default: (await import('./agent-report-library-dialog')).AgentReportLibraryDialog,
+}));
 
 type AgentShellHeaderProps = {
   mobile: boolean;
@@ -233,10 +236,11 @@ export function AgentShellHeader({
         open={notificationSettingsOpen}
         onClose={() => setNotificationSettingsOpen(false)}
       />
-      <AgentReportLibraryDialog
-        open={reportLibraryOpen}
-        onClose={() => setReportLibraryOpen(false)}
-      />
+      {reportLibraryOpen ? (
+        <Suspense fallback={<Box role="status">正在加载报告列表…</Box>}>
+          <AgentReportLibraryDialog open onClose={() => setReportLibraryOpen(false)} />
+        </Suspense>
+      ) : null}
     </>
   );
 }

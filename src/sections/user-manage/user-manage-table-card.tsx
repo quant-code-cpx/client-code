@@ -47,9 +47,6 @@ type Props = {
   filterAccount: string;
   filterStatus: UserStatusFilter | '';
   filterRole: UserRole | '';
-  createdFrom: string;
-  createdTo: string;
-  includeDeleted: boolean;
   sortBy: UserSortableField | '';
   sortOrder: 'asc' | 'desc' | '';
   selectedIds: Set<number>;
@@ -60,7 +57,6 @@ type Props = {
   bulkResult: BulkResult | null;
   onQueryPatch: (patch: QueryPatch, resetPage?: boolean) => void;
   onRetry: () => void;
-  onDismissError: () => void;
   onClearSelection: () => void;
   onBulkStatus: (status: 'ACTIVE' | 'DEACTIVATED') => void;
   onSelectAll: (checked: boolean) => void;
@@ -77,7 +73,16 @@ type Props = {
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
 
 const TABLE_HEAD: Array<{
-  id: UserSortableField | 'id' | 'select' | 'email' | 'backtestQuota' | 'watchlistLimit' | '';
+  id:
+    | UserSortableField
+    | 'role'
+    | 'status'
+    | 'id'
+    | 'select'
+    | 'email'
+    | 'backtestQuota'
+    | 'watchlistLimit'
+    | '';
   label: string;
   width?: number;
   minWidth?: number;
@@ -86,10 +91,10 @@ const TABLE_HEAD: Array<{
 }> = [
   { id: 'select', label: '', width: 48 },
   { id: 'id', label: 'ID', width: 60 },
-  { id: 'account', label: '账号 / 昵称', minWidth: 170, sortable: true },
-  { id: 'role', label: '角色', width: 120, sortable: true },
-  { id: 'status', label: '状态', width: 120, sortable: true },
-  { id: 'email', label: '邮箱', minWidth: 140 },
+  { id: 'account', label: '账号 / 昵称', minWidth: 150, sortable: true },
+  { id: 'role', label: '角色', width: 100 },
+  { id: 'status', label: '状态', width: 90 },
+  { id: 'email', label: '邮箱', minWidth: 120 },
   { id: 'backtestQuota', label: '回测配额', width: 100, align: 'center' },
   { id: 'watchlistLimit', label: '监控股票数', width: 110, align: 'center' },
   { id: 'lastLoginAt', label: '最近登录', width: 120, sortable: true },
@@ -107,9 +112,6 @@ export function UserManageTableCard({
   filterAccount,
   filterStatus,
   filterRole,
-  createdFrom,
-  createdTo,
-  includeDeleted,
   sortBy,
   sortOrder,
   selectedIds,
@@ -120,7 +122,6 @@ export function UserManageTableCard({
   bulkResult,
   onQueryPatch,
   onRetry,
-  onDismissError,
   onClearSelection,
   onBulkStatus,
   onSelectAll,
@@ -139,26 +140,15 @@ export function UserManageTableCard({
         filterAccount={filterAccount}
         filterStatus={filterStatus}
         filterRole={filterRole}
-        createdFrom={createdFrom}
-        createdTo={createdTo}
-        includeDeleted={includeDeleted}
         onFilterAccount={(value) => onQueryPatch({ account: value })}
         onFilterStatus={(value) => onQueryPatch({ status: value })}
         onFilterRole={(value) => onQueryPatch({ role: value })}
-        onCreatedFrom={(value) => onQueryPatch({ createdFrom: value })}
-        onCreatedTo={(value) => onQueryPatch({ createdTo: value })}
-        onIncludeDeleted={(value) =>
-          onQueryPatch({
-            includeDeleted: value,
-            status: value ? filterStatus : filterStatus === 'DELETED' ? null : filterStatus,
-          })
-        }
       />
 
       {CONFIG.userManageFeatures.bulk && (
         <BulkActionBar
           selectedCount={selectedIds.size}
-          submitting={bulkSubmitting}
+          submitting={bulkSubmitting || loading}
           onClear={onClearSelection}
           onEnable={() => onBulkStatus('ACTIVE')}
           onDisable={() => onBulkStatus('DEACTIVATED')}
@@ -166,7 +156,10 @@ export function UserManageTableCard({
       )}
 
       {bulkResult && (
-        <Alert severity={bulkResult.failed.length > 0 ? 'warning' : 'success'} sx={{ mx: 3, mb: 2 }}>
+        <Alert
+          severity={bulkResult.failed.length > 0 ? 'warning' : 'success'}
+          sx={{ mx: 3, mb: 2 }}
+        >
           批量操作完成：成功 {bulkResult.success.length} 个，失败 {bulkResult.failed.length} 个
         </Alert>
       )}
@@ -175,7 +168,6 @@ export function UserManageTableCard({
         <Alert
           severity="error"
           sx={{ mx: 3, mb: 2 }}
-          onClose={onDismissError}
           action={
             <Button color="inherit" size="small" onClick={onRetry}>
               重试
@@ -188,7 +180,7 @@ export function UserManageTableCard({
 
       <Scrollbar>
         <TableContainer sx={{ overflow: 'unset' }}>
-          <Table sx={{ minWidth: 1100 }}>
+          <Table sx={{ minWidth: 1040 }}>
             <TableHead>
               <TableRow>
                 {TABLE_HEAD.map((col) => (
@@ -196,13 +188,13 @@ export function UserManageTableCard({
                     key={col.id}
                     align={col.align ?? 'left'}
                     padding={col.id === 'select' ? 'checkbox' : 'normal'}
-                    sx={{ width: col.width, minWidth: col.minWidth }}
+                    sx={{ width: col.width, minWidth: col.minWidth, whiteSpace: 'nowrap' }}
                   >
                     {col.id === 'select' ? (
                       <Checkbox
                         indeterminate={!allSelected && someSelected}
                         checked={allSelected}
-                        disabled={selectableRows.length === 0}
+                        disabled={loading || selectableRows.length === 0}
                         onChange={(event) => onSelectAll(event.target.checked)}
                         slotProps={{ input: { 'aria-label': '选择当前页全部用户' } }}
                       />
@@ -231,7 +223,7 @@ export function UserManageTableCard({
                     </TableCell>
                   </TableRow>
                 ))
-              ) : rows.length === 0 ? (
+              ) : listError ? null : rows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={TABLE_HEAD.length} align="center" sx={{ py: 6 }}>
                     <Typography variant="body2" color="text.disabled">

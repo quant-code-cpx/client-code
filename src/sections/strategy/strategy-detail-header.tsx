@@ -51,7 +51,7 @@ export function StrategyDetailHeader({ strategy, onClone, onDelete }: StrategyDe
       >
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-            <Typography variant="h4" noWrap>
+            <Typography component="h1" variant="h4" noWrap>
               {strategy.name}
             </Typography>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>

@@ -180,7 +180,9 @@ export function ScreenerSubscriptionListView() {
     <DashboardContent>
       <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
         <Box sx={{ flexGrow: 1 }}>
-          <Typography variant="h4">条件订阅</Typography>
+          <Typography component="h1" variant="h4">
+            条件订阅
+          </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
             周期化执行选股条件，追踪命中股票变化与失败原因
           </Typography>

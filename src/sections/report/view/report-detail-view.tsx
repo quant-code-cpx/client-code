@@ -1,12 +1,6 @@
 import type { SyntheticEvent } from 'react';
+import type { ReportDetail } from 'src/api/report';
 import type { AlertColor } from '@mui/material/Alert';
-import type {
-  Report,
-  StockReportData,
-  BacktestReportData,
-  PortfolioReportData,
-  StrategyResearchReportData,
-} from 'src/api/report';
 
 import { useParams } from 'react-router-dom';
 import { useRef, useState, useEffect, useCallback } from 'react';
@@ -18,13 +12,15 @@ import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import Snackbar from '@mui/material/Snackbar';
 import IconButton from '@mui/material/IconButton';
+import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
+import { useAbsoluteUrl } from 'src/routes/hooks/use-absolute-url';
 
-import { getReportDetail } from 'src/api/report';
 import { DashboardContent } from 'src/layouts/dashboard';
+import { getReportDetail, ReportFormatError } from 'src/api/report';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -35,7 +31,6 @@ import { ReportErrorCard } from '../components/report-error-card';
 import { ReportProgressBar } from '../components/report-progress';
 import { PortfolioReportViewer } from '../report-portfolio-viewer';
 import { ReportNotesPanel } from '../components/report-notes-panel';
-import { ReportShareDialog } from '../components/report-share-dialog';
 import { ReportDetailHeader } from '../components/report-detail-header';
 
 type SnackbarState = { open: boolean; message: string; severity: AlertColor };
@@ -45,11 +40,13 @@ const initialSnackbar: SnackbarState = { open: false, message: '', severity: 'su
 export function ReportDetailView() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const absoluteUrl = useAbsoluteUrl();
 
-  const [report, setReport] = useState<Report | null>(null);
+  const [report, setReport] = useState<ReportDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [notesOpen, setNotesOpen] = useState(true);
+  const [notesOpen, setNotesOpen] = useState(false);
   const [snackbar, setSnackbar] = useState<SnackbarState>(initialSnackbar);
   const activeReportIdRef = useRef(id);
   activeReportIdRef.current = id;
@@ -63,27 +60,29 @@ export function ReportDetailView() {
     setSnackbar((s) => ({ ...s, open: false }));
   };
 
-  const fetchDetail = useCallback(
-    async (reportId: string) => {
-      try {
-        const data = await getReportDetail({ reportId });
-        if (activeReportIdRef.current !== reportId) return null;
-        setReport(data);
-        return data;
-      } catch (err) {
-        if (activeReportIdRef.current !== reportId) return null;
-        showSnackbar(err instanceof Error ? err.message : '加载失败', 'error');
-        return null;
-      }
-    },
-    [showSnackbar]
-  );
+  const fetchDetail = useCallback(async (reportId: string) => {
+    try {
+      const data = await getReportDetail({ reportId });
+      if (activeReportIdRef.current !== reportId) return null;
+      setLoadError(null);
+      setReport(data);
+      return data;
+    } catch (err) {
+      if (activeReportIdRef.current !== reportId) return null;
+      const message = err instanceof Error ? err.message : '报告不存在或加载失败';
+      setLoadError(message);
+      if (err instanceof ReportFormatError) setReport(null);
+      return null;
+    }
+  }, []);
 
   // Initial load
   useEffect(() => {
     if (!id) return undefined;
     let cancelled = false;
     setLoading(true);
+    setReport(null);
+    setLoadError(null);
     fetchDetail(id).finally(() => {
       if (!cancelled && activeReportIdRef.current === id) setLoading(false);
     });
@@ -91,11 +90,11 @@ export function ReportDetailView() {
     return () => {
       cancelled = true;
     };
-  }, [id, fetchDetail]);
+  }, [id, fetchDetail, attempt]);
 
   // Polling for PENDING / GENERATING
   useEffect(() => {
-    if (!report?.id || !id) return undefined;
+    if (!id || report?.id !== id) return undefined;
     if (report.status !== 'PENDING' && report.status !== 'GENERATING') return undefined;
 
     let cancelled = false;
@@ -127,7 +126,7 @@ export function ReportDetailView() {
 
   const handleCopyLink = async () => {
     if (!report) return;
-    const url = `${window.location.origin}${paths.research.report.detail(report.id)}`;
+    const url = absoluteUrl(paths.research.report.detail(report.id));
     try {
       await navigator.clipboard.writeText(url);
       showSnackbar('链接已复制');
@@ -150,10 +149,34 @@ export function ReportDetailView() {
     );
   }
 
+  const backButton = (
+    <Button
+      className="report-back-button"
+      startIcon={<Iconify icon="solar:arrow-left-bold" />}
+      onClick={() => router.push(paths.research.report.list)}
+      sx={{ mb: 2 }}
+    >
+      返回列表
+    </Button>
+  );
+
   if (!report) {
     return (
       <DashboardContent>
-        <Alert severity="error">报告不存在或加载失败</Alert>
+        {backButton}
+        <Typography component="h1" variant="h4" sx={{ mb: 2 }}>
+          报告详情
+        </Typography>
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" onClick={() => setAttempt((n) => n + 1)}>
+              重试
+            </Button>
+          }
+        >
+          {loadError ?? '报告不存在或加载失败'}
+        </Alert>
       </DashboardContent>
     );
   }
@@ -164,14 +187,9 @@ export function ReportDetailView() {
 
   const headerActions = (
     <Stack direction="row" spacing={0.5} className="report-detail-toolbar">
-      <Tooltip title="复制链接">
+      <Tooltip title="复制链接（仅有权限的账号可查看）">
         <IconButton size="small" aria-label="复制链接" onClick={handleCopyLink}>
           <Iconify icon="solar:copy-bold" />
-        </IconButton>
-      </Tooltip>
-      <Tooltip title="分享">
-        <IconButton size="small" aria-label="分享" onClick={() => setShareOpen(true)}>
-          <Iconify icon="solar:share-bold" />
         </IconButton>
       </Tooltip>
       <Tooltip title="打印">
@@ -183,20 +201,22 @@ export function ReportDetailView() {
       </Tooltip>
       <Tooltip title="重新生成能力未开放">
         <span>
-          <IconButton
-            size="small"
-            aria-label="重新生成（未开放）"
-            disabled
-          >
+          <IconButton size="small" aria-label="重新生成（未开放）" disabled>
             <Iconify icon="solar:refresh-bold" />
           </IconButton>
         </span>
       </Tooltip>
-      <Tooltip title={notesOpen ? '隐藏笔记' : '显示笔记'}>
-        <IconButton size="small" aria-label={notesOpen ? '隐藏笔记' : '显示笔记'} onClick={() => setNotesOpen((v) => !v)}>
-          <Iconify icon="solar:notebook-bold-duotone" />
-        </IconButton>
-      </Tooltip>
+      {isCompleted && report.notes?.trim() && (
+        <Tooltip title={notesOpen ? '隐藏笔记' : '显示笔记'}>
+          <IconButton
+            size="small"
+            aria-label={notesOpen ? '隐藏笔记' : '显示笔记'}
+            onClick={() => setNotesOpen((v) => !v)}
+          >
+            <Iconify icon="solar:notebook-bold-duotone" />
+          </IconButton>
+        </Tooltip>
+      )}
     </Stack>
   );
 
@@ -210,16 +230,15 @@ export function ReportDetailView() {
         },
       }}
     >
-      <Button
-        className="report-back-button"
-        startIcon={<Iconify icon="solar:arrow-left-bold" />}
-        onClick={() => router.push(paths.research.report.list)}
-        sx={{ mb: 2 }}
-      >
-        返回列表
-      </Button>
+      {backButton}
 
       <ReportDetailHeader report={report} actions={headerActions} />
+
+      {isInProgress && loadError && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {loadError}，正在自动重试
+        </Alert>
+      )}
 
       {isInProgress && (
         <Box sx={{ mb: 3 }}>
@@ -229,10 +248,7 @@ export function ReportDetailView() {
 
       {isFailed && (
         <Box sx={{ mb: 3 }}>
-          <ReportErrorCard
-            report={report}
-            onJump={(path) => router.push(path)}
-          />
+          <ReportErrorCard report={report} onJump={(path) => router.push(path)} />
         </Box>
       )}
 
@@ -241,7 +257,10 @@ export function ReportDetailView() {
           sx={{
             display: 'grid',
             gap: 3,
-            gridTemplateColumns: { xs: '1fr', lg: notesOpen ? '1fr 320px' : '1fr' },
+            gridTemplateColumns: {
+              xs: '1fr',
+              lg: notesOpen && report.notes?.trim() ? '1fr 320px' : '1fr',
+            },
             alignItems: 'flex-start',
           }}
         >
@@ -253,20 +272,13 @@ export function ReportDetailView() {
             )}
           </Box>
 
-          {notesOpen && (
+          {notesOpen && report.notes?.trim() && (
             <Box className="report-notes-panel">
               <ReportNotesPanel report={report} />
             </Box>
           )}
         </Box>
       )}
-
-      <ReportShareDialog
-        open={shareOpen}
-        reportId={report.id}
-        onClose={() => setShareOpen(false)}
-        onMessage={(msg, sev) => showSnackbar(msg, sev)}
-      />
 
       <Snackbar
         open={snackbar.open}
@@ -284,16 +296,17 @@ export function ReportDetailView() {
 
 // ── Type-narrowed viewer router ─────────────────────────────────────────────
 
-function ReportContent({ report }: { report: Report }) {
+function ReportContent({ report }: { report: ReportDetail }) {
+  if (!report.data) return null;
   switch (report.type) {
     case 'BACKTEST':
-      return <BacktestReportViewer data={report.data as unknown as BacktestReportData} />;
+      return <BacktestReportViewer data={report.data} />;
     case 'STOCK':
-      return <StockReportViewer data={report.data as unknown as StockReportData} />;
+      return <StockReportViewer data={report.data} />;
     case 'PORTFOLIO':
-      return <PortfolioReportViewer data={report.data as unknown as PortfolioReportData} />;
+      return <PortfolioReportViewer data={report.data} />;
     case 'STRATEGY_RESEARCH':
-      return <StrategyReportViewer data={report.data as unknown as StrategyResearchReportData} />;
+      return <StrategyReportViewer data={report.data} />;
     default:
       return null;
   }

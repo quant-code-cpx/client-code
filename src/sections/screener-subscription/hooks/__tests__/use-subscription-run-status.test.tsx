@@ -2,6 +2,8 @@ import type { SubscriptionRunStatus } from 'src/api/screener-subscription';
 
 import { act, renderHook } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
+
 vi.mock('src/api/screener-subscription', () => ({
   getSubscriptionRunStatus: vi.fn(),
 }));
@@ -9,11 +11,6 @@ vi.mock('src/api/screener-subscription', () => ({
 import { getSubscriptionRunStatus } from 'src/api/screener-subscription';
 
 import { useSubscriptionRunStatus } from '../use-subscription-run-status';
-
-async function flushMicrotasks() {
-  await Promise.resolve();
-  await Promise.resolve();
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -33,19 +30,23 @@ describe('useSubscriptionRunStatus', () => {
       errorCode: 'DATA_NOT_READY',
       errorMessage: '数据暂未就绪：daily',
     };
+    const pending = deferred<SubscriptionRunStatus>();
     vi.mocked(getSubscriptionRunStatus)
-      .mockResolvedValueOnce(running)
+      .mockReturnValueOnce(pending.promise.then((value) => ({ ...value })))
       .mockResolvedValueOnce(skipped);
     const onTerminal = vi.fn();
     const { result } = renderHook(() => useSubscriptionRunStatus({ onTerminal }));
 
-    act(() => result.current.trackRunStatus('job-1'));
-    await act(flushMicrotasks);
+    await act(async () => result.current.trackRunStatus('job-1'));
+    expect(result.current.runStatus?.status).toBe('QUEUED');
+    await act(async () => {
+      pending.resolve(running);
+      await pending.promise;
+    });
     expect(result.current.runStatus).toEqual(running);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
-      await flushMicrotasks();
     });
     expect(result.current.runStatus).toEqual(skipped);
     expect(onTerminal).toHaveBeenCalledWith(skipped);
@@ -68,8 +69,7 @@ describe('useSubscriptionRunStatus', () => {
     vi.mocked(getSubscriptionRunStatus).mockResolvedValueOnce(response);
     const { result } = renderHook(() => useSubscriptionRunStatus());
 
-    act(() => result.current.trackRunStatus('job-terminal'));
-    await act(flushMicrotasks);
+    await act(async () => result.current.trackRunStatus('job-terminal'));
     expect(result.current.runStatus).toEqual(response);
 
     await act(async () => {
@@ -82,8 +82,7 @@ describe('useSubscriptionRunStatus', () => {
     vi.mocked(getSubscriptionRunStatus).mockRejectedValueOnce(new Error('network down'));
     const { result } = renderHook(() => useSubscriptionRunStatus());
 
-    act(() => result.current.trackRunStatus('job-error'));
-    await act(flushMicrotasks);
+    await act(async () => result.current.trackRunStatus('job-error'));
 
     expect(result.current.runStatus).toEqual({
       jobId: 'job-error',

@@ -59,7 +59,9 @@ export function BacktestWorkbenchHeader({
       }}
     >
       <Box sx={{ flex: 1 }}>
-        <Typography variant="h4">回测工作台</Typography>
+        <Typography component="h1" variant="h4">
+          回测工作台
+        </Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
           配置策略参数，自动校验数据完备性，提交后可继续调参与追踪进度
         </Typography>

@@ -6,14 +6,19 @@ import type {
   FactorScreeningResult,
 } from 'src/api/factor';
 
+import dayjs from 'dayjs';
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
+import Dialog from '@mui/material/Dialog';
 import Button from '@mui/material/Button';
 import Snackbar from '@mui/material/Snackbar';
 import Typography from '@mui/material/Typography';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
 
 import { useRouter } from 'src/routes/hooks';
 
@@ -21,14 +26,16 @@ import { factorApi } from 'src/api/factor';
 import { DashboardContent } from 'src/layouts/dashboard';
 
 import { Iconify } from 'src/components/iconify';
+import { StockWatchlistBatchDialog } from 'src/components/stock-watchlist-batch-dialog';
 
-import { StockWatchlistBatchDialog } from 'src/sections/stock/stock-watchlist-batch-dialog';
 import { saveSubscriptionDraft } from 'src/sections/screener-subscription/rule-builder/draft-handoff';
 
+import { FactorBacktestPanel } from '../factor-backtest-panel';
 import {
   PAGE_SIZE,
   EMPTY_CONDITION,
   useLocalPresets,
+  UNIVERSE_OPTIONS,
   validateConditions,
   pickValidConditions,
   ScreeningPresetDialog,
@@ -61,6 +68,9 @@ export function FactorScreeningView() {
 
   const [result, setResult] = useState<FactorScreeningResult | null>(null);
   const [resultSnapshot, setResultSnapshot] = useState<FactorCondition[]>([]);
+  const [submittedKey, setSubmittedKey] = useState('');
+  const [attempted, setAttempted] = useState(false);
+  const [task, setTask] = useState<'save' | 'run' | null>(null);
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -110,11 +120,24 @@ export function FactorScreeningView() {
 
   const validation = useMemo(() => validateConditions(conditions), [conditions]);
 
-  const isStale = useMemo(() => {
-    if (!result) return false;
-    return JSON.stringify(pickValidConditions(conditions)) !== JSON.stringify(resultSnapshot);
-  }, [conditions, resultSnapshot, result]);
-
+  const queryKey = JSON.stringify([
+    conditions,
+    state.tradeDate,
+    state.universe,
+    state.sortMode,
+    state.sortBy,
+    state.sortOrder,
+  ]);
+  const isStale = !!result && queryKey !== submittedKey;
+  const blocked = !result || loading || isStale;
+  const subscriptionBlocked = selected.size > 0 || !!state.universe;
+  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    if (isStale) {
+      setWatchlistOpen(false);
+      setTask(null);
+    }
+  }, [isStale]);
   const factorOptions = useMemo(
     () =>
       conditions
@@ -128,13 +151,28 @@ export function FactorScreeningView() {
   // 同步条件 -> URL（仅写入合法条件）；条件变更时同时清除上次运行错误
   useEffect(() => {
     const valid = pickValidConditions(conditions);
-    patch({ conditions: valid });
+    patch({
+      conditions: valid,
+      ...(state.sortBy && !valid.some((c) => c.factorName === state.sortBy) ? { sortBy: '' } : {}),
+    });
     setError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conditions]);
 
   const handleRun = useCallback(
-    async (targetPage = 0) => {
+    async (targetPage = 0, paginating = false) => {
+      setAttempted(true);
+      if (!UNIVERSE_OPTIONS.some((v) => v.value === state.universe)) {
+        setError('当前股票池不可用，请重新选择股票池');
+        return;
+      }
+      if (
+        !/^\d{8}$/.test(state.tradeDate) ||
+        dayjs(state.tradeDate).format('YYYYMMDD') !== state.tradeDate
+      ) {
+        setError('请选择有效的选股日期');
+        return;
+      }
       if (!validation.ok) {
         setError(validation.global[0] ?? '请检查条件填写');
         return;
@@ -162,17 +200,14 @@ export function FactorScreeningView() {
           sortOrder: state.sortOrder,
           page: targetPage + 1,
           pageSize: PAGE_SIZE,
-          tradeConstraints: state.tradeConstraints,
-          withSummary: true,
-          withConditionPassCounts: true,
-          withDiagnostics: true,
         });
 
         if (ac.signal.aborted || seq !== requestSeqRef.current) return;
         setResult(data);
         setResultSnapshot(valid);
+        setSubmittedKey(queryKey);
         setPage(targetPage);
-        setSelected(new Set());
+        if (!paginating) setSelected(new Set());
         setActionLog((prev) => [
           {
             time: new Date().toLocaleTimeString(),
@@ -188,14 +223,14 @@ export function FactorScreeningView() {
         if (seq === requestSeqRef.current) setLoading(false);
       }
     },
-    [conditions, state, validation]
+    [conditions, state, validation, queryKey]
   );
 
   const handlePageChange = useCallback(
     (newPage: number) => {
-      handleRun(newPage);
+      if (!blocked) void handleRun(newPage, true);
     },
-    [handleRun]
+    [handleRun, blocked]
   );
 
   const toggleRow = useCallback((tsCode: string) => {
@@ -221,6 +256,13 @@ export function FactorScreeningView() {
   );
 
   const handleReset = useCallback(() => {
+    abortRef.current?.abort();
+    requestSeqRef.current += 1;
+    setLoading(false);
+    setTask(null);
+    setWatchlistOpen(false);
+    setAttempted(false);
+    setSubmittedKey('');
     setConditions([{ ...EMPTY_CONDITION }]);
     setResult(null);
     setResultSnapshot([]);
@@ -277,39 +319,16 @@ export function FactorScreeningView() {
   const targetTsCodes = useMemo(() => {
     if (!result) return [];
     if (selected.size > 0) return Array.from(selected);
-    return result.items.map((it) => it.tsCode);
+    return Array.from(new Set(result.items.map((it) => it.tsCode)));
   }, [result, selected]);
 
   const handleAddToWatchlist = useCallback(() => {
-    if (targetTsCodes.length === 0) return;
+    if (blocked || targetTsCodes.length === 0) return;
     setWatchlistOpen(true);
-  }, [targetTsCodes.length]);
-
-  const handleSaveStrategy = useCallback(() => {
-    setToast({
-      open: true,
-      severity: 'info',
-      message: '保存策略需后端 BE-12 字段对齐，已记入待办',
-    });
-    setActionLog((prev) => [
-      {
-        time: new Date().toLocaleTimeString(),
-        message: '保存策略动作触发，但后端契约未对齐',
-        severity: 'warning',
-      },
-      ...prev.slice(0, 19),
-    ]);
-  }, []);
-
-  const handleQuickBacktest = useCallback(() => {
-    setToast({
-      open: true,
-      severity: 'info',
-      message: '快速回测请前往因子详情页（阶段二未集成）',
-    });
-  }, []);
+  }, [targetTsCodes.length, blocked]);
 
   const handleCreateSubscription = useCallback(() => {
+    if (blocked || subscriptionBlocked) return;
     const operatorMap = {
       gt: 'GT',
       gte: 'GTE',
@@ -324,31 +343,23 @@ export function FactorScreeningView() {
       setToast({ open: true, severity: 'warning', message: '请先添加并运行至少一条有效因子条件' });
       return;
     }
-    const fixedCodes = selected.size > 0 ? Array.from(selected) : [];
+
     saveSubscriptionDraft({
       source: 'factor',
       name: '因子选股订阅',
       ruleSpec: {
         type: 'FACTOR_SCREENING',
         version: 1,
-        universe:
-          fixedCodes.length > 0
-            ? { type: 'FIXED', tsCodes: fixedCodes }
-            : {
-                type: 'ALL_A',
-                excludeSt: state.tradeConstraints.excludeSt ?? true,
-                excludeSuspended: state.tradeConstraints.excludeSuspended ?? true,
-                excludeBse: state.tradeConstraints.excludeBse ?? false,
-              },
+        universe: { type: 'ALL_A', excludeSt: false, excludeSuspended: false, excludeBse: false },
         conditions: validConditions.map((condition) => ({
           factorId: condition.factorName,
           operator: operatorMap[condition.operator],
           value:
             condition.operator === 'between'
-              ? [condition.min ?? 0, condition.max ?? 0]
+              ? [condition.min, condition.max]
               : condition.operator === 'top_pct' || condition.operator === 'bottom_pct'
-                ? (condition.percent ?? 0)
-                : (condition.value ?? 0),
+                ? condition.percent
+                : condition.value,
         })),
         ...(state.sortMode === 'single' && state.sortBy ? { sortBy: state.sortBy } : {}),
         ...(state.sortMode === 'single' && state.sortBy
@@ -357,7 +368,7 @@ export function FactorScreeningView() {
       },
     });
     router.push('/stock/subscription/new?source=factor');
-  }, [conditions, router, selected, state]);
+  }, [conditions, router, blocked, subscriptionBlocked, state]);
 
   const factorColumns = useMemo(
     () =>
@@ -377,7 +388,9 @@ export function FactorScreeningView() {
         sx={{ mb: 3, flexWrap: 'wrap', gap: 1 }}
       >
         <Box>
-          <Typography variant="h4">因子选股</Typography>
+          <Typography component="h1" variant="h4">
+            因子选股
+          </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
             研究工作台 · 在指定交易日的因子横截面里筛选候选股票
           </Typography>
@@ -407,9 +420,10 @@ export function FactorScreeningView() {
         onRetryLibrary={fetchLibrary}
         conditions={conditions}
         allFactors={allFactors}
-        validation={validation}
+        validation={attempted ? validation : { ok: true, rows: [], global: [] }}
         onConditionsChange={setConditions}
-        conditionPassCounts={result?.conditionPassCounts}
+        universeSize={result?.summary?.universeSize}
+        conditionPassCounts={isStale ? undefined : result?.conditionPassCounts}
         error={error}
       />
 
@@ -431,8 +445,13 @@ export function FactorScreeningView() {
         onClearSelection={() => setSelected(new Set())}
         onAddToWatchlist={handleAddToWatchlist}
         onSavePreset={() => setPresetOpen(true)}
-        onSaveStrategy={handleSaveStrategy}
-        onQuickBacktest={handleQuickBacktest}
+        subscriptionBlocked={subscriptionBlocked}
+        onSaveStrategy={() => {
+          if (!blocked) setTask('save');
+        }}
+        onQuickBacktest={() => {
+          if (!blocked) setTask('run');
+        }}
         onCreateSubscription={handleCreateSubscription}
       />
 
@@ -451,8 +470,42 @@ export function FactorScreeningView() {
         onRemove={removePreset}
       />
 
+      {task && !blocked && (
+        <Dialog
+          open
+          maxWidth="md"
+          fullWidth
+          onClose={() => setTask(null)}
+          aria-labelledby="factor-action-title"
+        >
+          <DialogTitle id="factor-action-title">
+            {task === 'save' ? '保存选股条件为策略' : '按因子条件快速回测'}
+          </DialogTitle>
+          <DialogContent>
+            <FactorBacktestPanel
+              factorName={resultSnapshot[0].factorName}
+              params={{
+                startDate: dayjs(state.tradeDate).subtract(1, 'year').format('YYYYMMDD'),
+                endDate: state.tradeDate,
+                universe: state.universe,
+              }}
+              screening={{
+                conditions: resultSnapshot,
+                mode: task,
+                sortBy: state.sortBy || resultSnapshot[0].factorName,
+                sortOrder: state.sortOrder,
+              }}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button color="inherit" onClick={() => setTask(null)}>
+              关闭
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
       <StockWatchlistBatchDialog
-        open={watchlistOpen}
+        open={watchlistOpen && !blocked}
         tsCodes={targetTsCodes}
         onClose={() => setWatchlistOpen(false)}
         onSuccess={(added, skipped) => {

@@ -22,15 +22,13 @@ import TableSortLabel from '@mui/material/TableSortLabel';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
 
+import { compareNullableNumber } from 'src/utils/compare-nullable-number';
+
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 
 import { applyAdminFilters } from './factor-admin-filter-bar';
-import {
-  SOURCE_LABELS,
-  CATEGORY_LABELS,
-  ADMIN_COMPUTE_STATUS_META,
-} from '../constants';
+import { SOURCE_LABELS, CATEGORY_LABELS, ADMIN_COMPUTE_STATUS_META } from '../constants';
 
 import type { AdminStatusFilters } from './factor-admin-filter-bar';
 
@@ -68,17 +66,6 @@ function SortHead({ field, label, activeField, order, onSort }: SortHeadProps) {
       {label}
     </TableSortLabel>
   );
-}
-
-function compareNullableNumber(
-  first: number | null | undefined,
-  second: number | null | undefined,
-  order: SortOrder
-) {
-  if (first == null && second == null) return 0;
-  if (first == null) return 1;
-  if (second == null) return -1;
-  return (first - second) * (order === 'asc' ? 1 : -1);
 }
 
 export function FactorAdminStatusTable({
@@ -138,10 +125,7 @@ export function FactorAdminStatusTable({
     () => sorted.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage),
     [sorted, page, rowsPerPage]
   );
-  const selectedNames = useMemo(
-    () => new Set(selected.map((item) => item.factorName)),
-    [selected]
-  );
+  const selectedNames = useMemo(() => new Set(selected.map((item) => item.factorName)), [selected]);
 
   const handleSelectAll = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -322,13 +306,21 @@ export function FactorAdminStatusTable({
                   </TableCell>
                   <TableCell>
                     {item.category ? (
-                      <Chip label={CATEGORY_LABELS[item.category]} size="small" variant="outlined" />
+                      <Chip
+                        label={CATEGORY_LABELS[item.category]}
+                        size="small"
+                        variant="outlined"
+                      />
                     ) : (
                       '—'
                     )}
                   </TableCell>
                   <TableCell>
-                    {item.sourceType ? <Chip label={SOURCE_LABELS[item.sourceType]} size="small" /> : '—'}
+                    {item.sourceType ? (
+                      <Chip label={SOURCE_LABELS[item.sourceType]} size="small" />
+                    ) : (
+                      '—'
+                    )}
                   </TableCell>
                   <TableCell align="center">
                     <Tooltip title="服务端未开放启用/禁用">

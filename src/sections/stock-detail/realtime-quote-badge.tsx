@@ -1,3 +1,5 @@
+import type { StockDetailOverviewData } from 'src/api/stock';
+
 import { memo } from 'react';
 
 import Box from '@mui/material/Box';
@@ -16,29 +18,41 @@ type LimitStatus = { label: string; color: 'error' | 'success' } | null;
 
 type Props = {
   tsCode: string;
+  snapshotStatus?: StockDetailOverviewData['quoteStatus'];
   snapshotPrice: number | null | undefined;
   snapshotPctChg: number | null | undefined;
   snapshotChange: number | null | undefined;
   limitStatus: LimitStatus;
 };
 
-function pad(value: number) {
-  return String(value).padStart(2, '0');
-}
-
-function formatTime(ts: number) {
-  const d = new Date(ts);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
+const receiveTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
 
 function RealtimeQuoteBadgeComponent({
   tsCode,
   snapshotPrice,
+  snapshotStatus,
   snapshotPctChg,
   snapshotChange,
   limitStatus,
 }: Props) {
   const { quote, dataTime, session, isLive, isStale } = useRealtimeQuote(tsCode);
+
+  if (
+    !isLive &&
+    (snapshotStatus === 'MISSING' || snapshotPrice == null || !Number.isFinite(snapshotPrice))
+  ) {
+    return (
+      <Box sx={{ mb: 2 }}>
+        <Label color="default">暂无行情</Label>
+      </Box>
+    );
+  }
 
   const price = isLive && quote ? quote.price : snapshotPrice;
   const pctChg = isLive && quote ? quote.changePercent : snapshotPctChg;
@@ -46,16 +60,18 @@ function RealtimeQuoteBadgeComponent({
 
   const isUp = (pctChg ?? 0) > 0;
   const isDown = (pctChg ?? 0) < 0;
-  const priceColor = isUp ? 'error.main' : isDown ? 'success.main' : 'text.primary';
+  const priceColor = isUp ? 'text.rise' : isDown ? 'text.fall' : 'text.primary';
   const pctChgLabelColor = isUp ? 'error' : isDown ? 'success' : 'default';
 
   const status: { label: string; color: 'success' | 'warning' | 'default'; tip: string } = isLive
     ? isStale
       ? { label: '延迟', color: 'warning', tip: '实时数据刷新延迟，展示最近一次结果' }
       : { label: '实时', color: 'success', tip: '行情每 15 秒自动刷新（数据有数十秒延迟）' }
-    : session === 'open'
-      ? { label: '快照', color: 'default', tip: '实时行情暂不可用，展示最新交易日快照' }
-      : { label: '收盘价', color: 'default', tip: '当前为非交易时段，展示最新交易日收盘数据' };
+    : snapshotStatus === 'STALE'
+      ? { label: '历史快照', color: 'warning', tip: '行情快照已过期，请核对最新交易日' }
+      : session === 'open'
+        ? { label: '快照', color: 'default', tip: '实时行情暂不可用，展示最新交易日快照' }
+        : { label: '收盘价', color: 'default', tip: '当前为非交易时段，展示最新交易日收盘数据' };
 
   return (
     <Box sx={{ mb: 2 }}>
@@ -81,7 +97,7 @@ function RealtimeQuoteBadgeComponent({
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           涨跌额 {numberFormat.fNumber(change)}
         </Typography>
-        {limitStatus && (
+        {!isLive && limitStatus && (
           <Label variant="soft" color={limitStatus.color} sx={{ fontSize: 12, px: 1.25 }}>
             {limitStatus.label}
           </Label>
@@ -94,8 +110,8 @@ function RealtimeQuoteBadgeComponent({
           </Box>
         </Tooltip>
         {isLive && dataTime && (
-          <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-            {formatTime(dataTime)}
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            接收于 {receiveTime.format(dataTime)}（北京时间）
           </Typography>
         )}
       </Box>

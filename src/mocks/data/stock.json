@@ -15740,430 +15740,552 @@
     "data": {
       "tsCode": "000001.SZ",
       "summary": {
-        "mainNetAmount5d": -9938.19,
-        "mainNetAmount10d": -14559.32,
-        "mainNetAmount20d": -3214.9
+        "mainNetInflow5d": -9938.19,
+        "mainNetInflow10d": -14559.32,
+        "mainNetInflow20d": -3214.9,
+        "controlDegree": null,
+        "trend": null
       },
-      "items": [
+      "history": [
         {
-          "tradeDate": "2026-01-15T00:00:00.000Z",
+          "tradeDate": "20260115",
           "close": 11.31,
-          "mainNetAmount": -1813.59,
-          "mainNetAmountRate": -2.07,
-          "retailNetAmount": 1813.59
+          "pctChg": -0.4401,
+          "mainNetInflow": -1813.59,
+          "superLargeNetInflow": 547.91,
+          "largeNetInflow": -2361.5,
+          "mainNetInflowRate": -2.07
         },
         {
-          "tradeDate": "2026-01-16T00:00:00.000Z",
+          "tradeDate": "20260116",
           "close": 11.19,
-          "mainNetAmount": -13736.14,
-          "mainNetAmountRate": -12.33,
-          "retailNetAmount": 13736.13
+          "pctChg": -1.061,
+          "mainNetInflow": -13736.14,
+          "superLargeNetInflow": -19034.98,
+          "largeNetInflow": 5298.84,
+          "mainNetInflowRate": -12.33
         },
         {
-          "tradeDate": "2026-01-19T00:00:00.000Z",
+          "tradeDate": "20260119",
           "close": 11.12,
-          "mainNetAmount": -688.27,
-          "mainNetAmountRate": -0.92,
-          "retailNetAmount": 688.26
+          "pctChg": -0.6256,
+          "mainNetInflow": -688.27,
+          "superLargeNetInflow": -5126.19,
+          "largeNetInflow": 4437.92,
+          "mainNetInflowRate": -0.92
         },
         {
-          "tradeDate": "2026-01-20T00:00:00.000Z",
+          "tradeDate": "20260120",
           "close": 11.16,
-          "mainNetAmount": -29.56,
-          "mainNetAmountRate": -0.04,
-          "retailNetAmount": 29.57
+          "pctChg": 0.3597,
+          "mainNetInflow": -29.56,
+          "superLargeNetInflow": -3121.92,
+          "largeNetInflow": 3092.36,
+          "mainNetInflowRate": -0.04
         },
         {
-          "tradeDate": "2026-01-21T00:00:00.000Z",
+          "tradeDate": "20260121",
           "close": 11.07,
-          "mainNetAmount": 420.69,
-          "mainNetAmountRate": 0.47,
-          "retailNetAmount": -420.7
+          "pctChg": -0.8065,
+          "mainNetInflow": 420.69,
+          "superLargeNetInflow": 1008.7,
+          "largeNetInflow": -588.01,
+          "mainNetInflowRate": 0.47
         },
         {
-          "tradeDate": "2026-01-22T00:00:00.000Z",
+          "tradeDate": "20260122",
           "close": 11.07,
-          "mainNetAmount": 488.29,
-          "mainNetAmountRate": 0.62,
-          "retailNetAmount": -488.3
+          "pctChg": 0,
+          "mainNetInflow": 488.29,
+          "superLargeNetInflow": 2834.7,
+          "largeNetInflow": -2346.41,
+          "mainNetInflowRate": 0.62
         },
         {
-          "tradeDate": "2026-01-23T00:00:00.000Z",
+          "tradeDate": "20260123",
           "close": 10.99,
-          "mainNetAmount": -16483.39,
-          "mainNetAmountRate": -14.07,
-          "retailNetAmount": 16483.39
+          "pctChg": -0.7227,
+          "mainNetInflow": -16483.39,
+          "superLargeNetInflow": -10332.85,
+          "largeNetInflow": -6150.54,
+          "mainNetInflowRate": -14.07
         },
         {
-          "tradeDate": "2026-01-26T00:00:00.000Z",
+          "tradeDate": "20260126",
           "close": 10.96,
-          "mainNetAmount": 143.01,
-          "mainNetAmountRate": 0.12,
-          "retailNetAmount": -143.02
+          "pctChg": -0.273,
+          "mainNetInflow": 143.01,
+          "superLargeNetInflow": -5988.07,
+          "largeNetInflow": 6131.08,
+          "mainNetInflowRate": 0.12
         },
         {
-          "tradeDate": "2026-01-27T00:00:00.000Z",
+          "tradeDate": "20260127",
           "close": 10.94,
-          "mainNetAmount": -347.8,
-          "mainNetAmountRate": -0.36,
-          "retailNetAmount": 347.81
+          "pctChg": -0.1825,
+          "mainNetInflow": -347.8,
+          "superLargeNetInflow": -386.98,
+          "largeNetInflow": 39.18,
+          "mainNetInflowRate": -0.36
         },
         {
-          "tradeDate": "2026-01-28T00:00:00.000Z",
+          "tradeDate": "20260128",
           "close": 10.84,
-          "mainNetAmount": -19312.47,
-          "mainNetAmountRate": -12.28,
-          "retailNetAmount": 19312.48
+          "pctChg": -0.9141,
+          "mainNetInflow": -19312.47,
+          "superLargeNetInflow": -20733.12,
+          "largeNetInflow": 1420.65,
+          "mainNetInflowRate": -12.28
         },
         {
-          "tradeDate": "2026-01-29T00:00:00.000Z",
+          "tradeDate": "20260129",
           "close": 10.96,
-          "mainNetAmount": -11896.87,
-          "mainNetAmountRate": -5.57,
-          "retailNetAmount": 11896.86
+          "pctChg": 1.107,
+          "mainNetInflow": -11896.87,
+          "superLargeNetInflow": -12246.76,
+          "largeNetInflow": 349.89,
+          "mainNetInflowRate": -5.57
         },
         {
-          "tradeDate": "2026-01-30T00:00:00.000Z",
+          "tradeDate": "20260130",
           "close": 10.83,
-          "mainNetAmount": -5258.61,
-          "mainNetAmountRate": -4.4,
-          "retailNetAmount": 5258.61
+          "pctChg": -1.1861,
+          "mainNetInflow": -5258.61,
+          "superLargeNetInflow": -7433.7,
+          "largeNetInflow": 2175.09,
+          "mainNetInflowRate": -4.4
         },
         {
-          "tradeDate": "2026-02-02T00:00:00.000Z",
+          "tradeDate": "20260202",
           "close": 10.86,
-          "mainNetAmount": 2328.32,
-          "mainNetAmountRate": 1.63,
-          "retailNetAmount": -2328.32
+          "pctChg": 0.277,
+          "mainNetInflow": 2328.32,
+          "superLargeNetInflow": 2212.71,
+          "largeNetInflow": 115.61,
+          "mainNetInflowRate": 1.63
         },
         {
-          "tradeDate": "2026-02-03T00:00:00.000Z",
+          "tradeDate": "20260203",
           "close": 10.84,
-          "mainNetAmount": -454.41,
-          "mainNetAmountRate": -0.51,
-          "retailNetAmount": 454.42
+          "pctChg": -0.1842,
+          "mainNetInflow": -454.41,
+          "superLargeNetInflow": 1465.45,
+          "largeNetInflow": -1919.86,
+          "mainNetInflowRate": -0.51
         },
         {
-          "tradeDate": "2026-02-04T00:00:00.000Z",
+          "tradeDate": "20260204",
           "close": 10.97,
-          "mainNetAmount": 5841.68,
-          "mainNetAmountRate": 7.75,
-          "retailNetAmount": -5841.69
+          "pctChg": 1.1993,
+          "mainNetInflow": 5841.68,
+          "superLargeNetInflow": 5134.77,
+          "largeNetInflow": 706.91,
+          "mainNetInflowRate": 7.75
         },
         {
-          "tradeDate": "2026-02-05T00:00:00.000Z",
+          "tradeDate": "20260205",
           "close": 11.09,
-          "mainNetAmount": 14978.22,
-          "mainNetAmountRate": 9.98,
-          "retailNetAmount": -14978.22
+          "pctChg": 1.0939,
+          "mainNetInflow": 14978.22,
+          "superLargeNetInflow": 16934.44,
+          "largeNetInflow": -1956.22,
+          "mainNetInflowRate": 9.98
         },
         {
-          "tradeDate": "2026-02-06T00:00:00.000Z",
+          "tradeDate": "20260206",
           "close": 11.05,
-          "mainNetAmount": -394.73,
-          "mainNetAmountRate": -0.46,
-          "retailNetAmount": 394.73
+          "pctChg": -0.3607,
+          "mainNetInflow": -394.73,
+          "superLargeNetInflow": -244.34,
+          "largeNetInflow": -150.39,
+          "mainNetInflowRate": -0.46
         },
         {
-          "tradeDate": "2026-02-09T00:00:00.000Z",
+          "tradeDate": "20260209",
           "close": 11.07,
-          "mainNetAmount": -1022.1,
-          "mainNetAmountRate": -1.36,
-          "retailNetAmount": 1022.1
+          "pctChg": 0.181,
+          "mainNetInflow": -1022.1,
+          "superLargeNetInflow": -3732.09,
+          "largeNetInflow": 2709.99,
+          "mainNetInflowRate": -1.36
         },
         {
-          "tradeDate": "2026-02-10T00:00:00.000Z",
+          "tradeDate": "20260210",
           "close": 11.06,
-          "mainNetAmount": -3472.95,
-          "mainNetAmountRate": -4.49,
-          "retailNetAmount": 3472.96
+          "pctChg": -0.0903,
+          "mainNetInflow": -3472.95,
+          "superLargeNetInflow": -9592.03,
+          "largeNetInflow": 6119.08,
+          "mainNetInflowRate": -4.49
         },
         {
-          "tradeDate": "2026-02-11T00:00:00.000Z",
+          "tradeDate": "20260211",
           "close": 11.07,
-          "mainNetAmount": -4272.54,
-          "mainNetAmountRate": -9.27,
-          "retailNetAmount": 4272.55
+          "pctChg": 0.0904,
+          "mainNetInflow": -4272.54,
+          "superLargeNetInflow": -2595.83,
+          "largeNetInflow": -1676.71,
+          "mainNetInflowRate": -9.27
         },
         {
-          "tradeDate": "2026-02-12T00:00:00.000Z",
+          "tradeDate": "20260212",
           "close": 10.96,
-          "mainNetAmount": -5529.57,
-          "mainNetAmountRate": -7.11,
-          "retailNetAmount": 5529.58
+          "pctChg": -0.9937,
+          "mainNetInflow": -5529.57,
+          "superLargeNetInflow": -3571.07,
+          "largeNetInflow": -1958.5,
+          "mainNetInflowRate": -7.11
         },
         {
-          "tradeDate": "2026-02-13T00:00:00.000Z",
+          "tradeDate": "20260213",
           "close": 10.91,
-          "mainNetAmount": -1949.8,
-          "mainNetAmountRate": -3.44,
-          "retailNetAmount": 1949.79
+          "pctChg": -0.4562,
+          "mainNetInflow": -1949.8,
+          "superLargeNetInflow": -5698.14,
+          "largeNetInflow": 3748.34,
+          "mainNetInflowRate": -3.44
         },
         {
-          "tradeDate": "2026-02-24T00:00:00.000Z",
+          "tradeDate": "20260224",
           "close": 10.91,
-          "mainNetAmount": 2793.26,
-          "mainNetAmountRate": 4.07,
-          "retailNetAmount": -2793.27
+          "pctChg": 0,
+          "mainNetInflow": 2793.26,
+          "superLargeNetInflow": 8451.64,
+          "largeNetInflow": -5658.38,
+          "mainNetInflowRate": 4.07
         },
         {
-          "tradeDate": "2026-02-25T00:00:00.000Z",
+          "tradeDate": "20260225",
           "close": 10.86,
-          "mainNetAmount": -20378.26,
-          "mainNetAmountRate": -14.96,
-          "retailNetAmount": 20378.25
+          "pctChg": -0.4583,
+          "mainNetInflow": -20378.26,
+          "superLargeNetInflow": -22160.58,
+          "largeNetInflow": 1782.32,
+          "mainNetInflowRate": -14.96
         },
         {
-          "tradeDate": "2026-02-26T00:00:00.000Z",
+          "tradeDate": "20260226",
           "close": 10.87,
-          "mainNetAmount": -219.97,
-          "mainNetAmountRate": -0.25,
-          "retailNetAmount": 219.96
+          "pctChg": 0.0921,
+          "mainNetInflow": -219.97,
+          "superLargeNetInflow": 8101.41,
+          "largeNetInflow": -8321.38,
+          "mainNetInflowRate": -0.25
         },
         {
-          "tradeDate": "2026-02-27T00:00:00.000Z",
+          "tradeDate": "20260227",
           "close": 10.9,
-          "mainNetAmount": -1128.51,
-          "mainNetAmountRate": -1.56,
-          "retailNetAmount": 1128.52
+          "pctChg": 0.276,
+          "mainNetInflow": -1128.51,
+          "superLargeNetInflow": 2899.92,
+          "largeNetInflow": -4028.43,
+          "mainNetInflowRate": -1.56
         },
         {
-          "tradeDate": "2026-03-02T00:00:00.000Z",
+          "tradeDate": "20260302",
           "close": 10.85,
-          "mainNetAmount": -2047.71,
-          "mainNetAmountRate": -2.22,
-          "retailNetAmount": 2047.71
+          "pctChg": -0.4587,
+          "mainNetInflow": -2047.71,
+          "superLargeNetInflow": -6214.38,
+          "largeNetInflow": 4166.67,
+          "mainNetInflowRate": -2.22
         },
         {
-          "tradeDate": "2026-03-03T00:00:00.000Z",
+          "tradeDate": "20260303",
           "close": 10.88,
-          "mainNetAmount": -1563.44,
-          "mainNetAmountRate": -1.5,
-          "retailNetAmount": 1563.44
+          "pctChg": 0.2765,
+          "mainNetInflow": -1563.44,
+          "superLargeNetInflow": 5459.86,
+          "largeNetInflow": -7023.3,
+          "mainNetInflowRate": -1.5
         },
         {
-          "tradeDate": "2026-03-04T00:00:00.000Z",
+          "tradeDate": "20260304",
           "close": 10.71,
-          "mainNetAmount": -7876.69,
-          "mainNetAmountRate": -7.16,
-          "retailNetAmount": 7876.7
+          "pctChg": -1.5625,
+          "mainNetInflow": -7876.69,
+          "superLargeNetInflow": -429.69,
+          "largeNetInflow": -7447.0,
+          "mainNetInflowRate": -7.16
         },
         {
-          "tradeDate": "2026-03-05T00:00:00.000Z",
+          "tradeDate": "20260305",
           "close": 10.81,
-          "mainNetAmount": 2527.47,
-          "mainNetAmountRate": 3.32,
-          "retailNetAmount": -2527.47
+          "pctChg": 0.9337,
+          "mainNetInflow": 2527.47,
+          "superLargeNetInflow": 5201.7,
+          "largeNetInflow": -2674.23,
+          "mainNetInflowRate": 3.32
         },
         {
-          "tradeDate": "2026-03-06T00:00:00.000Z",
+          "tradeDate": "20260306",
           "close": 10.82,
-          "mainNetAmount": -1087.39,
-          "mainNetAmountRate": -2.16,
-          "retailNetAmount": 1087.39
+          "pctChg": 0.0925,
+          "mainNetInflow": -1087.39,
+          "superLargeNetInflow": -1524.38,
+          "largeNetInflow": 436.99,
+          "mainNetInflowRate": -2.16
         },
         {
-          "tradeDate": "2026-03-09T00:00:00.000Z",
+          "tradeDate": "20260309",
           "close": 10.76,
-          "mainNetAmount": 2035.04,
-          "mainNetAmountRate": 2.51,
-          "retailNetAmount": -2035.04
+          "pctChg": -0.5545,
+          "mainNetInflow": 2035.04,
+          "superLargeNetInflow": -3237.9,
+          "largeNetInflow": 5272.94,
+          "mainNetInflowRate": 2.51
         },
         {
-          "tradeDate": "2026-03-10T00:00:00.000Z",
+          "tradeDate": "20260310",
           "close": 10.81,
-          "mainNetAmount": 6037.01,
-          "mainNetAmountRate": 7.83,
-          "retailNetAmount": -6037.01
+          "pctChg": 0.4647,
+          "mainNetInflow": 6037.01,
+          "superLargeNetInflow": 1685.85,
+          "largeNetInflow": 4351.16,
+          "mainNetInflowRate": 7.83
         },
         {
-          "tradeDate": "2026-03-11T00:00:00.000Z",
+          "tradeDate": "20260311",
           "close": 10.89,
-          "mainNetAmount": 2007.94,
-          "mainNetAmountRate": 2.83,
-          "retailNetAmount": -2007.94
+          "pctChg": 0.7401,
+          "mainNetInflow": 2007.94,
+          "superLargeNetInflow": 4501.27,
+          "largeNetInflow": -2493.33,
+          "mainNetInflowRate": 2.83
         },
         {
-          "tradeDate": "2026-03-12T00:00:00.000Z",
+          "tradeDate": "20260312",
           "close": 10.94,
-          "mainNetAmount": -2448,
-          "mainNetAmountRate": -2.98,
-          "retailNetAmount": 2448
+          "pctChg": 0.4591,
+          "mainNetInflow": -2448.0,
+          "superLargeNetInflow": -241.61,
+          "largeNetInflow": -2206.39,
+          "mainNetInflowRate": -2.98
         },
         {
-          "tradeDate": "2026-03-13T00:00:00.000Z",
+          "tradeDate": "20260313",
           "close": 10.93,
-          "mainNetAmount": 2514.4,
-          "mainNetAmountRate": 2.7,
-          "retailNetAmount": -2514.4
+          "pctChg": -0.0914,
+          "mainNetInflow": 2514.4,
+          "superLargeNetInflow": 575.96,
+          "largeNetInflow": 1938.44,
+          "mainNetInflowRate": 2.7
         },
         {
-          "tradeDate": "2026-03-16T00:00:00.000Z",
+          "tradeDate": "20260316",
           "close": 10.92,
-          "mainNetAmount": -721.28,
-          "mainNetAmountRate": -0.85,
-          "retailNetAmount": 721.27
+          "pctChg": -0.0915,
+          "mainNetInflow": -721.28,
+          "superLargeNetInflow": 1265.09,
+          "largeNetInflow": -1986.37,
+          "mainNetInflowRate": -0.85
         },
         {
-          "tradeDate": "2026-03-17T00:00:00.000Z",
+          "tradeDate": "20260317",
           "close": 11.03,
-          "mainNetAmount": 8154.11,
-          "mainNetAmountRate": 6.86,
-          "retailNetAmount": -8154.11
+          "pctChg": 1.0073,
+          "mainNetInflow": 8154.11,
+          "superLargeNetInflow": 5683.48,
+          "largeNetInflow": 2470.63,
+          "mainNetInflowRate": 6.86
         },
         {
-          "tradeDate": "2026-03-18T00:00:00.000Z",
+          "tradeDate": "20260318",
           "close": 10.96,
-          "mainNetAmount": -7320.68,
-          "mainNetAmountRate": -8.99,
-          "retailNetAmount": 7320.69
+          "pctChg": -0.6346,
+          "mainNetInflow": -7320.68,
+          "superLargeNetInflow": -2334.98,
+          "largeNetInflow": -4985.7,
+          "mainNetInflowRate": -8.99
         },
         {
-          "tradeDate": "2026-03-19T00:00:00.000Z",
+          "tradeDate": "20260319",
           "close": 10.88,
-          "mainNetAmount": -5502.72,
-          "mainNetAmountRate": -8.47,
-          "retailNetAmount": 5502.72
+          "pctChg": -0.7299,
+          "mainNetInflow": -5502.72,
+          "superLargeNetInflow": -5628.05,
+          "largeNetInflow": 125.33,
+          "mainNetInflowRate": -8.47
         },
         {
-          "tradeDate": "2026-03-20T00:00:00.000Z",
+          "tradeDate": "20260320",
           "close": 10.77,
-          "mainNetAmount": -10706.1,
-          "mainNetAmountRate": -11.31,
-          "retailNetAmount": 10706.1
+          "pctChg": -1.011,
+          "mainNetInflow": -10706.1,
+          "superLargeNetInflow": -10705.48,
+          "largeNetInflow": -0.62,
+          "mainNetInflowRate": -11.31
         },
         {
-          "tradeDate": "2026-03-23T00:00:00.000Z",
+          "tradeDate": "20260323",
           "close": 10.45,
-          "mainNetAmount": -22361.35,
-          "mainNetAmountRate": -14.31,
-          "retailNetAmount": 22361.36
+          "pctChg": -2.9712,
+          "mainNetInflow": -22361.35,
+          "superLargeNetInflow": -16263.1,
+          "largeNetInflow": -6098.25,
+          "mainNetInflowRate": -14.31
         },
         {
-          "tradeDate": "2026-03-24T00:00:00.000Z",
+          "tradeDate": "20260324",
           "close": 10.88,
-          "mainNetAmount": 5613.61,
-          "mainNetAmountRate": 3.43,
-          "retailNetAmount": -5613.62
+          "pctChg": 4.1148,
+          "mainNetInflow": 5613.61,
+          "superLargeNetInflow": 3450.56,
+          "largeNetInflow": 2163.05,
+          "mainNetInflowRate": 3.43
         },
         {
-          "tradeDate": "2026-03-25T00:00:00.000Z",
+          "tradeDate": "20260325",
           "close": 10.94,
-          "mainNetAmount": 2498.96,
-          "mainNetAmountRate": 3.51,
-          "retailNetAmount": -2498.96
+          "pctChg": 0.5515,
+          "mainNetInflow": 2498.96,
+          "superLargeNetInflow": 2153.43,
+          "largeNetInflow": 345.53,
+          "mainNetInflowRate": 3.51
         },
         {
-          "tradeDate": "2026-03-26T00:00:00.000Z",
+          "tradeDate": "20260326",
           "close": 10.94,
-          "mainNetAmount": -411.21,
-          "mainNetAmountRate": -0.46,
-          "retailNetAmount": 411.21
+          "pctChg": 0,
+          "mainNetInflow": -411.21,
+          "superLargeNetInflow": -3144.68,
+          "largeNetInflow": 2733.47,
+          "mainNetInflowRate": -0.46
         },
         {
-          "tradeDate": "2026-03-27T00:00:00.000Z",
+          "tradeDate": "20260327",
           "close": 11.02,
-          "mainNetAmount": -89.17,
-          "mainNetAmountRate": -0.09,
-          "retailNetAmount": 89.16
+          "pctChg": 0.7313,
+          "mainNetInflow": -89.17,
+          "superLargeNetInflow": -1638.46,
+          "largeNetInflow": 1549.29,
+          "mainNetInflowRate": -0.09
         },
         {
-          "tradeDate": "2026-03-30T00:00:00.000Z",
+          "tradeDate": "20260330",
           "close": 10.99,
-          "mainNetAmount": 88.39,
-          "mainNetAmountRate": 0.13,
-          "retailNetAmount": -88.39
+          "pctChg": -0.2722,
+          "mainNetInflow": 88.39,
+          "superLargeNetInflow": 1914.62,
+          "largeNetInflow": -1826.23,
+          "mainNetInflowRate": 0.13
         },
         {
-          "tradeDate": "2026-03-31T00:00:00.000Z",
+          "tradeDate": "20260331",
           "close": 11.08,
-          "mainNetAmount": 7898.98,
-          "mainNetAmountRate": 5.92,
-          "retailNetAmount": -7898.98
+          "pctChg": 0.8189,
+          "mainNetInflow": 7898.98,
+          "superLargeNetInflow": 1466.64,
+          "largeNetInflow": 6432.34,
+          "mainNetInflowRate": 5.92
         },
         {
-          "tradeDate": "2026-04-01T00:00:00.000Z",
+          "tradeDate": "20260401",
           "close": 11.15,
-          "mainNetAmount": 17862.11,
-          "mainNetAmountRate": 16.85,
-          "retailNetAmount": -17862.1
+          "pctChg": 0.6318,
+          "mainNetInflow": 17862.11,
+          "superLargeNetInflow": 9549.78,
+          "largeNetInflow": 8312.33,
+          "mainNetInflowRate": 16.85
         },
         {
-          "tradeDate": "2026-04-02T00:00:00.000Z",
+          "tradeDate": "20260402",
           "close": 11.27,
-          "mainNetAmount": 10950.2,
-          "mainNetAmountRate": 8.79,
-          "retailNetAmount": -10950.18
+          "pctChg": 1.0762,
+          "mainNetInflow": 10950.2,
+          "superLargeNetInflow": 4536.45,
+          "largeNetInflow": 6413.75,
+          "mainNetInflowRate": 8.79
         },
         {
-          "tradeDate": "2026-04-03T00:00:00.000Z",
+          "tradeDate": "20260403",
           "close": 11.12,
-          "mainNetAmount": -9748.17,
-          "mainNetAmountRate": -12.18,
-          "retailNetAmount": 9748.16
+          "pctChg": -1.331,
+          "mainNetInflow": -9748.17,
+          "superLargeNetInflow": -12430.91,
+          "largeNetInflow": 2682.74,
+          "mainNetInflowRate": -12.18
         },
         {
-          "tradeDate": "2026-04-07T00:00:00.000Z",
+          "tradeDate": "20260407",
           "close": 11.03,
-          "mainNetAmount": -4984.3,
-          "mainNetAmountRate": -8.35,
-          "retailNetAmount": 4984.3
+          "pctChg": -0.8094,
+          "mainNetInflow": -4984.3,
+          "superLargeNetInflow": -9900.57,
+          "largeNetInflow": 4916.27,
+          "mainNetInflowRate": -8.35
         },
         {
-          "tradeDate": "2026-04-08T00:00:00.000Z",
+          "tradeDate": "20260408",
           "close": 11.22,
-          "mainNetAmount": 10757.35,
-          "mainNetAmountRate": 12.85,
-          "retailNetAmount": -10757.34
+          "pctChg": 1.7226,
+          "mainNetInflow": 10757.35,
+          "superLargeNetInflow": 6354.87,
+          "largeNetInflow": 4402.48,
+          "mainNetInflowRate": 12.85
         },
         {
-          "tradeDate": "2026-04-09T00:00:00.000Z",
+          "tradeDate": "20260409",
           "close": 11.1,
-          "mainNetAmount": -3467.76,
-          "mainNetAmountRate": -6.51,
-          "retailNetAmount": 3467.76
+          "pctChg": -1.0695,
+          "mainNetInflow": -3467.76,
+          "superLargeNetInflow": -5296.2,
+          "largeNetInflow": 1828.44,
+          "mainNetInflowRate": -6.51
         },
         {
-          "tradeDate": "2026-04-10T00:00:00.000Z",
+          "tradeDate": "20260410",
           "close": 11.09,
-          "mainNetAmount": 2821.75,
-          "mainNetAmountRate": 5.46,
-          "retailNetAmount": -2821.75
+          "pctChg": -0.0901,
+          "mainNetInflow": 2821.75,
+          "superLargeNetInflow": -4217.76,
+          "largeNetInflow": 7039.51,
+          "mainNetInflowRate": 5.46
         },
         {
-          "tradeDate": "2026-04-13T00:00:00.000Z",
+          "tradeDate": "20260413",
           "close": 11.07,
-          "mainNetAmount": 1925.84,
-          "mainNetAmountRate": 4.44,
-          "retailNetAmount": -1925.83
+          "pctChg": -0.1803,
+          "mainNetInflow": 1925.84,
+          "superLargeNetInflow": -1698.14,
+          "largeNetInflow": 3623.98,
+          "mainNetInflowRate": 4.44
         },
         {
-          "tradeDate": "2026-04-14T00:00:00.000Z",
+          "tradeDate": "20260414",
           "close": 11.17,
-          "mainNetAmount": 6104.66,
-          "mainNetAmountRate": 11.76,
-          "retailNetAmount": -6104.66
+          "pctChg": 0.9033,
+          "mainNetInflow": 6104.66,
+          "superLargeNetInflow": 3372.05,
+          "largeNetInflow": 2732.61,
+          "mainNetInflowRate": 11.76
         },
         {
-          "tradeDate": "2026-04-15T00:00:00.000Z",
+          "tradeDate": "20260415",
           "close": 11.21,
-          "mainNetAmount": 3371.86,
-          "mainNetAmountRate": 6.29,
-          "retailNetAmount": -3371.87
+          "pctChg": 0.3581,
+          "mainNetInflow": 3371.86,
+          "superLargeNetInflow": 1626.83,
+          "largeNetInflow": 1745.03,
+          "mainNetInflowRate": 6.29
         },
         {
-          "tradeDate": "2026-04-16T00:00:00.000Z",
+          "tradeDate": "20260416",
           "close": 11.09,
-          "mainNetAmount": -3714.38,
-          "mainNetAmountRate": -5.51,
-          "retailNetAmount": 3714.38
+          "pctChg": -1.0705,
+          "mainNetInflow": -3714.38,
+          "superLargeNetInflow": -5746.26,
+          "largeNetInflow": 2031.88,
+          "mainNetInflowRate": -5.51
         },
         {
-          "tradeDate": "2026-04-17T00:00:00.000Z",
+          "tradeDate": "20260417",
           "close": 11.01,
-          "mainNetAmount": -17626.17,
-          "mainNetAmountRate": -22.56,
-          "retailNetAmount": 17626.16
+          "pctChg": -0.7214,
+          "mainNetInflow": -17626.17,
+          "superLargeNetInflow": -16943.96,
+          "largeNetInflow": -682.21,
+          "mainNetInflowRate": -22.56
         }
       ]
     },

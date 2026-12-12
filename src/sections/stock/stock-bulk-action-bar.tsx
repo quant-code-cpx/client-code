@@ -6,6 +6,8 @@ import Button from '@mui/material/Button';
 import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 
+import { WATCHLIST_BATCH_LIMIT } from 'src/api/watchlist-limits';
+
 import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
@@ -47,6 +49,11 @@ export function StockBulkActionBar({
         已选 {selectedCount} 只
       </Typography>
 
+      {selectedCount > WATCHLIST_BATCH_LIMIT && (
+        <Typography color="warning.main" variant="body2">
+          每次最多加入 {WATCHLIST_BATCH_LIMIT} 只，请减少选择。
+        </Typography>
+      )}
       <Box sx={{ flexGrow: 1 }} />
 
       <Stack direction="row" spacing={1.25}>
@@ -54,6 +61,7 @@ export function StockBulkActionBar({
           variant="contained"
           size="small"
           startIcon={<Iconify icon="solar:star-bold" />}
+          disabled={selectedCount > WATCHLIST_BATCH_LIMIT}
           onClick={onAddToWatchlist}
         >
           加入自选股

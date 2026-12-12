@@ -1,4 +1,4 @@
-import type { AuditAction, AuditResult } from 'src/api/user-manage';
+import type { AuditAction } from 'src/api/user-manage';
 
 import dayjs from 'dayjs';
 
@@ -6,6 +6,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
+import ButtonGroup from '@mui/material/ButtonGroup';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { AUDIT_ACTION_LABEL } from 'src/api/user-manage';
@@ -15,17 +16,17 @@ import { DatePicker } from 'src/components/date-picker';
 
 // ----------------------------------------------------------------------
 
+const shanghaiToday = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+
 interface AuditLogToolbarProps {
   filterOperatorId: number | '';
   filterTargetId: number | '';
   filterAction: AuditAction | '';
-  filterResult: AuditResult | '';
   startDate: string;
   endDate: string;
   onFilterOperatorId: (value: number | '') => void;
   onFilterTargetId: (value: number | '') => void;
   onFilterAction: (value: AuditAction | '') => void;
-  onFilterResult: (value: AuditResult | '') => void;
   onStartDate: (value: string) => void;
   onEndDate: (value: string) => void;
   onSearch: () => void;
@@ -36,13 +37,11 @@ export function AuditLogToolbar({
   filterOperatorId,
   filterTargetId,
   filterAction,
-  filterResult,
   startDate,
   endDate,
   onFilterOperatorId,
   onFilterTargetId,
   onFilterAction,
-  onFilterResult,
   onStartDate,
   onEndDate,
   onSearch,
@@ -52,7 +51,7 @@ export function AuditLogToolbar({
     <Box
       sx={{
         p: 2,
-        gap: 2,
+        gap: 1.5,
         display: 'flex',
         flexWrap: 'wrap',
         alignItems: 'center',
@@ -67,7 +66,7 @@ export function AuditLogToolbar({
           const v = e.target.value;
           onFilterOperatorId(v === '' ? '' : Number(v));
         }}
-        sx={{ width: 130 }}
+        sx={{ width: 120 }}
         slotProps={{
           input: {
             startAdornment: (
@@ -88,7 +87,7 @@ export function AuditLogToolbar({
           const v = e.target.value;
           onFilterTargetId(v === '' ? '' : Number(v));
         }}
-        sx={{ width: 130 }}
+        sx={{ width: 120 }}
         slotProps={{
           input: {
             startAdornment: (
@@ -116,78 +115,55 @@ export function AuditLogToolbar({
         ))}
       </TextField>
 
-      <TextField
-        select
-        size="small"
-        label="结果"
-        value={filterResult}
-        onChange={(e) => onFilterResult(e.target.value as AuditResult | '')}
-        sx={{ width: 120 }}
-      >
-        <MenuItem value="">全部</MenuItem>
-        <MenuItem value="success">成功</MenuItem>
-        <MenuItem value="failure">失败</MenuItem>
-        <MenuItem value="blocked">拦截</MenuItem>
-      </TextField>
-
       <DatePicker
+        sx={{ width: 170 }}
         label="开始日期"
         value={startDate ? dayjs(startDate) : null}
         onChange={(v) => onStartDate(v?.format('YYYY-MM-DD') ?? '')}
       />
 
       <DatePicker
+        sx={{ width: 170 }}
         label="结束日期"
         value={endDate ? dayjs(endDate) : null}
         onChange={(v) => onEndDate(v?.format('YYYY-MM-DD') ?? '')}
       />
 
-      <Button
-        variant="outlined"
-        onClick={() => {
-          const today = dayjs().format('YYYY-MM-DD');
-          onStartDate(today);
-          onEndDate(today);
-        }}
-      >
-        今日
-      </Button>
+      <ButtonGroup variant="outlined" aria-label="快捷日期">
+        {[1, 7, 30].map((days) => (
+          <Button
+            key={days}
+            onClick={() => {
+              const today = shanghaiToday();
+              onStartDate(
+                dayjs(today)
+                  .subtract(days - 1, 'day')
+                  .format('YYYY-MM-DD')
+              );
+              onEndDate(today);
+            }}
+          >
+            {days === 1 ? '今日' : `${days}日`}
+          </Button>
+        ))}
+      </ButtonGroup>
+      <Box sx={{ display: 'flex', gap: 1 }}>
+        <Button
+          variant="contained"
+          startIcon={<Iconify icon="solar:magnifier-bold" />}
+          onClick={onSearch}
+        >
+          查询
+        </Button>
 
-      <Button
-        variant="outlined"
-        onClick={() => {
-          onStartDate(dayjs().subtract(6, 'day').format('YYYY-MM-DD'));
-          onEndDate(dayjs().format('YYYY-MM-DD'));
-        }}
-      >
-        7日
-      </Button>
-
-      <Button
-        variant="outlined"
-        onClick={() => {
-          onStartDate(dayjs().subtract(29, 'day').format('YYYY-MM-DD'));
-          onEndDate(dayjs().format('YYYY-MM-DD'));
-        }}
-      >
-        30日
-      </Button>
-
-      <Button
-        variant="contained"
-        startIcon={<Iconify icon="solar:magnifier-bold" />}
-        onClick={onSearch}
-      >
-        查询
-      </Button>
-
-      <Button
-        variant="outlined"
-        startIcon={<Iconify icon="solar:restart-bold" />}
-        onClick={onReset}
-      >
-        重置
-      </Button>
+        <Button
+          variant="outlined"
+          startIcon={<Iconify icon="solar:restart-bold" />}
+          onClick={onReset}
+        >
+          重置
+        </Button>
+      </Box>
     </Box>
   );
 }

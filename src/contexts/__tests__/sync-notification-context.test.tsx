@@ -1,9 +1,5 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 
-import {
-  useSyncNotification,
-  SyncNotificationProvider,
-} from 'src/contexts/sync-notification-context';
 import {
   createSyncFailedPayload,
   createSyncStartedPayload,
@@ -11,17 +7,29 @@ import {
   createSyncCompletedPayload,
   createScreenerSubscriptionFailedPayload,
 } from 'src/test/factories/sync-events';
+import {
+  useSyncState,
+  useSyncRuntime,
+  useSyncConnection,
+  useSyncNotification,
+  useLastQualitySummary,
+  useLastAgentRunUpdate,
+  SyncNotificationProvider,
+} from 'src/contexts/sync-notification-context';
 
 // ----------------------------------------------------------------------
 // Socket mock (vi.hoisted so the factory can reference it)
 // ----------------------------------------------------------------------
 
-const { mockGetSocket, mockDestroySocket, mockGetSocketStatus, mockOnSocketStatusChange } = vi.hoisted(() => ({
-  mockGetSocket: vi.fn(),
-  mockDestroySocket: vi.fn(),
-  mockGetSocketStatus: vi.fn(() => 'disconnected'),
-  mockOnSocketStatusChange: vi.fn(() => vi.fn()),
-}));
+const { mockGetSocket, mockDestroySocket, mockGetSocketStatus, mockOnSocketStatusChange } =
+  vi.hoisted(() => ({
+    mockGetSocket: vi.fn(),
+    mockDestroySocket: vi.fn(),
+    mockGetSocketStatus: vi.fn(() => 'disconnected'),
+    mockOnSocketStatusChange: vi.fn((_onChange: (status: 'connected' | 'disconnected') => void) =>
+      vi.fn()
+    ),
+  }));
 
 const { mockUseAuth } = vi.hoisted(() => ({
   mockUseAuth: vi.fn(() => ({ isAuthenticated: true })),
@@ -54,6 +62,17 @@ function emitSocket(event: string, payload?: unknown) {
   handler?.(payload);
 }
 
+function useEntireSyncState() {
+  return {
+    ...useSyncNotification(),
+    ...useSyncConnection(),
+    ...useSyncState(),
+    runtimeSnapshot: useSyncRuntime(),
+    lastQualitySummary: useLastQualitySummary(),
+    lastAgentRunUpdate: useLastAgentRunUpdate(),
+  };
+}
+
 function wrapper({ children }: { children: React.ReactNode }) {
   return <SyncNotificationProvider>{children}</SyncNotificationProvider>;
 }
@@ -79,9 +98,67 @@ afterEach(() => {
 // ----------------------------------------------------------------------
 
 describe('SyncNotificationProvider', () => {
+  it('进度推送只重绘进度订阅者，不刷新通知、连接、任务开关和质量面板', () => {
+    const notify = vi.fn();
+    const runtime = vi.fn();
+    const quality = vi.fn();
+    const connection = vi.fn();
+    const sync = vi.fn();
+    function Feed() {
+      notify(useSyncNotification().notifications.length);
+      return null;
+    }
+    function Runtime() {
+      runtime(useSyncRuntime()?.percentage);
+      return null;
+    }
+    function Quality() {
+      quality(useLastQualitySummary());
+      return null;
+    }
+    function Connection() {
+      connection(useSyncConnection().socketStatus);
+      return null;
+    }
+    function Status() {
+      sync(useSyncState().isSyncing);
+      return null;
+    }
+    render(
+      <>
+        <Feed />
+        <Runtime />
+        <Quality />
+        <Connection />
+        <Status />
+      </>,
+      { wrapper }
+    );
+    act(() => emitSocket('tushare_sync_started', createSyncStartedPayload({ runId: 'test' })));
+    expect(sync).toHaveBeenLastCalledWith(true);
+    for (const spy of [notify, runtime, quality, connection, sync]) spy.mockClear();
+    for (let n = 1; n <= 10; n += 1) {
+      act(() => emitSocket('tushare_sync_overall_progress', { runId: 'test', percentage: n }));
+    }
+    expect(runtime).toHaveBeenLastCalledWith(10);
+    for (const spy of [notify, quality, connection, sync]) expect(spy).not.toHaveBeenCalled();
+    const summary = { checkedAt: '2026-12-12', counts: { pass: 2, warn: 0, fail: 0 } };
+    act(() => emitSocket('data_quality_completed', summary));
+    expect(quality).toHaveBeenLastCalledWith(summary);
+    act(() => emitSocket('tushare_sync_completed', createSyncCompletedPayload({ runId: 'test' })));
+    expect(sync).toHaveBeenLastCalledWith(false);
+    expect(notify).toHaveBeenLastCalledWith(1);
+    const onChange = mockOnSocketStatusChange.mock.calls[0][0];
+    act(() => onChange('connected'));
+    act(() => onChange('disconnected'));
+    expect(connection).toHaveBeenLastCalledWith('disconnected');
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(quality).toHaveBeenCalledTimes(1);
+  });
+
   describe('Socket 生命周期', () => {
     it('mount 时调用 getSocket() 并执行 socket.connect()', () => {
-      renderHook(useSyncNotification, { wrapper });
+      renderHook(useEntireSyncState, { wrapper });
 
       expect(mockGetSocket).toHaveBeenCalled();
       expect(mockSocket.connect).toHaveBeenCalledTimes(1);
@@ -90,14 +167,14 @@ describe('SyncNotificationProvider', () => {
     it('未认证时不创建连接并销毁旧 socket', () => {
       mockUseAuth.mockReturnValue({ isAuthenticated: false });
 
-      renderHook(useSyncNotification, { wrapper });
+      renderHook(useEntireSyncState, { wrapper });
 
       expect(mockGetSocket).not.toHaveBeenCalled();
       expect(mockDestroySocket).toHaveBeenCalledTimes(1);
     });
 
     it('mount 时注册全部 11 个事件监听器', () => {
-      renderHook(useSyncNotification, { wrapper });
+      renderHook(useEntireSyncState, { wrapper });
 
       expect(mockSocket.on).toHaveBeenCalledTimes(11);
 
@@ -118,7 +195,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('unmount 时移除全部事件监听器并调用 destroySocket()', () => {
-      const { unmount } = renderHook(useSyncNotification, { wrapper });
+      const { unmount } = renderHook(useEntireSyncState, { wrapper });
 
       unmount();
 
@@ -129,7 +206,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('同步状态 — tushare_sync_started', () => {
     it('收到 started 事件后 isSyncing 变为 true', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_started', createSyncStartedPayload());
@@ -139,7 +216,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('started 与进度事件合并为当前运行态快照', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_started', createSyncStartedPayload({ runId: 'run-1' }));
@@ -174,7 +251,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('started 事件清除上次的 lastSyncResult 和 lastSyncError', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       // First set a result via completed
       act(() => {
@@ -194,7 +271,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('同步完成 — tushare_sync_completed', () => {
     it('其他 runId 的完成事件不能结束当前同步，同一 runId 完成后清理进度', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_started', createSyncStartedPayload({ runId: 'current-run' }));
@@ -211,7 +288,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('收到 completed 后 isSyncing 变为 false', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_started', createSyncStartedPayload());
@@ -224,7 +301,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('设置 lastSyncResult 为 completed payload', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
       const payload = createSyncCompletedPayload();
 
       act(() => {
@@ -235,7 +312,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('生成一条 type=tushare-sync-completed 的通知', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload());
@@ -246,7 +323,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('通知标题：无失败任务 → "数据同步成功"', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload({ failedTasks: [] }));
@@ -256,7 +333,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('通知标题：有失败任务 → "数据同步完成（有失败任务）"', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket(
@@ -269,7 +346,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('通知描述包含耗时和任务计数', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket(
@@ -291,7 +368,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('同步失败 — tushare_sync_failed', () => {
     it('手动同步抢锁失败仍提示原因，不能清空另一轮自动同步的进度', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
       const rejected = createSyncFailedPayload({
         runId: 'manual-run',
         trigger: 'manual',
@@ -300,15 +377,25 @@ describe('SyncNotificationProvider', () => {
       });
 
       act(() => {
-        emitSocket('tushare_sync_started', createSyncStartedPayload({ runId: 'scheduler-run', trigger: 'schedule' }));
+        emitSocket(
+          'tushare_sync_started',
+          createSyncStartedPayload({ runId: 'scheduler-run', trigger: 'schedule' })
+        );
         emitSocket('tushare_sync_overall_progress', {
-          runId: 'scheduler-run', completedTasks: 2, totalTasks: 5, percentage: 40, elapsedMs: 2000,
+          runId: 'scheduler-run',
+          completedTasks: 2,
+          totalTasks: 5,
+          percentage: 40,
+          elapsedMs: 2000,
         });
         emitSocket('tushare_sync_failed', rejected);
       });
 
       expect(result.current.isSyncing).toBe(true);
-      expect(result.current.runtimeSnapshot).toMatchObject({ runId: 'scheduler-run', percentage: 40 });
+      expect(result.current.runtimeSnapshot).toMatchObject({
+        runId: 'scheduler-run',
+        percentage: 40,
+      });
       expect(result.current.lastSyncError).toEqual(rejected);
       expect(result.current.notifications[0].description).toBe(rejected.reason);
 
@@ -320,7 +407,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('收到 failed 后 isSyncing 变为 false', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_started', createSyncStartedPayload());
@@ -333,7 +420,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('设置 lastSyncError 为 failed payload', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
       const payload = createSyncFailedPayload();
 
       act(() => {
@@ -344,7 +431,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('生成一条 type=tushare-sync-failed 的通知，标题为"数据同步异常"', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
       const payload = createSyncFailedPayload({ reason: 'Tushare API 超时' });
 
       act(() => {
@@ -360,7 +447,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('风控违规 — risk_violation', () => {
     it('生成一条 type=risk-violation 的通知', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('risk_violation', createRiskViolationPayload());
@@ -370,7 +457,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('通知标题包含组合名称和违规条数', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('risk_violation', createRiskViolationPayload());
@@ -382,7 +469,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('≤3 条违规的描述直接展示 message', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket(
@@ -406,7 +493,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('>3 条违规的描述包含截断提示', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket(
@@ -428,7 +515,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('风控事件不影响 isSyncing 状态', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('risk_violation', createRiskViolationPayload());
@@ -440,7 +527,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('条件订阅失败 — screener_subscription_failed', () => {
     it('按后端失败 payload 生成全局未读通知，并格式化交易日', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
       const payload = createScreenerSubscriptionFailedPayload();
 
       act(() => {
@@ -459,7 +546,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('数据质量 — data_quality_completed', () => {
     it('收到事件后更新 lastQualitySummary', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       const mockSummary = {
         checkedAt: '2026-04-13T10:00:00Z',
@@ -481,7 +568,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('Agent Run 失效通知', () => {
     it('只保存轻量更新，供 Agent 页面重新读取权威状态', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
       const payload = {
         runId: 'run_1',
         status: 'RUNNING' as const,
@@ -499,7 +586,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('通知列表管理', () => {
     it('新通知插入到列表最前面', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload({ elapsedSeconds: 1 }));
@@ -512,7 +599,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('通知列表最多保留 50 条（FIFO 淘汰最旧的）', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         for (let i = 0; i < 51; i += 1) {
@@ -524,7 +611,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('每条通知有唯一 ID', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload());
@@ -536,7 +623,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('新通知默认 isUnRead=true', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload());
@@ -546,7 +633,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('markNotificationRead 标记单条为已读', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload());
@@ -562,7 +649,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('markNotificationRead 不影响其他通知', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload());
@@ -581,7 +668,7 @@ describe('SyncNotificationProvider', () => {
     });
 
     it('markAllRead 将全部通知标记为已读', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload());
@@ -599,7 +686,7 @@ describe('SyncNotificationProvider', () => {
 
   describe('clearLastResult', () => {
     it('清除 lastSyncResult 和 lastSyncError', () => {
-      const { result } = renderHook(useSyncNotification, { wrapper });
+      const { result } = renderHook(useEntireSyncState, { wrapper });
 
       act(() => {
         emitSocket('tushare_sync_completed', createSyncCompletedPayload());

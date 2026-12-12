@@ -68,11 +68,15 @@ function formatMfeMae(mfe: number | null | undefined, mae: number | null | undef
   return `${formatPercent(mfe)} / ${formatPercent(mae)}`;
 }
 
-function pathCoverageLabel(outcome: TechnicalSignalOccurrence['outcomes'][number] | undefined): string {
+function pathCoverageLabel(
+  outcome: TechnicalSignalOccurrence['outcomes'][number] | undefined
+): string {
   if (!outcome) return '—';
   if (outcome.pathCoverageStatus === 'COMPLETE') return '完整';
   if (outcome.pathCoverageStatus === 'NOT_APPLICABLE') return '不适用';
-  return outcome.pathMissingDates.length > 0 ? `部分（缺 ${outcome.pathMissingDates.length} 日）` : '部分';
+  return outcome.pathMissingDates.length > 0
+    ? `部分（缺 ${outcome.pathMissingDates.length} 日）`
+    : '部分';
 }
 
 function evidenceValue(value: boolean | number | string | null): string {
@@ -81,7 +85,13 @@ function evidenceValue(value: boolean | number | string | null): string {
   return String(value);
 }
 
-function EvidenceBlock({ title, values }: { title: string; values: Record<string, boolean | number | string | null> }) {
+function EvidenceBlock({
+  title,
+  values,
+}: {
+  title: string;
+  values: Record<string, boolean | number | string | null>;
+}) {
   const entries = Object.entries(values);
 
   if (entries.length === 0) return null;
@@ -253,7 +263,11 @@ export function TechnicalSignalOccurrenceDrawer({
         {error ? (
           <Alert
             action={
-              <Button color="inherit" onClick={() => setRetryKey((current) => current + 1)} size="small">
+              <Button
+                color="inherit"
+                onClick={() => setRetryKey((current) => current + 1)}
+                size="small"
+              >
                 重试
               </Button>
             }
@@ -282,76 +296,79 @@ export function TechnicalSignalOccurrenceDrawer({
             </TableHead>
             <TableBody>
               {items.flatMap((occurrence) => {
-                const outcome = occurrence.outcomes.find((item) => item.horizon === selectedHorizon);
+                const outcome = occurrence.outcomes.find(
+                  (item) => item.horizon === selectedHorizon
+                );
                 const expanded = expandedSignalId === occurrence.signalId;
 
                 return [
-                    <TableRow hover key={occurrence.signalId}>
-                      <TableCell>{formatTradeDate(occurrence.signalDate)}</TableCell>
-                      <TableCell>
-                        {outcome ? (
-                          <Stack spacing={0.25}>
-                            <Label color={qualityColor(outcome.qualityStatus)} variant="soft">
-                              {qualityLabel(outcome.qualityStatus)}
-                            </Label>
-                            {outcome.missingReason ? (
-                              <Typography color="text.secondary" variant="caption">
-                                {outcome.missingReason}
-                              </Typography>
-                            ) : null}
-                          </Stack>
-                        ) : (
-                          '—'
-                        )}
-                      </TableCell>
-                      <TableCell>{formatTradeDate(outcome?.expectedEntryDate)}</TableCell>
-                      <TableCell>{formatTradeDate(outcome?.expectedTargetDate)}</TableCell>
-                      <TableCell align="right">{formatPercent(outcome?.rawReturnPct)}</TableCell>
-                      <TableCell align="right">
-                        {formatDirectionalResult(outcome?.directionalReturnPct)}
-                      </TableCell>
-                      <TableCell align="right">
-                        <Stack alignItems="flex-end" spacing={0.25}>
-                          <Typography sx={{ fontVariantNumeric: 'tabular-nums' }} variant="body2">
-                            {formatPercent(outcome?.benchmarkReturnPct)}
-                          </Typography>
-                          {outcome?.benchmarkMissingReason ? (
+                  <TableRow hover key={occurrence.signalId}>
+                    <TableCell>{formatTradeDate(occurrence.signalDate)}</TableCell>
+                    <TableCell>
+                      {outcome ? (
+                        <Stack spacing={0.25}>
+                          <Label color={qualityColor(outcome.qualityStatus)} variant="soft">
+                            {qualityLabel(outcome.qualityStatus)}
+                          </Label>
+                          {outcome.missingReason ? (
                             <Typography color="text.secondary" variant="caption">
-                              {outcome.benchmarkMissingReason}
+                              {outcome.missingReason}
                             </Typography>
                           ) : null}
                         </Stack>
-                      </TableCell>
-                      <TableCell align="right">{formatPercent(outcome?.excessReturnPct)}</TableCell>
-                      <TableCell align="right">
-                        <Stack alignItems="flex-end" spacing={0.25}>
+                      ) : (
+                        '—'
+                      )}
+                    </TableCell>
+                    <TableCell>{formatTradeDate(outcome?.expectedEntryDate)}</TableCell>
+                    <TableCell>{formatTradeDate(outcome?.expectedTargetDate)}</TableCell>
+                    <TableCell align="right">{formatPercent(outcome?.rawReturnPct)}</TableCell>
+                    <TableCell align="right">
+                      {formatDirectionalResult(outcome?.directionalReturnPct)}
+                    </TableCell>
+                    <TableCell align="right">
+                      <Stack alignItems="flex-end" spacing={0.25}>
+                        <Typography sx={{ fontVariantNumeric: 'tabular-nums' }} variant="body2">
+                          {formatPercent(outcome?.benchmarkReturnPct)}
+                        </Typography>
+                        {outcome?.benchmarkMissingReason ? (
                           <Typography color="text.secondary" variant="caption">
-                            原始 {formatMfeMae(outcome?.rawMfePct, outcome?.rawMaePct)}
+                            {outcome.benchmarkMissingReason}
                           </Typography>
-                          <Typography color="text.secondary" variant="caption">
-                            方向 {formatMfeMae(outcome?.directionalMfePct, outcome?.directionalMaePct)}
-                          </Typography>
-                        </Stack>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2">{pathCoverageLabel(outcome)}</Typography>
-                      </TableCell>
-                      <TableCell align="right">
-                        <Button
-                          onClick={() => setExpandedSignalId(expanded ? null : occurrence.signalId)}
-                          size="small"
-                        >
-                          {expanded ? '收起' : '查看'}
-                        </Button>
-                      </TableCell>
-                    </TableRow>,
-                    <TableRow key={`${occurrence.signalId}-evidence`}>
-                      <TableCell colSpan={11} sx={{ py: 0 }}>
-                        <Collapse in={expanded} timeout="auto" unmountOnExit>
-                          <OccurrenceEvidence occurrence={occurrence} />
-                        </Collapse>
-                      </TableCell>
-                    </TableRow>,
+                        ) : null}
+                      </Stack>
+                    </TableCell>
+                    <TableCell align="right">{formatPercent(outcome?.excessReturnPct)}</TableCell>
+                    <TableCell align="right">
+                      <Stack alignItems="flex-end" spacing={0.25}>
+                        <Typography color="text.secondary" variant="caption">
+                          原始 {formatMfeMae(outcome?.rawMfePct, outcome?.rawMaePct)}
+                        </Typography>
+                        <Typography color="text.secondary" variant="caption">
+                          方向{' '}
+                          {formatMfeMae(outcome?.directionalMfePct, outcome?.directionalMaePct)}
+                        </Typography>
+                      </Stack>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">{pathCoverageLabel(outcome)}</Typography>
+                    </TableCell>
+                    <TableCell align="right">
+                      <Button
+                        onClick={() => setExpandedSignalId(expanded ? null : occurrence.signalId)}
+                        size="small"
+                      >
+                        {expanded ? '收起' : '查看'}
+                      </Button>
+                    </TableCell>
+                  </TableRow>,
+                  <TableRow key={`${occurrence.signalId}-evidence`}>
+                    <TableCell colSpan={11} sx={{ py: 0 }}>
+                      <Collapse in={expanded} timeout="auto" unmountOnExit>
+                        <OccurrenceEvidence occurrence={occurrence} />
+                      </Collapse>
+                    </TableCell>
+                  </TableRow>,
                 ];
               })}
             </TableBody>

@@ -52,7 +52,7 @@ vi.mock('src/sections/screener-subscription/rule-builder/draft-handoff', () => (
   saveSubscriptionDraft: mocks.saveSubscriptionDraft,
 }));
 
-vi.mock('src/sections/stock/stock-watchlist-batch-dialog', () => ({
+vi.mock('src/components/stock-watchlist-batch-dialog', () => ({
   StockWatchlistBatchDialog: ({
     open,
     tsCodes,
@@ -179,13 +179,7 @@ vi.mock('../../screening', async () => {
         </button>
       </section>
     ),
-    ScreeningPresetDialog: ({
-      open,
-      onSave,
-    }: {
-      open: boolean;
-      onSave: (name: string) => void;
-    }) =>
+    ScreeningPresetDialog: ({ open, onSave }: { open: boolean; onSave: (name: string) => void }) =>
       open ? (
         <button type="button" onClick={() => onSave('低估值高质量')}>
           保存当前预设
@@ -228,9 +222,9 @@ const firstPage: FactorScreeningResult = {
 describe('FactorScreeningView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.state.conditions = [
-      { factorName: 'roe', operator: 'between', min: 8, max: 20 },
-    ];
+    mocks.state.tradeDate = '20260812';
+    mocks.state.universe = '000300.SH';
+    mocks.state.conditions = [{ factorName: 'roe', operator: 'between', min: 8, max: 20 }];
     vi.mocked(factorApi.library).mockResolvedValue(library);
     vi.mocked(factorApi.screening).mockResolvedValue(firstPage);
   });
@@ -252,10 +246,6 @@ describe('FactorScreeningView', () => {
       sortOrder: 'desc',
       page: 1,
       pageSize: 50,
-      tradeConstraints: mocks.state.tradeConstraints,
-      withSummary: true,
-      withConditionPassCounts: true,
-      withDiagnostics: true,
     });
     expect(screen.getByText('日志：运行选股成功，命中 2 只')).toBeInTheDocument();
 
@@ -267,25 +257,57 @@ describe('FactorScreeningView', () => {
     expect(await screen.findByText('已加入自选股 1 只（跳过 1 只）')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '创建订阅' }));
-    expect(mocks.saveSubscriptionDraft).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: 'factor',
-        ruleSpec: expect.objectContaining({
-          universe: { type: 'FIXED', tsCodes: ['000001.SZ'] },
-          conditions: [{ factorId: 'roe', operator: 'BETWEEN', value: [8, 20] }],
-          sortBy: 'roe',
-          sortOrder: 'DESC',
-        }),
-      })
-    );
-    expect(mocks.push).toHaveBeenCalledWith('/stock/subscription/new?source=factor');
-
+    expect(mocks.saveSubscriptionDraft).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
     vi.mocked(factorApi.screening).mockResolvedValue({ ...firstPage, page: 2, items: [] });
     await user.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() =>
       expect(factorApi.screening).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
     );
     expect(await screen.findByText('页码：1')).toBeInTheDocument();
+  });
+
+  it('更改日期后禁止翻页或用旧结果加入自选', async () => {
+    const { user, rerender } = renderWithProviders(<FactorScreeningView />);
+    await screen.findByText('因子库已就绪');
+    await user.click(screen.getByRole('button', { name: '运行选股' }));
+    await screen.findByText('命中：2');
+    mocks.state.tradeDate = '20260813';
+    rerender(<FactorScreeningView />);
+    await user.click(screen.getByRole('button', { name: '下一页' }));
+    await user.click(screen.getByRole('button', { name: '加入自选' }));
+    expect(factorApi.screening).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/自选目标/)).not.toBeInTheDocument();
+  });
+
+  it('全市场未勾选时按实际条件交接，勾选后不扩大订阅范围', async () => {
+    mocks.state.universe = '';
+    const { user } = renderWithProviders(<FactorScreeningView />);
+    await screen.findByText('因子库已就绪');
+    await user.click(screen.getByRole('button', { name: '运行选股' }));
+    await screen.findByText('命中：2');
+    await user.click(screen.getByRole('button', { name: '创建订阅' }));
+    expect(mocks.saveSubscriptionDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ruleSpec: expect.objectContaining({
+          universe: { type: 'ALL_A', excludeSt: false, excludeSuspended: false, excludeBse: false },
+          conditions: [{ factorId: 'roe', operator: 'BETWEEN', value: [8, 20] }],
+        }),
+      })
+    );
+    await user.click(screen.getByRole('button', { name: '选择首行' }));
+    await user.click(screen.getByRole('button', { name: '创建订阅' }));
+    expect(mocks.saveSubscriptionDraft).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('旧链接中的中证 2000 不可悄悄回退到全市场', async () => {
+    mocks.state.universe = '932000.CSI';
+    const { user } = renderWithProviders(<FactorScreeningView />);
+    await screen.findByText('因子库已就绪');
+    await user.click(screen.getByRole('button', { name: '运行选股' }));
+    expect(screen.getByText(/当前股票池不可用/)).toBeInTheDocument();
+    expect(factorApi.screening).not.toHaveBeenCalled();
   });
 
   it('无有效条件时阻止请求；条件修复后展示服务端错误', async () => {
@@ -303,7 +325,7 @@ describe('FactorScreeningView', () => {
     expect(await screen.findByText('运行错误：横截面数据缺失')).toBeInTheDocument();
   });
 
-  it('因子库失败可重试，并覆盖预设和未接通动作反馈', async () => {
+  it('因子库失败可重试，并覆盖预设和保存策略入口', async () => {
     vi.mocked(factorApi.library)
       .mockRejectedValueOnce(new Error('library timeout'))
       .mockResolvedValueOnce(library);
@@ -322,9 +344,9 @@ describe('FactorScreeningView', () => {
     );
     expect(await screen.findByText('已保存预设「低估值高质量」')).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: '运行选股' }));
+    await screen.findByText('命中：2');
     await user.click(screen.getByRole('button', { name: '保存策略' }));
-    expect(await screen.findByText('保存策略需后端 BE-12 字段对齐，已记入待办')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '快速回测' }));
-    expect(await screen.findByText('快速回测请前往因子详情页（阶段二未集成）')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('保存选股条件为策略');
   });
 });

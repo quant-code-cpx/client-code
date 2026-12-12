@@ -10,9 +10,9 @@ import { renderWithProviders } from 'src/test/test-utils';
 import { getLatestSignals, listSignalActivations } from 'src/api/signal';
 import {
   fetchSentiment,
+  fetchMarketBreadth,
   fetchVolumeOverview,
   fetchMainFlowRanking,
-  fetchChangeDistribution,
 } from 'src/api/market';
 
 import { DashboardSignalCenter } from '../dashboard-signal-center';
@@ -27,7 +27,7 @@ vi.mock('src/routes/hooks', () => ({ useRouter: () => ({ push }) }));
 vi.mock('src/api/market', () => ({
   fetchSentiment: vi.fn(),
   fetchVolumeOverview: vi.fn(),
-  fetchChangeDistribution: vi.fn(),
+  fetchMarketBreadth: vi.fn(),
   fetchMainFlowRanking: vi.fn(),
 }));
 
@@ -181,11 +181,19 @@ describe('首页补充面板', () => {
         { tradeDate: '20260812', totalAmount: 150, shAmount: 60, szAmount: 90 },
       ],
     });
-    vi.mocked(fetchChangeDistribution).mockResolvedValue({
+    vi.mocked(fetchMarketBreadth).mockResolvedValue({
       tradeDate: '20260812',
       limitUp: 66,
       limitDown: 3,
-      distribution: [],
+      bigRise: 2,
+      rise: 5,
+      flat: 1,
+      fall: 1,
+      bigFall: 1,
+      total: 10,
+      limitUpBroken: null,
+      consecutiveLimitGroups: null,
+      limitListStatus: 'CURRENT',
     });
     vi.mocked(fetchMainFlowRanking).mockResolvedValue({
       tradeDate: '20260812',
@@ -260,7 +268,10 @@ describe('首页补充面板', () => {
   it('市场温度并行加载三类数据，推导情绪、量能和涨跌停', async () => {
     let resolveSentiment!: (value: Awaited<ReturnType<typeof fetchSentiment>>) => void;
     vi.mocked(fetchSentiment).mockImplementationOnce(
-      () => new Promise((resolve) => { resolveSentiment = resolve; })
+      () =>
+        new Promise((resolve) => {
+          resolveSentiment = resolve;
+        })
     );
     const onTradeDateResolved = vi.fn();
     const { container, unmount } = renderWithProviders(
@@ -296,16 +307,22 @@ describe('首页补充面板', () => {
 
   it('市场温度允许辅助接口部分失败；核心情绪失败不伪造卡片', async () => {
     vi.mocked(fetchVolumeOverview).mockRejectedValueOnce(new Error('量能失败'));
-    vi.mocked(fetchChangeDistribution).mockRejectedValueOnce(new Error('分布失败'));
+    vi.mocked(fetchMarketBreadth).mockRejectedValueOnce(new Error('分布失败'));
     const { unmount } = renderWithProviders(<DashboardMarketTemperature />);
     expect(await screen.findByText('市场温度')).toBeInTheDocument();
     expect(screen.queryByText('涨跌停统计')).not.toBeInTheDocument();
+    expect(screen.queryByText(/↑0.0%|近0日均量/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
     unmount();
 
     vi.mocked(fetchSentiment).mockRejectedValueOnce(new Error('情绪失败'));
     const { container } = renderWithProviders(<DashboardMarketTemperature />);
-    await waitFor(() => expect(container.querySelector('.MuiSkeleton-root')).not.toBeInTheDocument());
-    expect(screen.queryByText('市场温度')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(container.querySelector('.MuiSkeleton-root')).not.toBeInTheDocument()
+    );
+    expect(screen.getByText('市场温度')).toBeInTheDocument();
+    expect(screen.getByText('市场情绪加载失败')).toBeInTheDocument();
+    expect(screen.getByText('66')).toBeInTheDocument();
   });
 
   it('同步计划翻译 cron、支持分类搜索，并从错误重试恢复', async () => {
@@ -338,7 +355,10 @@ describe('首页补充面板', () => {
 
     let resolve!: (value: TushareSyncPlan[]) => void;
     vi.mocked(tushareSyncApi.getPlans).mockImplementationOnce(
-      () => new Promise((r) => { resolve = r; })
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        })
     );
     const mounted = renderWithProviders(<DashboardSystemStatus />);
     mounted.unmount();
@@ -367,7 +387,9 @@ describe('首页补充面板', () => {
 
   it('信号中心辅助请求失败时进入明确 empty，不把 HOLD 当交易信号', async () => {
     vi.mocked(listSignalActivations).mockRejectedValueOnce(new Error('激活失败'));
-    vi.mocked(getLatestSignals).mockResolvedValueOnce([{ ...latest[0], signals: [latest[0].signals[1]] }]);
+    vi.mocked(getLatestSignals).mockResolvedValueOnce([
+      { ...latest[0], signals: [latest[0].signals[1]] },
+    ]);
     vi.mocked(alertApi.getPriceRules).mockRejectedValueOnce(new Error('规则失败'));
     renderWithProviders(<DashboardSignalCenter />);
     expect(await screen.findByText('暂无活跃信号')).toBeInTheDocument();
@@ -405,7 +427,10 @@ describe('首页补充面板', () => {
 
     let resolve!: (value: Awaited<ReturnType<typeof fetchMainFlowRanking>>) => void;
     vi.mocked(fetchMainFlowRanking).mockImplementationOnce(
-      () => new Promise((r) => { resolve = r; })
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        })
     );
     const mounted = renderWithProviders(<DashboardMainFlowRanking />);
     mounted.unmount();

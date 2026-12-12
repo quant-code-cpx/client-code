@@ -16,6 +16,8 @@ import { fmtTradeDate } from 'src/utils/format-time';
 import { Label } from 'src/components/label';
 import { Scrollbar } from 'src/components/scrollbar';
 
+import { BACKTEST_PAGINATION_LABELS } from './constants';
+
 // ----------------------------------------------------------------------
 
 interface BacktestTradesTableProps {
@@ -109,6 +111,7 @@ export function BacktestTradesTable({
       </Scrollbar>
 
       <TablePagination
+        {...BACKTEST_PAGINATION_LABELS}
         component="div"
         count={total}
         page={page}
@@ -116,7 +119,6 @@ export function BacktestTradesTable({
         onPageChange={(_, p) => onPageChange(p)}
         onRowsPerPageChange={(e) => onPageSizeChange(Number(e.target.value))}
         rowsPerPageOptions={[20, 50, 100]}
-        labelRowsPerPage="每页"
       />
     </Box>
   );

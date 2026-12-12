@@ -35,9 +35,11 @@ export function StockTableHead({
   const theme = useTheme();
   const stickyShadow = `2px 0 6px -2px ${varAlpha(theme.vars.palette.grey['500Channel'], 0.16)}`;
 
-  const cells = headLabel.filter(
-    (h) => h.id === 'name' || visibleColumns.includes(h.id as ColumnId)
-  );
+  const cells = headLabel
+    .filter((h) => h.id === 'name' || visibleColumns.includes(h.id as ColumnId))
+    .sort(
+      (a, b) => visibleColumns.indexOf(a.id as ColumnId) - visibleColumns.indexOf(b.id as ColumnId)
+    );
 
   return (
     <TableHead>

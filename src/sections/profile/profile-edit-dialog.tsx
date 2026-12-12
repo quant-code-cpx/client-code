@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useRef, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
@@ -10,7 +10,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
 import { useAuth } from 'src/auth';
-import { userManageApi } from 'src/api/user-manage';
+import { userManageApi, profileChanges } from 'src/api/user-manage';
 
 // ----------------------------------------------------------------------
 
@@ -22,6 +22,7 @@ interface ProfileEditDialogProps {
 export function ProfileEditDialog({ open, onClose }: ProfileEditDialogProps) {
   const { userProfile, loadProfile } = useAuth();
 
+  const initialProfile = useRef<typeof userProfile>(null);
   const [nickname, setNickname] = useState('');
   const [email, setEmail] = useState('');
   const [wechat, setWechat] = useState('');
@@ -30,7 +31,13 @@ export function ProfileEditDialog({ open, onClose }: ProfileEditDialogProps) {
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    if (open && userProfile) {
+    if (!open) {
+      initialProfile.current = null;
+      return;
+    }
+    // 资料重拉会生成新对象。同一用户在编辑过程中不覆盖输入或清除保存结果。
+    if (userProfile && userProfile.id !== initialProfile.current?.id) {
+      initialProfile.current = userProfile;
       setNickname(userProfile.nickname || '');
       setEmail(userProfile.email || '');
       setWechat(userProfile.wechat || '');
@@ -39,14 +46,22 @@ export function ProfileEditDialog({ open, onClose }: ProfileEditDialogProps) {
     }
   }, [open, userProfile]);
 
+  useEffect(() => {
+    if (!success || !open) return undefined;
+    const timer = setTimeout(onClose, 1200);
+    return () => clearTimeout(timer);
+  }, [open, success, onClose]);
+
   const handleSubmit = async () => {
     setSubmitting(true);
     setError('');
     try {
-      await userManageApi.updateProfile({ nickname, email, wechat });
+      if (!initialProfile.current) return;
+      await userManageApi.updateProfile(
+        profileChanges(initialProfile.current, { nickname, email, wechat })
+      );
       await loadProfile();
       setSuccess(true);
-      setTimeout(onClose, 1200);
     } catch (err) {
       setError(err instanceof Error ? err.message : '修改失败');
     } finally {
@@ -87,7 +102,9 @@ export function ProfileEditDialog({ open, onClose }: ProfileEditDialogProps) {
             slotProps={{ htmlInput: { maxLength: 64 } }}
           />
 
-          <Box sx={{ typography: 'caption', color: 'text.secondary' }}>* 所有字段均为选填</Box>
+          <Box sx={{ typography: 'caption', color: 'text.secondary' }}>
+            昵称留空保留原值，清空邮箱或微信号将移除对应联系方式。
+          </Box>
         </Box>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -97,7 +114,7 @@ export function ProfileEditDialog({ open, onClose }: ProfileEditDialogProps) {
         <Button
           variant="contained"
           onClick={handleSubmit}
-          disabled={submitting}
+          disabled={submitting || success}
           loading={submitting}
         >
           保存

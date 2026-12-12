@@ -1,164 +1,133 @@
-import { varAlpha } from 'minimal-shared/utils';
+import { useState } from 'react';
 
-import Box from '@mui/material/Box';
-import Grid from '@mui/material/Grid';
-import Card from '@mui/material/Card';
-import { useTheme } from '@mui/material/styles';
-import Typography from '@mui/material/Typography';
-import CardActionArea from '@mui/material/CardActionArea';
+import Menu from '@mui/material/Menu';
+import Stack from '@mui/material/Stack';
+import Button from '@mui/material/Button';
+import MenuItem from '@mui/material/MenuItem';
+import ListItemIcon from '@mui/material/ListItemIcon';
 
 import { RouterLink } from 'src/routes/components';
 
-import { Iconify } from 'src/components/iconify';
-
-// ----------------------------------------------------------------------
+import { Iconify, type IconifyProps } from 'src/components/iconify';
 
 const NAV_ITEMS = [
   {
     icon: 'solar:star-bold',
     label: '自选股',
     path: '/research/watchlist',
-    color: 'warning',
   },
   {
     icon: 'solar:chart-2-bold',
     label: '市场概览',
     path: '/market/overview',
-    color: 'info',
   },
   {
     icon: 'solar:widget-bold',
     label: '热力图',
     path: '/market/heatmap',
-    color: 'error',
   },
   {
     icon: 'solar:filter-bold',
     label: '选股器',
     path: '/stock',
-    color: 'primary',
   },
   {
     icon: 'solar:playback-speed-bold',
     label: '回测工作台',
     path: '/backtest',
-    color: 'secondary',
   },
   {
     icon: 'solar:layers-bold',
     label: '策略管理',
     path: '/strategy',
-    color: 'success',
   },
   {
     icon: 'solar:graph-up-bold',
     label: '因子市场',
     path: '/factor/library',
-    color: 'info',
   },
   {
     icon: 'solar:bell-bold',
     label: '预警监控',
     path: '/alert/price-rules',
-    color: 'warning',
   },
   {
     icon: 'solar:notebook-bookmark-bold',
     label: '研究笔记',
     path: '/research/notes',
-    color: 'secondary',
   },
   {
     icon: 'solar:document-text-bold',
     label: '量化报告',
     path: '/research/report',
-    color: 'primary',
   },
   {
     icon: 'solar:shuffle-bold',
     label: '行业轮动',
     path: '/market/industry-rotation',
-    color: 'error',
   },
   {
     icon: 'solar:calendar-bold',
     label: '事件日历',
     path: '/alert',
-    color: 'success',
   },
-] as const;
+] as const satisfies ReadonlyArray<{ icon: IconifyProps['icon']; label: string; path: string }>;
 
-// ----------------------------------------------------------------------
+const VISIBLE_COUNT = 6;
 
 export function DashboardQuickNav() {
-  const theme = useTheme();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const closeMenu = () => setAnchor(null);
 
   return (
-    <Box>
-      <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
-        快速导航
-      </Typography>
-      <Grid container spacing={1.5}>
-        {NAV_ITEMS.map((item) => {
-          const paletteColor = theme.palette[item.color as keyof typeof theme.palette] as {
-            main: string;
-            mainChannel: string;
-          };
-
-          return (
-            <Grid key={item.path} size={{ xs: 4, sm: 3, md: 2, lg: 1.5 }}>
-              <Card
-                sx={{
-                  textAlign: 'center',
-                  border: '1px solid',
-                  borderColor: 'transparent',
-                  boxShadow: 'none',
-                  bgcolor: varAlpha(paletteColor.mainChannel, 0.04),
-                  transition: theme.transitions.create(
-                    ['background-color', 'border-color', 'box-shadow', 'transform'],
-                    { duration: theme.transitions.duration.shorter }
-                  ),
-                  '&:hover': {
-                    borderColor: paletteColor.main,
-                    bgcolor: varAlpha(paletteColor.mainChannel, 0.1),
-                    transform: 'translateY(-2px)',
-                    boxShadow: theme.vars.customShadows.z4,
-                  },
-                }}
-              >
-                <CardActionArea
-                  component={RouterLink}
-                  href={item.path}
-                  aria-label={`前往${item.label}`}
-                  sx={{
-                    py: 2,
-                    px: 1,
-                    '&:focus-visible': {
-                      outline: `2px solid ${theme.palette.primary.main}`,
-                      outlineOffset: -2,
-                    },
-                  }}
-                >
-                  <Iconify
-                    icon={item.icon as any}
-                    width={24}
-                    sx={{
-                      color: paletteColor.main,
-                      mb: 0.75,
-                    }}
-                  />
-                  <Typography
-                    variant="caption"
-                    sx={{ fontWeight: 600, fontSize: 12, display: 'block' }}
-                  >
-                    {item.label}
-                  </Typography>
-                </CardActionArea>
-              </Card>
-            </Grid>
-          );
-        })}
-      </Grid>
-    </Box>
+    <Stack
+      component="nav"
+      aria-label="快速导航"
+      direction="row"
+      alignItems="center"
+      justifyContent="space-between"
+      sx={{ gap: 0.5, py: 0.75, borderBottom: 1, borderColor: 'divider' }}
+    >
+      {NAV_ITEMS.slice(0, VISIBLE_COUNT).map((item) => (
+        <Button
+          key={item.path}
+          component={RouterLink}
+          href={item.path}
+          color="inherit"
+          aria-label={'前往' + item.label}
+          startIcon={<Iconify icon={item.icon} width={18} sx={{ color: 'primary.main' }} />}
+          sx={{ whiteSpace: 'nowrap', minWidth: 0, px: 1 }}
+        >
+          {item.label}
+        </Button>
+      ))}
+      <Button
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchor)}
+        aria-controls={anchor ? 'more-market-links' : undefined}
+        color="inherit"
+        endIcon={<Iconify icon="solar:alt-arrow-down-bold" width={16} />}
+        onClick={(event) => setAnchor(event.currentTarget)}
+      >
+        更多
+      </Button>
+      <Menu
+        id="more-market-links"
+        anchorEl={anchor}
+        open={Boolean(anchor)}
+        onClose={closeMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        {NAV_ITEMS.slice(VISIBLE_COUNT).map((item) => (
+          <MenuItem key={item.path} component={RouterLink} href={item.path} onClick={closeMenu}>
+            <ListItemIcon>
+              <Iconify icon={item.icon} width={18} />
+            </ListItemIcon>
+            {item.label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </Stack>
   );
 }

@@ -1,8 +1,8 @@
-import type { StockSDK, SimpleQuote } from 'stock-sdk';
+import { useState, useEffect } from 'react';
 
-import { useRef, useState, useEffect } from 'react';
+import { getShanghaiMarketTime } from 'src/utils/market-calendar';
 
-import { toSdkCode } from 'src/utils/stock-code';
+import { fetchSimpleQuote } from 'src/api/stock-realtime';
 
 // ----------------------------------------------------------------------
 // 浏览器端实时行情轮询 Hook（best-effort，失败静默降级到快照）
@@ -11,6 +11,10 @@ import { toSdkCode } from 'src/utils/stock-code';
 const REFRESH_MS = 15_000;
 const STALE_MS = 35_000;
 const SESSION_TICK_MS = 5_000;
+const MORNING_OPEN = 9 * 60 + 30;
+const MORNING_CLOSE = 11 * 60 + 30;
+const AFTERNOON_OPEN = 13 * 60;
+const AFTERNOON_CLOSE = 15 * 60;
 
 type MarketSession = 'open' | 'lunch' | 'closed';
 
@@ -33,95 +37,85 @@ export type UseRealtimeQuoteResult = {
   isStale: boolean;
 };
 
-// stock-sdk 单例，避免重复实例化
-let sdkInstance: StockSDK | null = null;
-
-async function fetchSimpleQuote(sdkCode: string): Promise<SimpleQuote | null> {
-  if (!sdkInstance) {
-    const { StockSDK } = await import('stock-sdk');
-    sdkInstance = new StockSDK();
+function getMarketSession(now: number): { session: MarketSession; period: string | null } {
+  const { minutes, tradeDate, isTradingDay } = getShanghaiMarketTime(now);
+  // 尚无对应年度休市表时，工作日仍尝试实时取数，失败回到快照。
+  if (isTradingDay !== false) {
+    if (minutes >= MORNING_OPEN && minutes <= MORNING_CLOSE) {
+      return { session: 'open', period: tradeDate + '-am' };
+    }
+    if (minutes > MORNING_CLOSE && minutes < AFTERNOON_OPEN) {
+      return { session: 'lunch', period: null };
+    }
+    // 头部使用常规交易时段，分时图另包含盘后定价交易。
+    if (minutes >= AFTERNOON_OPEN && minutes <= AFTERNOON_CLOSE) {
+      return { session: 'open', period: tradeDate + '-pm' };
+    }
   }
-  const list = await sdkInstance.getSimpleQuotes([sdkCode]);
-  return list?.[0] ?? null;
+  return { session: 'closed', period: null };
 }
 
-function getMarketSession(now: Date = new Date()): MarketSession {
-  const day = now.getDay();
-  if (day === 0 || day === 6) return 'closed';
-  const mins = now.getHours() * 60 + now.getMinutes();
-  const morningOpen = 9 * 60 + 30;
-  const morningClose = 11 * 60 + 30;
-  const afternoonOpen = 13 * 60;
-  const afternoonClose = 15 * 60;
-  if (
-    (mins >= morningOpen && mins <= morningClose) ||
-    (mins >= afternoonOpen && mins <= afternoonClose)
-  ) {
-    return 'open';
-  }
-  if (mins > morningClose && mins < afternoonOpen) return 'lunch';
-  return 'closed';
-}
+type ReceivedQuote = {
+  tsCode: string;
+  period: string;
+  quote: RealtimeQuote;
+  dataTime: number;
+};
 
 export function useRealtimeQuote(tsCode: string): UseRealtimeQuoteResult {
-  const [quote, setQuote] = useState<RealtimeQuote | null>(null);
-  const [dataTime, setDataTime] = useState<number | null>(null);
-  const [session, setSession] = useState<MarketSession>(() => getMarketSession());
+  const [received, setReceived] = useState<ReceivedQuote | null>(null);
   const [tick, setTick] = useState(() => Date.now());
+  const { session, period } = getMarketSession(tick);
 
-  const dataTimeRef = useRef<number | null>(null);
-  dataTimeRef.current = dataTime;
+  // 即使尚未开盘也要检查时段。后台标签页恢复后先校准时钟。
+  useEffect(() => {
+    const updateClock = () => setTick(Date.now());
+    const timer = setInterval(updateClock, SESSION_TICK_MS);
+    document.addEventListener('visibilitychange', updateClock);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', updateClock);
+    };
+  }, []);
 
   useEffect(() => {
-    setQuote(null);
-    setDataTime(null);
-    dataTimeRef.current = null;
-
-    const sdkCode = toSdkCode(tsCode);
-    const initialSession = getMarketSession();
-    setSession(initialSession);
-
-    if (!sdkCode || initialSession !== 'open') {
-      return undefined;
-    }
+    setReceived(null);
+    if (!tsCode || !period) return undefined;
 
     let cancelled = false;
-
+    let pending = false;
     const load = async () => {
+      if (pending || getMarketSession(Date.now()).period !== period) return;
+      pending = true;
       try {
-        const q = await fetchSimpleQuote(sdkCode);
-        if (cancelled || !q) return;
+        const q = await fetchSimpleQuote(tsCode);
+        const dataTime = Date.now();
+        if (!q || cancelled || getMarketSession(dataTime).period !== period) return;
         if (Number.isFinite(q.price) && q.price > 0) {
-          setQuote({ price: q.price, change: q.change, changePercent: q.changePercent });
-          setDataTime(Date.now());
+          const { price, change, changePercent } = q;
+          setReceived({ tsCode, period, quote: { price, change, changePercent }, dataTime });
         }
       } catch {
-        // 静默降级：保留上次值，由调用方回退到快照
+        // 短暂失败保留最近一次结果，由超时标记提示延迟。
+      } finally {
+        pending = false;
       }
     };
 
     void load();
-
-    const refreshTimer = setInterval(() => {
-      const current = getMarketSession();
-      if (current !== 'open') {
-        setSession(current);
-        return;
-      }
-      void load();
-    }, REFRESH_MS);
-
-    const sessionTimer = setInterval(() => setTick(Date.now()), SESSION_TICK_MS);
-
+    const refreshTimer = setInterval(() => void load(), REFRESH_MS);
     return () => {
       cancelled = true;
       clearInterval(refreshTimer);
-      clearInterval(sessionTimer);
     };
-  }, [tsCode]);
+  }, [period, tsCode]);
 
-  const isLive = quote != null && session === 'open';
-  const isStale = isLive && dataTime != null && tick - dataTime > STALE_MS;
-
-  return { quote, dataTime, session, isLive, isStale };
+  const current = received?.tsCode === tsCode && received.period === period ? received : null;
+  return {
+    quote: current?.quote ?? null,
+    dataTime: current?.dataTime ?? null,
+    session,
+    isLive: current !== null,
+    isStale: current !== null && tick - current.dataTime > STALE_MS,
+  };
 }

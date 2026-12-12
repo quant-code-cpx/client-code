@@ -21,8 +21,8 @@ import FilterListIcon from '@mui/icons-material/FilterList';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
-import { serializeNewsUrlState } from '../news-url-state';
 import { NewsSecurityMultiSelect } from './news-security-multi-select';
+import { buildNewsListRequest, serializeNewsUrlState } from '../news-url-state';
 
 import type {
   NewsScope,
@@ -70,7 +70,11 @@ export function NewsFilterBar({ value, errors, onApply, onClear }: NewsFilterBar
 
   useEffect(() => setDraft(value), [value, valueKey]);
 
+  const validation = buildNewsListRequest(draft);
+  const draftErrors = draft === value ? errors : validation.ok ? {} : validation.errors;
+
   const handleApply = (next: NewsUrlState) => {
+    if (!validation.ok) return;
     onApply(next);
     setDrawerOpen(false);
   };
@@ -126,7 +130,7 @@ export function NewsFilterBar({ value, errors, onApply, onClear }: NewsFilterBar
           <Box sx={{ p: 2, overflowY: 'auto' }}>
             <NewsFilterForm
               draft={draft}
-              errors={errors}
+              errors={draftErrors}
               setDraft={setDraft}
               onApply={handleApply}
               onClear={handleClear}
@@ -142,7 +146,7 @@ export function NewsFilterBar({ value, errors, onApply, onClear }: NewsFilterBar
       <CardContent>
         <NewsFilterForm
           draft={draft}
-          errors={errors}
+          errors={draftErrors}
           setDraft={setDraft}
           onApply={handleApply}
           onClear={handleClear}

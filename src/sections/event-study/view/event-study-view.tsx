@@ -7,10 +7,11 @@ import Box from '@mui/material/Box';
 import Tabs from '@mui/material/Tabs';
 import Alert from '@mui/material/Alert';
 import Skeleton from '@mui/material/Skeleton';
-import Typography from '@mui/material/Typography';
 
 import { getEventTypes } from 'src/api/event-study';
 import { DashboardContent } from 'src/layouts/dashboard';
+
+import { PageHeader } from 'src/components/page-header';
 
 import { OverviewTab } from '../overview-tab';
 import { EventQueryTab } from '../event-query-tab';
@@ -58,9 +59,7 @@ export function EventStudyView() {
 
   return (
     <DashboardContent maxWidth="xl">
-      <Typography variant="h4" sx={{ mb: 3 }}>
-        事件驱动研究
-      </Typography>
+      <PageHeader title="事件驱动研究" sx={{ mb: 3 }} />
 
       {loadError && (
         <Alert severity="error" sx={{ mb: 2 }}>

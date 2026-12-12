@@ -158,6 +158,7 @@ export function useNewsFeed(request: NewsArticleListRequest): UseNewsFeedResult 
 
   const probe = useCallback(async (): Promise<void> => {
     if (
+      refreshingRef.current ||
       itemsRef.current.length === 0 ||
       document.visibilityState !== 'visible' ||
       navigator.onLine === false ||
@@ -217,7 +218,7 @@ export function useNewsFeed(request: NewsArticleListRequest): UseNewsFeedResult 
 
   const loadMore = useCallback(async (): Promise<void> => {
     const cursor = nextCursorRef.current;
-    if (!cursor || loadingMoreRef.current) return;
+    if (!cursor || loadingMoreRef.current || refreshingRef.current) return;
 
     loadingMoreRef.current = true;
     seenCursorsRef.current.add(cursor);
@@ -241,7 +242,18 @@ export function useNewsFeed(request: NewsArticleListRequest): UseNewsFeedResult 
         ...current,
         items,
         status: items.length ? 'ready' : 'empty',
-        nextCursor: nextCursorRef.current,
+        nextCursor: repeatedCursor ? null : responseCursor,
+        // 同一快照内保留各页覆盖风险，刷新时由新首页重置。
+        partial: current.partial || response.partial,
+        warnings: [
+          ...new Map(
+            [...current.warnings, ...response.warnings].map((warning) => [
+              warning.warningId,
+              warning,
+            ])
+          ).values(),
+        ],
+        dataThrough: response.dataThrough ?? null,
         loadingMore: false,
         loadMoreError: repeatedCursor ? new NewsCursorContractError() : null,
       }));

@@ -30,13 +30,20 @@ type Props = {
   signals: TradingSignalItem[];
   /** 关联组合存在则显示 现权重 / 偏离 / 估手数 列 */
   hasPortfolio: boolean;
+  tradeDate: string;
   /** 接收滚动锚点 */
   registerAnchor?: (action: 'BUY' | 'SELL' | 'HOLD', el: HTMLElement | null) => void;
   /** 复制 CSV 委托清单（仅 BUY/SELL 组显示） */
   onCopyOrders?: () => void;
 };
 
-export function SignalDetailPanel({ signals, hasPortfolio, registerAnchor, onCopyOrders }: Props) {
+export function SignalDetailPanel({
+  signals,
+  tradeDate,
+  hasPortfolio,
+  registerAnchor,
+  onCopyOrders,
+}: Props) {
   const buySignals = signals.filter((s) => s.action === 'BUY');
   const sellSignals = signals.filter((s) => s.action === 'SELL');
   const holdSignals = signals.filter((s) => s.action === 'HOLD');
@@ -49,6 +56,7 @@ export function SignalDetailPanel({ signals, hasPortfolio, registerAnchor, onCop
           action="BUY"
           signals={buySignals}
           defaultOpen
+          tradeDate={tradeDate}
           hasPortfolio={hasPortfolio}
           registerAnchor={registerAnchor}
           onCopyOrders={onCopyOrders}
@@ -61,6 +69,7 @@ export function SignalDetailPanel({ signals, hasPortfolio, registerAnchor, onCop
           action="SELL"
           signals={sellSignals}
           defaultOpen
+          tradeDate={tradeDate}
           hasPortfolio={hasPortfolio}
           registerAnchor={registerAnchor}
           onCopyOrders={onCopyOrders}
@@ -73,6 +82,7 @@ export function SignalDetailPanel({ signals, hasPortfolio, registerAnchor, onCop
           action="HOLD"
           signals={holdSignals}
           defaultOpen={false}
+          tradeDate={tradeDate}
           hasPortfolio={hasPortfolio}
           registerAnchor={registerAnchor}
         />
@@ -95,6 +105,7 @@ type SignalGroupProps = {
   signals: TradingSignalItem[];
   defaultOpen: boolean;
   hasPortfolio: boolean;
+  tradeDate: string;
   registerAnchor?: (action: 'BUY' | 'SELL' | 'HOLD', el: HTMLElement | null) => void;
   onCopyOrders?: () => void;
 };
@@ -105,6 +116,7 @@ function SignalGroup({
   signals,
   defaultOpen,
   hasPortfolio,
+  tradeDate,
   registerAnchor,
   onCopyOrders,
 }: SignalGroupProps) {
@@ -216,7 +228,7 @@ function SignalGroup({
       </Box>
 
       <Collapse in={open}>
-        <SignalTable signals={signals} hasPortfolio={hasPortfolio} />
+        <SignalTable signals={signals} tradeDate={tradeDate} hasPortfolio={hasPortfolio} />
       </Collapse>
     </Card>
   );
@@ -227,9 +239,11 @@ function SignalGroup({
 function SignalTable({
   signals,
   hasPortfolio,
+  tradeDate,
 }: {
   signals: TradingSignalItem[];
   hasPortfolio: boolean;
+  tradeDate: string;
 }) {
   return (
     <TableContainer>
@@ -323,10 +337,9 @@ function SignalTable({
                       size="small"
                       className="row-action"
                       aria-label="跳转个股详情"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        window.open(`/stock/${signal.tsCode}`, '_blank');
-                      }}
+                      href={`/stock/detail?code=${encodeURIComponent(signal.tsCode)}&date=${tradeDate}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       sx={{ transition: 'opacity 0.15s' }}
                     >
                       <Iconify icon="solar:arrow-right-bold" width={16} />

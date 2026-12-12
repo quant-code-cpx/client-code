@@ -21,9 +21,12 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import TableContainer from '@mui/material/TableContainer';
 
+import { getAShareReturnTextColor } from 'src/utils/market-color';
+
 import { Iconify } from 'src/components/iconify';
 
-import { toYi, yuanToYi, summarizeSectorStocks } from './utils';
+import { summarizeSectorStocks } from './utils';
+import { signedScatterYi, signedScatterPercent } from './heatmap-scatter-formatters';
 
 // ----------------------------------------------------------------------
 
@@ -60,7 +63,6 @@ export function HeatmapSectorDetailDialog({
 
   if (!sector) return null;
 
-  const netYi = Number.isFinite(sector.netAmount) ? yuanToYi(sector.netAmount) : null;
   const stockSummary = loading || error ? summarizeSectorStocks([]) : summarizeSectorStocks(stocks);
 
   const sortedStocks = [...stocks]
@@ -73,10 +75,6 @@ export function HeatmapSectorDetailDialog({
   const sortedFlows = [...stockFlows]
     .sort((a, b) => b.mainNetInflow - a.mainNetInflow)
     .slice(0, 30);
-
-  const pctColor = (v: number | null) =>
-    v == null ? 'text.secondary' : v >= 0 ? 'error.main' : 'success.main';
-  const fmtPct = (v: number | null) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`);
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
@@ -94,13 +92,13 @@ export function HeatmapSectorDetailDialog({
         >
           <StatCard
             label="涨跌幅"
-            value={fmtPct(sector.pctChange)}
-            color={pctColor(sector.pctChange)}
+            value={signedScatterPercent(sector.pctChange)}
+            color={getAShareReturnTextColor(sector.pctChange)}
           />
           <StatCard
             label="净流入"
-            value={netYi == null ? '—' : `${netYi >= 0 ? '+' : ''}${netYi.toFixed(2)}亿`}
-            color={netYi == null ? 'text.secondary' : netYi >= 0 ? 'error.main' : 'success.main'}
+            value={signedScatterYi(sector.netAmount)}
+            color={getAShareReturnTextColor(sector.netAmount)}
           />
           <StatCard
             label="成交额"
@@ -149,11 +147,14 @@ export function HeatmapSectorDetailDialog({
                   <TableRow key={s.tsCode}>
                     <TableCell>{s.name ?? s.tsCode}</TableCell>
                     <TableCell sx={{ color: 'text.secondary', fontSize: 12 }}>{s.tsCode}</TableCell>
-                    <TableCell align="right" sx={{ color: pctColor(s.pctChg), fontWeight: 600 }}>
-                      {fmtPct(s.pctChg)}
+                    <TableCell
+                      align="right"
+                      sx={{ color: getAShareReturnTextColor(s.pctChg), fontWeight: 600 }}
+                    >
+                      {signedScatterPercent(s.pctChg)}
                     </TableCell>
                     <TableCell align="right">
-                      {s.amount == null ? '—' : toYi(s.amount / 10)}
+                      {s.amount == null ? '—' : (s.amount / 100_000).toFixed(2)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -188,19 +189,17 @@ export function HeatmapSectorDetailDialog({
                     <TableCell
                       align="right"
                       sx={{
-                        color:
-                          s.mainNetInflow == null
-                            ? 'text.secondary'
-                            : s.mainNetInflow >= 0
-                              ? 'error.main'
-                              : 'success.main',
+                        color: getAShareReturnTextColor(s.mainNetInflow),
                         fontWeight: 600,
                       }}
                     >
                       {s.mainNetInflow == null ? '—' : s.mainNetInflow.toFixed(0)}
                     </TableCell>
-                    <TableCell align="right" sx={{ color: pctColor(s.pctChg), fontWeight: 600 }}>
-                      {fmtPct(s.pctChg)}
+                    <TableCell
+                      align="right"
+                      sx={{ color: getAShareReturnTextColor(s.pctChg), fontWeight: 600 }}
+                    >
+                      {signedScatterPercent(s.pctChg)}
                     </TableCell>
                   </TableRow>
                 ))}

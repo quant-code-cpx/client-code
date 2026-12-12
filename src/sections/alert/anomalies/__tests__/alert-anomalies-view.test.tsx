@@ -126,7 +126,10 @@ describe('AlertAnomaliesView', () => {
   it('展示 loading 后的正常统计、null 名称、日期与核心行操作', async () => {
     let resolveList!: (value: AnomalyListResponse) => void;
     vi.mocked(alertApi.getAnomalies).mockImplementationOnce(
-      () => new Promise((resolve) => { resolveList = resolve; })
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve;
+        })
     );
     const { container, user } = renderView();
     const writeTextSpy = vi.spyOn(navigator.clipboard, 'writeText');
@@ -144,7 +147,8 @@ describe('AlertAnomaliesView', () => {
     expect(screen.getByText('2026-08-12')).toBeInTheDocument();
 
     const dataRow = screen.getByRole('link', { name: '000001.SZ' }).closest('tr')!;
-    await user.click(within(dataRow).getByRole('checkbox'));
+    expect(screen.getByRole('checkbox', { name: '全选当前页异动' })).toBeInTheDocument();
+    await user.click(within(dataRow).getByRole('checkbox', { name: /选择异动 000001.SZ/ }));
     expect(screen.getByText('已选 1 只股票')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '复制代码' }));
     expect(writeTextSpy).toHaveBeenCalledWith('000001.SZ');
@@ -163,6 +167,21 @@ describe('AlertAnomaliesView', () => {
     expect(await screen.findByText('所选交易日暂无异动')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '切到最新交易日' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: '立即扫描' }).length).toBeGreaterThan(0);
+  });
+
+  it('管理员从无数据状态触发一次扫描，完成后重新获取列表', async () => {
+    vi.mocked(alertApi.getAnomalies).mockResolvedValueOnce({
+      ...normalResponse,
+      total: 0,
+      items: [],
+      stats: undefined,
+    });
+    const { user } = renderView('/alert/anomalies?tradeDate=2026-08-12');
+    await screen.findByText('所选交易日暂无异动');
+    await user.click(screen.getAllByRole('button', { name: '立即扫描' })[1]);
+    expect(alertApi.scanAnomalies).toHaveBeenCalledTimes(1);
+    expect(alertApi.scanAnomalies).toHaveBeenCalledWith({ tradeDate: '20260812' });
+    await waitFor(() => expect(alertApi.getAnomalies).toHaveBeenCalledTimes(2));
   });
 
   it('筛选空态可清空条件并恢复默认 API Body', async () => {
@@ -192,6 +211,36 @@ describe('AlertAnomaliesView', () => {
         },
         expect.any(AbortSignal)
       );
+    });
+  });
+
+  it('按异动股票去重检查 50 只上限，超额时保留复制能力', async () => {
+    const items = Array.from({ length: 51 }, (_, i) => ({
+      ...anomaly,
+      id: i + 1,
+      tsCode: `600${String(i).padStart(3, '0')}.SH`,
+    }));
+    items.push({ ...items[0], id: 52, anomalyType: 'LARGE_NET_INFLOW' });
+    vi.mocked(alertApi.getAnomalies).mockResolvedValueOnce({
+      ...normalResponse,
+      total: 52,
+      pageSize: 100,
+      items,
+    });
+    const { user } = renderView('/alert/anomalies?pageSize=100');
+    await screen.findByRole('link', { name: '600050.SH' });
+    await user.click(screen.getByRole('checkbox', { name: '全选当前页异动' }));
+    expect(screen.getByText('已选 51 只股票')).toBeInTheDocument();
+    expect(screen.getByText('加入自选股')).toBeDisabled();
+    expect(screen.getByText('复制代码')).toBeEnabled();
+    expect(getWatchlists).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('checkbox', { name: /选择异动 600050.SH/ }));
+    await user.click(screen.getByText('加入自选股'));
+    await screen.findByText('默认组（默认） · 2 只');
+    await user.click(screen.getByText('确认加入'));
+    expect(batchAddStocks).toHaveBeenCalledWith({
+      watchlistId: 7,
+      stocks: items.slice(0, 50).map(({ tsCode }) => ({ tsCode })),
     });
   });
 

@@ -87,16 +87,13 @@ export function ConversationModelControl({
   }, [defaultModel, draftModel, open]);
 
   const selectedModel = models.find((model) => model.model === draftModel);
-  const configuredModel = models.find(
-    (model) => model.model === (preferredModel ?? defaultModel)
-  );
+  const configuredModel = models.find((model) => model.model === (preferredModel ?? defaultModel));
   const selectableReasoningEfforts = selectedModel?.capabilities.includes('REASONING_EFFORT')
     ? selectedModel.reasoningEfforts
     : [];
   const selectedEffort = findSupportedEffort(selectedModel, draftReasoningEffort);
   const valid = selectedModel?.status === 'AVAILABLE';
-  const buttonLabel =
-    configuredModel?.displayName ?? preferredModel ?? defaultModel ?? '选择模型';
+  const buttonLabel = configuredModel?.displayName ?? preferredModel ?? defaultModel ?? '选择模型';
   const triggerLabel = reasoningEffort
     ? `${buttonLabel} · ${formatReasoningEffort(reasoningEffort)}`
     : buttonLabel;
@@ -221,7 +218,9 @@ export function ConversationModelControl({
                     >
                       <ListItemText
                         primary={model.displayName}
-                        secondary={model.status === 'AVAILABLE' ? model.provider : model.reason ?? '不可用'}
+                        secondary={
+                          model.status === 'AVAILABLE' ? model.provider : (model.reason ?? '不可用')
+                        }
                         slotProps={{ secondary: { sx: { fontSize: 12 } } }}
                       />
                     </MenuItem>

@@ -1,5 +1,5 @@
-import { useState, useCallback } from 'react';
 import { varAlpha } from 'minimal-shared/utils';
+import { useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Grid from '@mui/material/Grid';
@@ -18,6 +18,7 @@ import { usePermission } from 'src/permission/use-permission';
 
 import { Iconify } from 'src/components/iconify';
 
+import { marketSession } from '../market-session';
 import { DashboardQuickNav } from '../dashboard-quick-nav';
 import { DashboardSectorWind } from '../dashboard-sector-wind';
 import { DashboardMarketPulse } from '../dashboard-market-pulse';
@@ -39,51 +40,24 @@ function getGreeting(): string {
   return '晚上好';
 }
 
-// Known A-share market closure dates for 2026.
-// Update annually or replace with a /api/trading-calendar fetch.
-const MARKET_HOLIDAYS_2026 = new Set([
-  '20260101', // 元旦
-  '20260216',
-  '20260217',
-  '20260218',
-  '20260219',
-  '20260220',
-  '20260223', // 春节
-  '20260406', // 清明
-  '20260501',
-  '20260502',
-  '20260504',
-  '20260505', // 劳动节
-  '20260619', // 端午
-  '20260924',
-  '20260925', // 中秋
-  '20261001',
-  '20261002',
-  '20261003',
-  '20261006',
-  '20261007',
-  '20261008', // 国庆
-]);
-
-function isMarketOpen(): boolean {
-  const now = new Date();
-  const day = now.getDay();
-  if (day === 0 || day === 6) return false;
-
-  const y = now.getFullYear();
-  const mo = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const dateStr = `${y}${mo}${d}`;
-  const holidays = y === 2026 ? MARKET_HOLIDAYS_2026 : new Set<string>();
-  if (holidays.has(dateStr)) return false;
-
-  const h = now.getHours();
-  const m = now.getMinutes();
-  const mins = h * 60 + m;
-  return (mins >= 555 && mins <= 690) || (mins >= 780 && mins <= 900); // 9:15-11:30 || 13:00-15:00
+function useMarketClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      setNow(new Date());
+      timer = setTimeout(refresh, 60000 - (Date.now() % 60000));
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+  return now;
 }
-
-// ----------------------------------------------------------------------
 
 export function OverviewDashboardView() {
   const theme = useTheme();
@@ -102,7 +76,8 @@ export function OverviewDashboardView() {
   }, []);
 
   const displayName = userProfile?.nickname || userProfile?.account || '';
-  const marketOpen = isMarketOpen();
+  const now = useMarketClock();
+  const marketOpen = marketSession(now);
 
   return (
     <DashboardContent maxWidth="xl">
@@ -114,11 +89,11 @@ export function OverviewDashboardView() {
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: 2,
-          mb: 3,
+          mb: 1.5,
         }}
       >
         <Box>
-          <Typography variant="h4" sx={{ fontWeight: 800 }}>
+          <Typography component="h1" variant="h4" sx={{ fontWeight: 800 }}>
             {getGreeting()}
             {displayName ? `，${displayName}` : ''}
           </Typography>
@@ -149,8 +124,8 @@ export function OverviewDashboardView() {
                       '0%': {
                         boxShadow: `0 0 0 0 ${varAlpha(theme.vars.palette.success.mainChannel, 0.4)}`,
                       },
-                      '70%': { boxShadow: '0 0 0 6px rgba(0,0,0,0)' },
-                      '100%': { boxShadow: '0 0 0 0 rgba(0,0,0,0)' },
+                      '70%': { boxShadow: '0 0 0 6px transparent' },
+                      '100%': { boxShadow: '0 0 0 0 transparent' },
                     },
                   }),
                 }}
@@ -160,10 +135,10 @@ export function OverviewDashboardView() {
                 sx={{
                   fontWeight: 600,
                   fontSize: 12,
-                  color: marketOpen ? 'success.main' : 'text.disabled',
+                  color: marketOpen ? 'success.main' : 'text.secondary',
                 }}
               >
-                {marketOpen ? '交易中' : '已收盘'}
+                {marketOpen == null ? '交易日历待更新' : marketOpen ? '交易中' : '已收盘'}
               </Typography>
             </Box>
 
@@ -189,14 +164,9 @@ export function OverviewDashboardView() {
       </Box>
 
       <Box>
-        {/* ═══ Row 0: Quick Navigation Grid ═══ */}
-        <Box sx={{ mb: 3 }}>
+        <DashboardMarketPulse refreshKey={refreshKey} />
+        <Box sx={{ mb: 2, mt: 0.5 }}>
           <DashboardQuickNav />
-        </Box>
-
-        {/* ═══ Row 1: Market Pulse — Compact Index Ticker ═══ */}
-        <Box sx={{ mb: 3 }}>
-          <DashboardMarketPulse refreshKey={refreshKey} />
         </Box>
 
         {/* ═══ Row 2: Three Intelligence Cards ═══ */}
@@ -225,7 +195,7 @@ export function OverviewDashboardView() {
           </Grid>
         </Grid>
 
-        {/* ═══ Row 4: News Highlights ═══ */}
+        {/* 此区只展示新闻。组合、近期回测和报告卡片保留独立实现，不在首页发起请求。 */}
         <Box sx={{ mb: 3 }}>
           <DashboardNewsHighlights refreshKey={refreshKey} />
         </Box>

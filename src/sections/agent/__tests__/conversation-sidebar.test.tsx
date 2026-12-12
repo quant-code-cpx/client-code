@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { screen } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
@@ -56,6 +57,44 @@ describe('ConversationSidebar', () => {
 
     await user.click(screen.getByRole('option', { name: /沪深 300 复盘/ }));
     expect(onSelect).toHaveBeenCalledWith('cm_2');
+  });
+
+  it('关键词只匹配已加载范围时仍能翻页，分页异常保留搜索和重试', async () => {
+    const onLoadMore = vi.fn();
+    const onRetry = vi.fn();
+    function Sidebar() {
+      const [error, setError] = useState<string | null>(null);
+      return (
+        <ConversationSidebar
+          totalItemCount={30}
+          visibleItemCount={0}
+          query="贵州茅台"
+          status={error ? 'error' : 'ready'}
+          error={error}
+          hasMore
+          loadingMore={false}
+          mobileOpen={false}
+          mobile={false}
+          onClose={vi.fn()}
+          onNew={vi.fn()}
+          onQueryChange={vi.fn()}
+          onRetry={onRetry}
+          onLoadMore={() => {
+            onLoadMore();
+            setError('会话加载失败');
+          }}
+        />
+      );
+    }
+    const { user } = renderWithProviders(<Sidebar />);
+    expect(screen.getByText('仅搜索已加载的 30 条会话')).toBeVisible();
+    expect(screen.queryByText('没有匹配会话')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '加载更多' }));
+    expect(onLoadMore).toHaveBeenCalledOnce();
+    expect(screen.getByRole('textbox', { name: '搜索会话' })).toHaveValue('贵州茅台');
+    expect(screen.getByRole('alert')).toHaveTextContent('会话加载失败');
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it('会话列表失败时显示紧凑错误态并提供重试', async () => {

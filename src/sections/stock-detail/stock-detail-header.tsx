@@ -9,8 +9,8 @@ import Skeleton from '@mui/material/Skeleton';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 
-import { fDate } from 'src/utils/format-time';
 import * as numberFormat from 'src/utils/format-number';
+import { fmtTradeDate, isSameTradeDate } from 'src/utils/format-time';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -39,10 +39,6 @@ function StatItem({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatDateValue(value: string | null | undefined) {
-  return value ? fDate(value, 'YYYY-MM-DD') : '-';
-}
-
 function formatShareWan(value: number | null | undefined) {
   return value != null
     ? numberFormat.fWanYuan(value, 2).replace(/万$|亿$/, (unit) => `${unit}股`)
@@ -65,7 +61,7 @@ export function StockDetailHeader({ tsCode, overview, loading }: Props) {
   const navigate = useNavigate();
 
   const basic = overview?.basic;
-  const quote = overview?.latestQuote;
+  const quote = overview?.quoteStatus === 'MISSING' ? null : overview?.latestQuote;
   const valuation = overview?.latestValuation;
 
   const name = basic?.name ?? '-';
@@ -95,7 +91,8 @@ export function StockDetailHeader({ tsCode, overview, loading }: Props) {
   const vol = quote?.vol;
   const amount = quote?.amount;
   const change = quote?.change;
-  const tradeDate = quote?.tradeDate ?? valuation?.tradeDate ?? basic?.listDate ?? null;
+  const tradeDate =
+    overview?.quoteStatus === 'MISSING' ? null : (overview?.latestTradeDate ?? quote?.tradeDate);
 
   const turnoverRate = valuation?.turnoverRate;
   const turnoverRateF = valuation?.turnoverRateF;
@@ -110,7 +107,9 @@ export function StockDetailHeader({ tsCode, overview, loading }: Props) {
   const freeShare = valuation?.freeShare;
   const totalMv = valuation?.totalMv;
   const circMv = valuation?.circMv;
-  const limitStatus = mapLimitStatus(valuation?.limitStatus);
+  const limitStatus = isSameTradeDate(valuation?.tradeDate, tradeDate)
+    ? mapLimitStatus(valuation?.limitStatus)
+    : null;
 
   if (loading) {
     return (
@@ -145,32 +144,20 @@ export function StockDetailHeader({ tsCode, overview, loading }: Props) {
             <Iconify icon="eva:arrow-back-fill" width={22} />
           </IconButton>
         </Tooltip>
-        <Typography variant="h4">{name}</Typography>
+        <Typography component="h1" variant="h4">
+          {name}
+        </Typography>
         <Typography variant="body1" sx={{ color: 'text.secondary' }}>
           {tsCode}
         </Typography>
         {exchange && (
-          <Chip
-            label={exchange}
-            size="small"
-            variant="outlined"
-            sx={{ fontSize: 12 }}
-          />
+          <Chip label={exchange} size="small" variant="outlined" sx={{ fontSize: 12 }} />
         )}
-        {market && (
-          <Chip label={market} size="small" variant="outlined" sx={{ fontSize: 12 }} />
-        )}
+        {market && <Chip label={market} size="small" variant="outlined" sx={{ fontSize: 12 }} />}
         {industry && (
-          <Chip
-            label={industry}
-            size="small"
-            variant="outlined"
-            sx={{ fontSize: 12 }}
-          />
+          <Chip label={industry} size="small" variant="outlined" sx={{ fontSize: 12 }} />
         )}
-        {area && (
-          <Chip label={area} size="small" variant="outlined" sx={{ fontSize: 12 }} />
-        )}
+        {area && <Chip label={area} size="small" variant="outlined" sx={{ fontSize: 12 }} />}
         {listStatus && (
           <Chip label={listStatus} size="small" color="default" sx={{ fontSize: 12 }} />
         )}
@@ -185,13 +172,15 @@ export function StockDetailHeader({ tsCode, overview, loading }: Props) {
       <RealtimeQuoteBadge
         tsCode={tsCode}
         snapshotPrice={close}
+        snapshotStatus={overview?.quoteStatus}
         snapshotPctChg={pctChg}
         snapshotChange={change}
         limitStatus={limitStatus}
       />
 
       <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mb: 2 }}>
-        最新交易日：{formatDateValue(tradeDate)} / 上市日期：{formatDateValue(basic?.listDate)}
+        最新交易日：{fmtTradeDate(tradeDate)} / 估值日期：{fmtTradeDate(valuation?.tradeDate)} /
+        上市日期：{fmtTradeDate(basic?.listDate)}
       </Typography>
 
       {/* 基础信息：行情 + 估值股本 */}
@@ -206,10 +195,7 @@ export function StockDetailHeader({ tsCode, overview, loading }: Props) {
             <StatItem label="最高" value={numberFormat.fNumber(high)} />
             <StatItem label="最低" value={numberFormat.fNumber(low)} />
             <StatItem label="成交量" value={numberFormat.fWanYi(vol, '手')} />
-            <StatItem
-              label="成交额"
-              value={numberFormat.fWanYuan(amount != null ? amount / 10 : null)}
-            />
+            <StatItem label="成交额" value={numberFormat.fQianYuan(amount)} />
             <StatItem label="换手率" value={numberFormat.fRatePercent(turnoverRate)} />
             <StatItem label="自由流通换手" value={numberFormat.fRatePercent(turnoverRateF)} />
             <StatItem label="量比" value={numberFormat.fNumber(volumeRatio)} />

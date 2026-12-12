@@ -1,26 +1,23 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from 'react';
-import type * as ReactRouterModule from 'react-router';
 import type { WalkForwardRunSummary } from 'src/api/backtest';
 
 import { vi } from 'vitest';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { act, screen, within, waitFor } from '@testing-library/react';
 
+import { deferred } from 'src/test/deferred';
 import { renderWithProviders } from 'src/test/test-utils';
 import { listWalkForwardRuns, deleteWalkForwardRun } from 'src/api/backtest';
 
 import { WalkForwardListView } from '../view/walk-forward-list-view';
+import { WalkForwardListSummary } from '../walk-forward-list-summary';
 
 vi.mock('src/api/backtest', () => ({
   listWalkForwardRuns: vi.fn(),
   deleteWalkForwardRun: vi.fn(),
 }));
-vi.mock('react-router-dom', async () => {
-  const router = await vi.importActual<typeof ReactRouterModule>('react-router');
-  return { useSearchParams: router.useSearchParams };
-});
 vi.mock('src/components/iconify', () => ({ Iconify: () => null }));
 vi.mock('src/components/scrollbar', () => ({
   Scrollbar: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -28,7 +25,21 @@ vi.mock('src/components/scrollbar', () => ({
 
 function LocationProbe() {
   const location = useLocation();
-  return <output aria-label="当前位置">{location.pathname}{location.search}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => navigate(-1)}>
+        后退
+      </button>
+      <button type="button" onClick={() => navigate(1)}>
+        前进
+      </button>
+      <output aria-label="当前位置">
+        {location.pathname}
+        {location.search}
+      </output>
+    </>
+  );
 }
 
 const runningRow: WalkForwardRunSummary = {
@@ -80,6 +91,58 @@ function response(items: WalkForwardRunSummary[] = [runningRow, completedRow]) {
   };
 }
 
+describe('WalkForwardListSummary', () => {
+  const failed = {
+    ...completedRow,
+    status: 'FAILED',
+    completedAt: '2026-07-08T12:00:00Z',
+    oosSharpeRatio: 9,
+  };
+  const cancelled = {
+    ...completedRow,
+    status: 'CANCELLED',
+    completedAt: '2026-07-09T12:00:00Z',
+    oosSharpeRatio: 8,
+  };
+  const success = { ...completedRow, completedAt: '2026-07-02T16:00:00.000Z', oosSharpeRatio: 0 };
+
+  it('列表缺少聚合时只统计本页成功任务，完成时间按上海跨日换算并保留零夏普', () => {
+    renderWithProviders(
+      <WalkForwardListSummary
+        loading={false}
+        total={25}
+        rows={[runningRow, cancelled, failed, success, { ...completedRow, completedAt: 'invalid' }]}
+      />
+    );
+    expect(screen.getByText('任务总数').nextElementSibling).toHaveTextContent('25');
+    expect(screen.getByText('当前页正在运行的任务')).toBeVisible();
+    expect(screen.getByText('平均 OOS 夏普').nextElementSibling).toHaveTextContent('0.00');
+    expect(screen.getByText('最近完成').nextElementSibling).toHaveTextContent('2026-07-03');
+    expect(screen.getByText('当前页最近成功完成日期（北京时间）')).toBeVisible();
+  });
+
+  it('本页只有失败、取消和运行中任务时，完成时间和平均夏普均为空', () => {
+    renderWithProviders(
+      <WalkForwardListSummary loading={false} total={3} rows={[runningRow, cancelled, failed]} />
+    );
+    expect(screen.getByText('最近完成').nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText('平均 OOS 夏普').nextElementSibling).toHaveTextContent('—');
+  });
+
+  it('已有聚合的明确空值不替换为本页数据', () => {
+    renderWithProviders(
+      <WalkForwardListSummary
+        loading={false}
+        total={25}
+        rows={[success]}
+        aggregates={{ total: 25, running: 0, lastCompletedAt: null, avgOosSharpe: null }}
+      />
+    );
+    expect(screen.getByText('最近完成').nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText('平均 OOS 夏普').nextElementSibling).toHaveTextContent('—');
+  });
+});
+
 describe('WalkForwardListView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -89,9 +152,7 @@ describe('WalkForwardListView', () => {
 
   it('从 URL 解析筛选与分页 Body，表格列语义对齐且紧凑日期已格式化', async () => {
     const timerToken = {} as NodeJS.Timeout;
-    const setIntervalSpy = vi
-      .spyOn(window, 'setInterval')
-      .mockImplementation(() => timerToken);
+    const setIntervalSpy = vi.spyOn(window, 'setInterval').mockImplementation(() => timerToken);
     const { user } = renderWithProviders(
       <>
         <WalkForwardListView />
@@ -105,15 +166,19 @@ describe('WalkForwardListView', () => {
     );
 
     expect(await screen.findByText('因子 WF')).toBeInTheDocument();
-    expect(listWalkForwardRuns).toHaveBeenNthCalledWith(1, {
-      page: 2,
-      pageSize: 10,
-      q: 'alpha',
-      statuses: ['RUNNING', 'FAILED'],
-      strategyTypes: ['FACTOR_RANKING'],
-      sortBy: 'oosSharpeRatio',
-      sortDir: 'asc',
-    });
+    expect(listWalkForwardRuns).toHaveBeenNthCalledWith(
+      1,
+      {
+        page: 2,
+        pageSize: 10,
+        q: 'alpha',
+        statuses: ['RUNNING', 'FAILED'],
+        strategyTypes: ['FACTOR_RANKING'],
+        sortBy: 'oosSharpeRatio',
+        sortDir: 'asc',
+      },
+      expect.any(AbortSignal)
+    );
     expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 10000);
     expect(screen.getByText('平均 OOS 夏普').nextElementSibling).toHaveTextContent('1.23');
     expect(screen.getByText('最近完成').nextElementSibling).toHaveTextContent('2026-07-02');
@@ -147,19 +212,22 @@ describe('WalkForwardListView', () => {
     await user.type(screen.getByRole('textbox', { name: '搜索任务' }), '  beta  ');
     await waitFor(() =>
       expect(listWalkForwardRuns).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 1, pageSize: 10, q: 'beta' })
+        expect.objectContaining({ page: 1, pageSize: 10, q: 'beta' }),
+        expect.any(AbortSignal)
       )
     );
     await user.click(screen.getByRole('button', { name: '降序' }));
     await waitFor(() =>
       expect(listWalkForwardRuns).toHaveBeenLastCalledWith(
-        expect.objectContaining({ sortDir: 'asc' })
+        expect.objectContaining({ sortDir: 'asc' }),
+        expect.any(AbortSignal)
       )
     );
-    await user.click(screen.getByRole('button', { name: /next page/i }));
+    await user.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() =>
       expect(listWalkForwardRuns).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 2, pageSize: 10 })
+        expect.objectContaining({ page: 2, pageSize: 10 }),
+        expect.any(AbortSignal)
       )
     );
     await user.click(screen.getByRole('button', { name: '重置' }));
@@ -172,6 +240,135 @@ describe('WalkForwardListView', () => {
     expect(screen.getByRole('status', { name: '当前位置' })).toHaveTextContent(
       '/backtest/walk-forward/create'
     );
+  });
+
+  it('旧页删除回执到达时以当前筛选和页码刷新，忽略更早的响应', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const deletion = deferred<Awaited<ReturnType<typeof deleteWalkForwardRun>>>();
+    const slow = deferred<ReturnType<typeof response>>();
+    vi.mocked(deleteWalkForwardRun).mockReturnValueOnce(deletion.promise);
+    vi.mocked(listWalkForwardRuns)
+      .mockResolvedValueOnce(response())
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce(response([{ ...completedRow, name: '第二页最新任务' }]));
+    const { user } = renderWithProviders(<WalkForwardListView />, {
+      initialEntries: ['/backtest/walk-forward?page=1&pageSize=10&q=Alpha'],
+    });
+    await user.click(await screen.findByRole('button', { name: '更多操作：因子 WF' }));
+    await user.click(screen.getByRole('menuitem', { name: '删除任务' }));
+    await user.click(screen.getByRole('button', { name: '下一页' }));
+    await act(async () => deletion.resolve({ wfRunId: runningRow.wfRunId }));
+    expect(await screen.findByText('第二页最新任务')).toBeVisible();
+    expect(vi.mocked(listWalkForwardRuns).mock.calls.map(([query]) => query.page)).toEqual([
+      1, 2, 2,
+    ]);
+    expect(vi.mocked(listWalkForwardRuns).mock.lastCall?.[0]).toMatchObject({
+      q: 'Alpha',
+      pageSize: 10,
+    });
+    expect(vi.mocked(listWalkForwardRuns).mock.calls[1][1]?.aborted).toBe(true);
+    await act(async () => slow.resolve(response()));
+    expect(screen.queryByText('因子 WF')).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it('删除末页唯一任务后自动回到有效页并同步 URL', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(listWalkForwardRuns)
+      .mockResolvedValueOnce({ ...response([runningRow]), total: 11 })
+      .mockResolvedValueOnce({ ...response([]), total: 10 })
+      .mockResolvedValueOnce({
+        ...response([{ ...completedRow, name: '第一页任务' }]),
+        page: 1,
+        total: 10,
+      });
+    const { user } = renderWithProviders(
+      <>
+        <WalkForwardListView />
+        <LocationProbe />
+      </>,
+      {
+        initialEntries: ['/backtest/walk-forward?page=2&pageSize=10'],
+      }
+    );
+    await user.click(await screen.findByRole('button', { name: '更多操作：因子 WF' }));
+    await user.click(screen.getByRole('menuitem', { name: '删除任务' }));
+    expect(await screen.findByText('第一页任务')).toBeVisible();
+    expect(vi.mocked(listWalkForwardRuns).mock.calls.map(([query]) => query.page)).toEqual([
+      2, 2, 1,
+    ]);
+    expect(screen.getByRole('status', { name: '当前位置' })).toHaveTextContent(
+      '?page=1&pageSize=10'
+    );
+    confirm.mockRestore();
+  });
+
+  it('前进和后退时放弃未提交输入，并从 URL 同步关键词、页长和排序', async () => {
+    const { user } = renderWithProviders(
+      <>
+        <WalkForwardListView />
+        <LocationProbe />
+      </>,
+      {
+        initialEntries: [
+          '/backtest/walk-forward?q=Old+Name&pageSize=10&sortBy=oosSharpeRatio',
+          '/backtest/walk-forward?q=New+Name&pageSize=50',
+        ],
+      }
+    );
+    const field = screen.getByRole('textbox', { name: '搜索任务' });
+    await user.type(field, ' 未提交');
+    await user.click(screen.getByRole('button', { name: '后退' }));
+    await waitFor(() => expect(field).toHaveValue('Old Name'));
+    expect(vi.mocked(listWalkForwardRuns).mock.lastCall?.[0]).toMatchObject({
+      q: 'Old Name',
+      pageSize: 10,
+      sortBy: 'oosSharpeRatio',
+    });
+    await user.click(screen.getByRole('button', { name: '前进' }));
+    await waitFor(() => expect(field).toHaveValue('New Name'));
+    expect(vi.mocked(listWalkForwardRuns).mock.lastCall?.[0]).toMatchObject({
+      q: 'New Name',
+      pageSize: 50,
+      sortBy: 'createdAt',
+    });
+  });
+
+  it('忽略非法 URL 的页码、页长和枚举，逐字输入与粘贴多词搜索一致', async () => {
+    const { user } = renderWithProviders(
+      <>
+        <WalkForwardListView />
+        <LocationProbe />
+      </>,
+      {
+        initialEntries: [
+          '/backtest/walk-forward?page=0.5&pageSize=99&statuses=PARTIAL,BAD,RUNNING&strategyTypes=unknown&sortBy=oops&sortDir=bad',
+        ],
+      }
+    );
+    await screen.findByText('因子 WF');
+    expect(vi.mocked(listWalkForwardRuns).mock.lastCall?.[0]).toMatchObject({
+      page: 1,
+      pageSize: 20,
+      statuses: ['RUNNING'],
+      strategyTypes: [],
+      sortBy: 'createdAt',
+      sortDir: 'desc',
+    });
+    const field = screen.getByRole('textbox', { name: '搜索任务' });
+    await user.type(field, 'Alpha Beta');
+    await waitFor(() =>
+      expect(vi.mocked(listWalkForwardRuns).mock.lastCall?.[0]?.q).toBe('Alpha Beta')
+    );
+    expect(screen.getByRole('status', { name: '当前位置' })).toHaveTextContent('q=Alpha+Beta');
+    await user.click(screen.getByRole('button', { name: '重置' }));
+    expect(field).toHaveValue('');
+    await user.click(field);
+    await user.paste('Alpha Beta');
+    await waitFor(() =>
+      expect(vi.mocked(listWalkForwardRuns).mock.lastCall?.[0]?.q).toBe('Alpha Beta')
+    );
+    expect(field).toHaveValue('Alpha Beta');
   });
 
   it('删除要求确认，成功刷新；失败与非 Error 均展示可关闭原因', async () => {

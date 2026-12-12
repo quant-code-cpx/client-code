@@ -16,7 +16,7 @@ import Typography from '@mui/material/Typography';
 
 import { usePermission } from 'src/permission';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { useSyncNotification } from 'src/contexts/sync-notification-context';
+import { useSyncConnection } from 'src/contexts/sync-notification-context';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -80,7 +80,7 @@ export function TushareSyncView() {
   const isAdmin = hasMinRole('ADMIN');
   const isSuperAdmin = hasMinRole('SUPER_ADMIN');
   const isReadOnly = !isSuperAdmin;
-  const { socketStatus, reconnect } = useSyncNotification();
+  const { socketStatus, reconnect } = useSyncConnection();
 
   const [currentTab, setCurrentTab] = useState<WorkspaceTab>(getInitialWorkspaceTab);
   const [visitedTabs, setVisitedTabs] = useState<WorkspaceTab[]>(() => [currentTab]);
@@ -165,7 +165,7 @@ export function TushareSyncView() {
         }}
       >
         <Box sx={{ flexGrow: 1 }}>
-          <Typography component="h5" variant="h4" sx={{ mb: 0.25 }}>
+          <Typography component="h1" variant="h4" sx={{ mb: 0.25 }}>
             数据运维
           </Typography>
           <Typography variant="body2" color="text.secondary">
@@ -196,11 +196,7 @@ export function TushareSyncView() {
               </Button>
             </span>
           </Tooltip>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => setAuditOpen(true)}
-          >
+          <Button size="small" variant="outlined" onClick={() => setAuditOpen(true)}>
             审计
           </Button>
           <Button

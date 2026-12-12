@@ -58,7 +58,7 @@ export function HistoryDrawer({ open, onClose, items, onRestore, onClear, onRemo
       </Stack>
       <Box sx={{ px: 2, pb: 2 }}>
         <Typography variant="caption" color="text.secondary">
-          仅本浏览器内最近 10 次（待 BE-6 上线后切换为账号级历史）
+          仅保留当前账号在本浏览器中最近 10 次运行记录
         </Typography>
       </Box>
 

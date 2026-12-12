@@ -141,7 +141,7 @@ describe('HeatmapTreemapChart', () => {
     expect(flattened(chartProps().series)[0].x).toBe('股票0');
     expect(chartProps().series.map((group) => group.name)).toContain('其他');
     expect(chartProps().options.dataLabels.formatter('000001.SZ')).toEqual(['000001.SZ', '—']);
-    expect(screen.getByText('涨停 3')).toBeInTheDocument();
+    expect(screen.getByText('涨幅≥9.9% 3')).toBeInTheDocument();
     expect(screen.getByText('缺失 1')).toBeInTheDocument();
 
     const fallbackGroupIndex = chartProps().series.findIndex((group) => group.name === '其他');

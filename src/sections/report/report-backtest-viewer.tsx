@@ -1,7 +1,6 @@
 import type { BacktestReportData } from 'src/api/report';
 
 import { useMemo, useState } from 'react';
-import { varAlpha } from 'minimal-shared/utils';
 
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
@@ -13,7 +12,6 @@ import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
-import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 import TableContainer from '@mui/material/TableContainer';
@@ -23,6 +21,10 @@ import { fNumber, fRatioPercent } from 'src/utils/format-number';
 
 import { Label } from 'src/components/label';
 import { Scrollbar } from 'src/components/scrollbar';
+import {
+  MonthlyReturnTable,
+  type MonthlyReturns,
+} from 'src/components/monthly-return-table/monthly-return-table';
 
 import { ReportNavCurveChart, ReportDrawdownCurveChart } from './report-backtest-charts';
 
@@ -62,111 +64,16 @@ function pctStr(v: number | null): string {
 
 // ─── Sub-component: Monthly Returns Heatmap ──────────────────────────────────
 
-const MONTH_LABELS = [
-  '1月',
-  '2月',
-  '3月',
-  '4月',
-  '5月',
-  '6月',
-  '7月',
-  '8月',
-  '9月',
-  '10月',
-  '11月',
-  '12月',
-];
-
-type MonthlyHeatmapProps = {
-  rows: { month: string; return: number }[];
-};
-
-function MonthlyHeatmap({ rows }: MonthlyHeatmapProps) {
-  const theme = useTheme();
-  // Build year → month-index → return value map
+function ReportMonthlyReturns({ rows }: { rows: BacktestReportData['monthlyReturns'] }) {
   const data = useMemo(() => {
-    const map: Record<string, Record<string, number>> = {};
+    const map: MonthlyReturns = {};
     for (const row of rows) {
       const [year, month] = row.month.split('-');
-      if (!map[year]) map[year] = {};
-      map[year][month] = row.return;
+      (map[year] ??= {})[month] = row.return;
     }
     return map;
   }, [rows]);
-
-  const years = Object.keys(data).sort();
-
-  const getCellBg = (val: number | undefined): string => {
-    if (val == null) return 'transparent';
-    const abs = Math.min(Math.abs(val), 0.15) / 0.15;
-    const alpha = 0.1 + abs * 0.5;
-    return val > 0
-      ? varAlpha(theme.vars.palette.error.mainChannel, alpha)
-      : varAlpha(theme.vars.palette.success.mainChannel, alpha);
-  };
-
-  if (rows.length === 0) return null;
-
-  return (
-    <Card>
-      <CardContent sx={{ p: 3 }}>
-        <Typography variant="subtitle1" sx={{ mb: 2, fontWeight: 600 }}>
-          月收益热力表
-        </Typography>
-        <Scrollbar>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 600, minWidth: 60 }}>年份</TableCell>
-                  {MONTH_LABELS.map((m) => (
-                    <TableCell key={m} align="center" sx={{ minWidth: 52 }}>
-                      {m}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {years.map((year) => (
-                  <TableRow key={year}>
-                    <TableCell sx={{ fontWeight: 600 }}>{year}</TableCell>
-                    {Array.from({ length: 12 }, (_, i) => {
-                      const month = String(i + 1).padStart(2, '0');
-                      const val = data[year]?.[month];
-                      return (
-                        <TableCell
-                          key={month}
-                          align="center"
-                          sx={{ bgcolor: getCellBg(val), p: 0.5 }}
-                        >
-                          {val != null ? (
-                            <Typography
-                              variant="caption"
-                              sx={{
-                                color: val >= 0 ? 'error.dark' : 'success.dark',
-                                fontWeight: 600,
-                              }}
-                            >
-                              {val >= 0 ? '+' : ''}
-                              {(val * 100).toFixed(1)}%
-                            </Typography>
-                          ) : (
-                            <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                              -
-                            </Typography>
-                          )}
-                        </TableCell>
-                      );
-                    })}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Scrollbar>
-      </CardContent>
-    </Card>
-  );
+  return <MonthlyReturnTable data={data} />;
 }
 
 // ─── Sub-component: Trades Table ─────────────────────────────────────────────
@@ -421,9 +328,7 @@ export function BacktestReportViewer({ data }: BacktestReportViewerProps) {
         <Grid size={{ xs: 6, sm: 4, md: 3 }}>
           <MetricCard
             label="盈亏比"
-            value={
-              metrics.profitLossRatio == null ? '-' : metrics.profitLossRatio.toFixed(2)
-            }
+            value={metrics.profitLossRatio == null ? '-' : metrics.profitLossRatio.toFixed(2)}
           />
         </Grid>
         <Grid size={{ xs: 6, sm: 4, md: 3 }}>
@@ -447,7 +352,7 @@ export function BacktestReportViewer({ data }: BacktestReportViewerProps) {
       {/* Charts */}
       <ReportNavCurveChart points={navCurve} />
       <ReportDrawdownCurveChart points={drawdownCurve} />
-      <MonthlyHeatmap rows={monthlyReturns} />
+      <ReportMonthlyReturns rows={monthlyReturns} />
 
       {/* Tables */}
       <TradesTable trades={trades} />

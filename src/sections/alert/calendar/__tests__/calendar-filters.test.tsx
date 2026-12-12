@@ -27,8 +27,8 @@ describe('事件日历筛选栏 v3', () => {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
     );
     expect(screen.queryByText('本周')).not.toBeInTheDocument();
-    ['月历', '时间线', '表格', '全市场', '自选股', '持仓组合', '刷新', '重置'].forEach(
-      (label) => expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+    ['月历', '时间线', '表格', '全市场', '自选股', '持仓组合', '刷新', '重置'].forEach((label) =>
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
     );
     ['财报披露', '业绩预告', '除权除息', '限售解禁', '新股发行', '可转债', '股东增减持'].forEach(
       (label) => expect(screen.getByRole('button', { name: label })).toBeInTheDocument()

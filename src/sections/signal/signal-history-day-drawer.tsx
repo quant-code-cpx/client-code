@@ -87,10 +87,8 @@ export function SignalHistoryDayDrawer({ open, group, forwardWindow, onClose }: 
               <TableCell align="right">现权重</TableCell>
               <TableCell align="right">目标W</TableCell>
               <TableCell align="right">置信度</TableCell>
-              <TableCell align="right">T+1</TableCell>
-              <TableCell align="right">T+5</TableCell>
-              <TableCell align="right">T+20</TableCell>
-              <TableCell align="right">超额</TableCell>
+              <TableCell align="right">T+{forwardWindow} 收益</TableCell>
+              <TableCell align="right">T+{forwardWindow} 超额</TableCell>
               <TableCell align="right" />
             </TableRow>
           </TableHead>
@@ -100,7 +98,6 @@ export function SignalHistoryDayDrawer({ open, group, forwardWindow, onClose }: 
                 key={`${signal.tsCode}-${signal.action}`}
                 signal={signal}
                 tradeDate={group?.tradeDate ?? ''}
-                forwardWindow={forwardWindow}
               />
             ))}
           </TableBody>

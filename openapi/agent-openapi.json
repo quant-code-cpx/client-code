@@ -3599,7 +3599,7 @@
           },
           "workflowVersion": {
             "type": "number",
-            "default": 19,
+            "default": 20,
             "minimum": 1
           },
           "modelPolicy": {

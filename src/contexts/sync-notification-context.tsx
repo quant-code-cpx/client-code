@@ -13,7 +13,15 @@ import type {
   SyncRuntimeSnapshot,
 } from 'src/api/tushare-sync';
 
-import { useRef, useState, useEffect, useContext, useCallback, createContext } from 'react';
+import {
+  useRef,
+  useMemo,
+  useState,
+  useEffect,
+  useContext,
+  useCallback,
+  createContext,
+} from 'react';
 
 import { fmtTradeDate } from 'src/utils/format-time';
 
@@ -99,43 +107,60 @@ export type SyncNotificationItem = {
 
 // ----------------------------------------------------------------------
 
-type SyncNotificationContextValue = {
-  /** 当前 WebSocket 连接状态 */
+type ConnectionState = {
   socketStatus: SocketStatus;
-  /** WebSocket 是否在线 */
   isConnected: boolean;
-  /** 主动发起重连 */
   reconnect: () => void;
-  /** 当前是否有同步正在进行（通过 WebSocket started/completed/failed 维护） */
-  isSyncing: boolean;
-  /** WebSocket 增量运行态；页面刷新后的权威状态由 runtime-status REST 恢复 */
-  runtimeSnapshot: SyncRuntimeSnapshot | null;
-  /** 最新同步完成的结果（null 表示尚无结果） */
-  lastSyncResult: SyncCompletedPayload | null;
-  /** 最新同步失败原因（null 表示尚无错误） */
-  lastSyncError: SyncFailedPayload | null;
-  /** 所有同步通知列表（最新在最前） */
-  notifications: SyncNotificationItem[];
-  /** 将某条通知标记为已读 */
-  markNotificationRead: (id: string) => void;
-  /** 全部标记为已读 */
-  markAllRead: () => void;
-  /** 清除最新同步结果（用于关闭结果 Alert 后复位） */
-  clearLastResult: () => void;
-  /** Phase 4: 最新一轮数据质量检查摘要（WebSocket 推送或手动触发时更新） */
-  lastQualitySummary: QualityCheckSummary | null;
-  /** Agent 后台/其他设备 Run 变化，只用于触发权威状态刷新 */
-  lastAgentRunUpdate: AgentRunUpdatedPayload | null;
 };
 
-// ----------------------------------------------------------------------
+type SyncState = {
+  isSyncing: boolean;
+  lastSyncResult: SyncCompletedPayload | null;
+  lastSyncError: SyncFailedPayload | null;
+  clearLastResult: () => void;
+};
 
-const SyncNotificationContext = createContext<SyncNotificationContextValue | null>(null);
+type NotificationState = {
+  notifications: SyncNotificationItem[];
+  markNotificationRead: (id: string) => void;
+  markAllRead: () => void;
+};
 
-export function useSyncNotification(): SyncNotificationContextValue {
-  const ctx = useContext(SyncNotificationContext);
-  if (!ctx) throw new Error('useSyncNotification 必须在 SyncNotificationProvider 内部使用');
-  return ctx;
+const ConnectionContext = createContext<ConnectionState | null>(null);
+const NotificationsContext = createContext<NotificationState | null>(null);
+const SyncStateContext = createContext<SyncState | null>(null);
+const RuntimeContext = createContext<SyncRuntimeSnapshot | null>(null);
+const QualityContext = createContext<QualityCheckSummary | null>(null);
+const AgentUpdateContext = createContext<AgentRunUpdatedPayload | null>(null);
+
+export function useSyncNotification() {
+  const value = useContext(NotificationsContext);
+  if (!value) throw new Error('useSyncNotification 必须在 SyncNotificationProvider 内部使用');
+  return value;
+}
+
+export function useSyncConnection() {
+  const value = useContext(ConnectionContext);
+  if (!value) throw new Error('useSyncConnection 必须在 SyncNotificationProvider 内部使用');
+  return value;
+}
+
+export function useSyncState() {
+  const value = useContext(SyncStateContext);
+  if (!value) throw new Error('useSyncState 必须在 SyncNotificationProvider 内部使用');
+  return value;
+}
+
+export function useSyncRuntime() {
+  return useContext(RuntimeContext);
+}
+
+export function useLastQualitySummary() {
+  return useContext(QualityContext);
+}
+
+export function useLastAgentRunUpdate() {
+  return useContext(AgentUpdateContext);
 }
 
 // ----------------------------------------------------------------------
@@ -160,8 +185,8 @@ type ProviderProps = {
 
 export function SyncNotificationProvider({
   children,
-  realtimeEnabled =
-    import.meta.env.VITE_DEMO_MODE !== 'true' && import.meta.env.VITE_REALTIME_ENABLED !== 'false',
+  realtimeEnabled = import.meta.env.VITE_DEMO_MODE !== 'true' &&
+    import.meta.env.VITE_REALTIME_ENABLED !== 'false',
 }: ProviderProps) {
   const { isAuthenticated } = useAuth();
   const [socketStatus, setSocketStatus] = useState<SocketStatus>(getSocketStatus());
@@ -264,19 +289,24 @@ export function SyncNotificationProvider({
 
     const handleProgress = (payload: SyncProgressPayload) => {
       setRuntimeSnapshot((current) => {
-        if (!current || (payload.runId && current.runId && payload.runId !== current.runId)) return current;
+        if (!current || (payload.runId && current.runId && payload.runId !== current.runId))
+          return current;
         return {
           ...current,
           sequence: current.sequence + 1,
           updatedAt: new Date().toISOString(),
-          activeTasks: [...current.activeTasks.filter((item) => item.task !== payload.task), payload],
+          activeTasks: [
+            ...current.activeTasks.filter((item) => item.task !== payload.task),
+            payload,
+          ],
         };
       });
     };
 
     const handleOverallProgress = (payload: SyncOverallProgressPayload) => {
       setRuntimeSnapshot((current) => {
-        if (!current || (payload.runId && current.runId && payload.runId !== current.runId)) return current;
+        if (!current || (payload.runId && current.runId && payload.runId !== current.runId))
+          return current;
         return {
           ...current,
           sequence: current.sequence + 1,
@@ -422,25 +452,32 @@ export function SyncNotificationProvider({
     setLastSyncError(null);
   }, []);
 
+  const connection = useMemo(
+    () => ({ socketStatus, isConnected: socketStatus === 'connected', reconnect }),
+    [socketStatus, reconnect]
+  );
+  const feed = useMemo(
+    () => ({ notifications, markNotificationRead, markAllRead }),
+    [notifications, markNotificationRead, markAllRead]
+  );
+  const syncState = useMemo(
+    () => ({ isSyncing, lastSyncResult, lastSyncError, clearLastResult }),
+    [isSyncing, lastSyncResult, lastSyncError, clearLastResult]
+  );
+
   return (
-    <SyncNotificationContext.Provider
-      value={{
-        socketStatus,
-        isConnected: socketStatus === 'connected',
-        reconnect,
-        isSyncing,
-        runtimeSnapshot,
-        lastSyncResult,
-        lastSyncError,
-        notifications,
-        markNotificationRead,
-        markAllRead,
-        clearLastResult,
-        lastQualitySummary,
-        lastAgentRunUpdate,
-      }}
-    >
-      {children}
-    </SyncNotificationContext.Provider>
+    <ConnectionContext.Provider value={connection}>
+      <NotificationsContext.Provider value={feed}>
+        <SyncStateContext.Provider value={syncState}>
+          <RuntimeContext.Provider value={runtimeSnapshot}>
+            <QualityContext.Provider value={lastQualitySummary}>
+              <AgentUpdateContext.Provider value={lastAgentRunUpdate}>
+                {children}
+              </AgentUpdateContext.Provider>
+            </QualityContext.Provider>
+          </RuntimeContext.Provider>
+        </SyncStateContext.Provider>
+      </NotificationsContext.Provider>
+    </ConnectionContext.Provider>
   );
 }

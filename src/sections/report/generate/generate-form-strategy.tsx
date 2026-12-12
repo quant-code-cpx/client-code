@@ -1,6 +1,5 @@
 import type { Strategy } from 'src/api/strategy';
 import type { PortfolioListItem } from 'src/api/portfolio';
-import type { BacktestRunListItem } from 'src/api/backtest';
 
 import { useState, useEffect, useCallback } from 'react';
 
@@ -14,11 +13,10 @@ import Typography from '@mui/material/Typography';
 import Autocomplete from '@mui/material/Autocomplete';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
-import { fDate, fmtTradeDate } from 'src/utils/format-time';
-
-import { listRuns } from 'src/api/backtest';
 import { listStrategies } from 'src/api/strategy';
 import { listPortfolios } from 'src/api/portfolio';
+
+import { CompletedRunPicker } from './completed-run-picker';
 
 import type { GenerateFormProps, GenerateStrategyParams } from './types';
 
@@ -26,7 +24,6 @@ type Props = GenerateFormProps<GenerateStrategyParams>;
 
 export function GenerateFormStrategy({ value, onChange, onValidChange }: Props) {
   const [strategies, setStrategies] = useState<Strategy[]>([]);
-  const [runs, setRuns] = useState<BacktestRunListItem[]>([]);
   const [portfolios, setPortfolios] = useState<PortfolioListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -34,9 +31,8 @@ export function GenerateFormStrategy({ value, onChange, onValidChange }: Props) 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
-    const [strategyResult, runResult, portfolioResult] = await Promise.allSettled([
+    const [strategyResult, portfolioResult] = await Promise.allSettled([
       listStrategies({ pageSize: 100 }),
-      listRuns({ pageSize: 50 }),
       listPortfolios(),
     ]);
     const failures: string[] = [];
@@ -45,11 +41,6 @@ export function GenerateFormStrategy({ value, onChange, onValidChange }: Props) 
       setStrategies(strategyResult.value.strategies ?? []);
     } else {
       failures.push('策略');
-    }
-    if (runResult.status === 'fulfilled') {
-      setRuns(runResult.value.items ?? []);
-    } else {
-      failures.push('回测运行');
     }
     if (portfolioResult.status === 'fulfilled') {
       setPortfolios(portfolioResult.value);
@@ -65,12 +56,7 @@ export function GenerateFormStrategy({ value, onChange, onValidChange }: Props) 
     load();
   }, [load]);
 
-  useEffect(() => {
-    onValidChange?.(value.backtestRunId.trim().length > 0);
-  }, [value.backtestRunId, onValidChange]);
-
   const selectedStrategy = strategies.find((s) => s.id === value.strategyId) ?? null;
-  const selectedRun = runs.find((r) => r.runId === value.backtestRunId) ?? null;
   const selectedPortfolio = portfolios.find((p) => p.id === value.portfolioId) ?? null;
 
   const setSection = (k: keyof NonNullable<GenerateStrategyParams['sections']>, on: boolean) => {
@@ -102,29 +88,10 @@ export function GenerateFormStrategy({ value, onChange, onValidChange }: Props) 
           {error}
         </Alert>
       )}
-      <Autocomplete
-        size="small"
-        loading={loading}
-        options={runs}
-        value={selectedRun}
-        getOptionLabel={(o) =>
-          `${o.name ?? o.strategyType} · ${fmtTradeDate(o.startDate)}~${fmtTradeDate(o.endDate)} · ${o.runId.slice(-6)}`
-        }
-        onChange={(_, opt) => onChange({ ...value, backtestRunId: opt?.runId ?? '' })}
-        renderOption={(props, option) => (
-          <Box component="li" {...props} key={option.runId}>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography variant="body2" noWrap>
-                {option.name ?? option.strategyType}
-              </Typography>
-              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                {fmtTradeDate(option.startDate)} ~ {fmtTradeDate(option.endDate)} ·{' '}
-                {fDate(option.createdAt)}
-              </Typography>
-            </Box>
-          </Box>
-        )}
-        renderInput={(params) => <TextField {...params} label="选择回测运行" required />}
+      <CompletedRunPicker
+        runId={value.backtestRunId}
+        onChange={(backtestRunId) => onChange({ ...value, backtestRunId })}
+        onValidChange={onValidChange}
       />
 
       <Autocomplete

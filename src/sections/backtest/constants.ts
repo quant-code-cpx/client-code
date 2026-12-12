@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 
-import type { BacktestRunForm, StrategyTemplateId } from './types';
+import type { BacktestRunForm, StrategyTemplateId, StrategyConfigByTemplate } from './types';
 
 // ----------------------------------------------------------------------
 
@@ -136,6 +136,7 @@ export const STRATEGY_TYPE_LABEL: Record<string, string> = {
   SCREENING_ROTATION: '选股轮动',
   FACTOR_RANKING: '因子排序',
   CUSTOM_POOL_REBALANCE: '自定义股票池',
+  FACTOR_SCREENING_ROTATION: '因子选股轮动',
 };
 
 export const STATUS_COLOR: Record<
@@ -147,6 +148,7 @@ export const STATUS_COLOR: Record<
   COMPLETED: 'success',
   PARTIAL: 'warning',
   FAILED: 'error',
+  CANCEL_REQUESTED: 'warning',
   CANCELLED: 'warning',
 };
 
@@ -156,6 +158,7 @@ export const STATUS_LABEL: Record<string, string> = {
   COMPLETED: '已完成',
   PARTIAL: '部分完成',
   FAILED: '已失败',
+  CANCEL_REQUESTED: '正在取消',
   CANCELLED: '已取消',
 };
 
@@ -261,11 +264,26 @@ export const DEFAULT_SCREENING_CONFIG = {
   rankBy: 'totalMv',
   rankOrder: 'desc' as const,
   topN: 20,
-  minDaysListed: 60,
 };
 
+// 同步后端 FACTOR_RANKING_FACTOR_NAMES，因子市场的其他因子不能用于此模板。
+export const RANKING_FACTORS = [
+  'pe_ttm',
+  'pb',
+  'total_mv',
+  'turnover_rate_f',
+  'dv_ttm',
+  'turnover_rate',
+  'roe',
+  'roa',
+  'revenue_yoy',
+  'netprofit_yoy',
+  'grossprofit_margin',
+  'netprofit_margin',
+];
+
 export const DEFAULT_FACTOR_CONFIG = {
-  factorName: '',
+  factorName: 'pe_ttm',
   rankOrder: 'desc' as const,
   topN: 20,
 };
@@ -276,13 +294,13 @@ export const DEFAULT_CUSTOM_POOL_CONFIG = {
   customWeights: [] as Array<{ tsCode: string; weight: number }>,
 };
 
-export const DEFAULT_STRATEGY_CONFIGS: Record<StrategyTemplateId, Record<string, unknown>> = {
+export const DEFAULT_STRATEGY_CONFIGS = {
   MA_CROSS_SINGLE: DEFAULT_MA_CONFIG,
   SCREENING_ROTATION: DEFAULT_SCREENING_CONFIG,
   FACTOR_RANKING: DEFAULT_FACTOR_CONFIG,
   CUSTOM_POOL_REBALANCE: DEFAULT_CUSTOM_POOL_CONFIG,
-  FACTOR_SCREENING_ROTATION: DEFAULT_SCREENING_CONFIG,
-};
+  FACTOR_SCREENING_ROTATION: { conditions: [] },
+} satisfies StrategyConfigByTemplate;
 
 export function buildDefaultStrategyConfig(
   templateId: string,
@@ -301,6 +319,13 @@ export const OPTIMIZE_METRIC_OPTIONS = [
   { label: '最大回撤 (最小化)', value: 'maxDrawdown' },
 ];
 
+export const WF_OPTIMIZE_METRIC_OPTIONS = [
+  { label: '夏普比率', value: 'sharpeRatio' },
+  { label: '区间收益', value: 'totalReturn' },
+  { label: 'Sortino 比率', value: 'sortinoRatio' },
+  { label: 'Calmar 比率', value: 'calmarRatio' },
+];
+
 export const PARAM_SEARCH_TYPE_OPTIONS = [
   { label: '区间搜索', value: 'range' },
   { label: '枚举搜索', value: 'enum' },
@@ -309,9 +334,7 @@ export const PARAM_SEARCH_TYPE_OPTIONS = [
 export const DEFAULT_WF_FORM = {
   name: '',
   mode: 'WF' as const,
-  windowMode: 'ROLLING' as const,
-  baseStrategyType: 'SCREENING_ROTATION' as string,
-  baseStrategyConfig: {} as Record<string, unknown>,
+  baseStrategyType: 'SCREENING_ROTATION' as const,
   paramSearchSpace: {} as Record<
     string,
     {
@@ -332,9 +355,6 @@ export const DEFAULT_WF_FORM = {
   universe: 'HS300',
   initialCapital: 1000000,
   rebalanceFrequency: 'MONTHLY',
-  purgeDays: 0,
-  embargoDays: 0,
-  minOosTrades: 0,
 };
 
 export const DEFAULT_ROLLING_FORM = {
@@ -367,4 +387,19 @@ export const DEFAULT_COMPARISON_STRATEGY = {
   strategyType: 'SCREENING_ROTATION' as string,
   strategyConfig: {} as Record<string, unknown>,
   rebalanceFrequency: 'MONTHLY',
+};
+
+export const RUN_STATUS_OPTIONS = STATUS_OPTIONS.filter((option) => option.value !== 'PARTIAL');
+export const RUN_STRATEGY_OPTIONS = Object.entries(STRATEGY_TYPE_LABEL).map(([value, label]) => ({
+  value,
+  label,
+}));
+export const RUN_LIST_PAGE_SIZES = [10, 20, 50, 100];
+
+export const BACKTEST_PAGINATION_LABELS = {
+  labelRowsPerPage: '每页',
+  labelDisplayedRows: ({ from, to, count }: { from: number; to: number; count: number }) =>
+    `${from}–${to} / 共 ${count} 条`,
+  getItemAriaLabel: (type: 'first' | 'last' | 'previous' | 'next') =>
+    ({ first: '首页', last: '末页', previous: '上一页', next: '下一页' })[type],
 };

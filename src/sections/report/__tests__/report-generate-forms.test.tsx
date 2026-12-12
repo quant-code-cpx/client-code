@@ -6,18 +6,24 @@ import { screen, waitFor } from '@testing-library/react';
 
 import { renderWithProviders } from 'src/test/test-utils';
 
+import { ReportGenerateDialog } from '../report-generate-dialog';
 import { GenerateFormStock } from '../generate/generate-form-stock';
 import { GenerateFormBacktest } from '../generate/generate-form-backtest';
 import { GenerateFormStrategy } from '../generate/generate-form-strategy';
 import { GenerateFormPortfolio } from '../generate/generate-form-portfolio';
 
-const { mockListRuns, mockListPortfolios, mockListStrategies } = vi.hoisted(() => ({
-  mockListRuns: vi.fn(),
-  mockListPortfolios: vi.fn(),
-  mockListStrategies: vi.fn(),
-}));
+const { mockGetRun, mockCreate, mockListRuns, mockListPortfolios, mockListStrategies } = vi.hoisted(
+  () => ({
+    mockGetRun: vi.fn(),
+    mockCreate: vi.fn(),
+    mockListRuns: vi.fn(),
+    mockListPortfolios: vi.fn(),
+    mockListStrategies: vi.fn(),
+  })
+);
 
-vi.mock('src/api/backtest', () => ({ listRuns: mockListRuns }));
+vi.mock('src/api/backtest', () => ({ listRuns: mockListRuns, getRunDetail: mockGetRun }));
+vi.mock('src/api/report', () => ({ createBacktestReport: mockCreate }));
 vi.mock('src/api/portfolio', () => ({ listPortfolios: mockListPortfolios }));
 vi.mock('src/api/strategy', () => ({ listStrategies: mockListStrategies }));
 vi.mock('src/components/stock-search-autocomplete', () => ({
@@ -90,11 +96,7 @@ function BacktestHarness({ onValidChange }: { onValidChange?: (valid: boolean) =
   const [value, setValue] = useState({ runId: '' });
   return (
     <>
-      <GenerateFormBacktest
-        value={value}
-        onChange={setValue}
-        onValidChange={onValidChange}
-      />
+      <GenerateFormBacktest value={value} onChange={setValue} onValidChange={onValidChange} />
       <output data-testid="run-id">{value.runId}</output>
     </>
   );
@@ -132,12 +134,68 @@ function StockHarness({ onValidChange }: { onValidChange: (valid: boolean) => vo
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockGetRun.mockReset();
   mockListRuns.mockResolvedValue({ page: 1, pageSize: 30, total: 1, items: [run] });
   mockListPortfolios.mockResolvedValue([portfolio]);
   mockListStrategies.mockResolvedValue({ strategies: [] });
 });
 
 describe('report generate forms', () => {
+  it('手输列表外的回测和组合后切回下拉，旧标签和无匹配的 ID 一并清除', async () => {
+    const { user } = renderWithProviders(
+      <>
+        <BacktestHarness />
+        <PortfolioHarness />
+      </>
+    );
+    for (const [combo, option, mode, field, id] of [
+      ['选择回测运行', /动量回测/, /高级：手动输入 runId/, /回测运行 ID/, 'run-id'],
+      ['选择组合', /核心组合/, /高级：手动输入组合 ID/, /组合 ID（手动）/, 'portfolio-id'],
+    ] as const) {
+      await user.click(screen.getByRole('combobox', { name: combo }));
+      await user.click(await screen.findByRole('option', { name: option }));
+      await user.click(screen.getByRole('button', { name: mode }));
+      await user.type(screen.getByRole('textbox', { name: field }), '-other');
+      await user.click(screen.getByRole('button', { name: '← 改用下拉选择' }));
+      expect(screen.getByTestId(id)).toBeEmptyDOMElement();
+      expect(screen.getByRole('combobox', { name: combo })).toHaveValue('');
+    }
+  });
+
+  it('关闭后以另一个 ID 重开，表单以新对象为准', async () => {
+    const props = { onClose: vi.fn(), onGenerated: vi.fn() };
+    const { rerender } = renderWithProviders(
+      <ReportGenerateDialog {...props} open defaultParams={{ runId: 'from-a' }} />
+    );
+    expect(await screen.findByRole('textbox', { name: /回测运行 ID/ })).toHaveValue('from-a');
+    rerender(<ReportGenerateDialog {...props} open={false} />);
+    rerender(<ReportGenerateDialog {...props} open defaultParams={{ runId: 'from-b' }} />);
+    expect(await screen.findByRole('textbox', { name: /回测运行 ID/ })).toHaveValue('from-b');
+  });
+
+  it('剔除误返回的失败回测，手输 ID 提交也会复核并阻断', async () => {
+    const failed = { ...run, status: 'FAILED' };
+    mockListRuns.mockResolvedValue({ items: [failed] });
+    mockGetRun.mockResolvedValue(failed);
+    const { user } = renderWithProviders(
+      <ReportGenerateDialog open onClose={vi.fn()} onGenerated={vi.fn()} />
+    );
+    await user.click(screen.getByRole('combobox', { name: '选择回测运行' }));
+    expect(await screen.findByText('尚无回测记录')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: /手动输入 runId/ }));
+    await user.type(screen.getByRole('textbox', { name: /回测运行 ID/ }), run.runId);
+    await user.click(screen.getByRole('button', { name: '生成' }));
+    expect(await screen.findByText(/仅能使用已完成的回测/)).toBeInTheDocument();
+    expect(mockGetRun).toHaveBeenCalledWith(run.runId);
+    expect(mockCreate).not.toHaveBeenCalled();
+    mockGetRun.mockResolvedValue(run);
+    await user.click(screen.getByRole('button', { name: '生成' }));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ runId: run.runId }))
+    );
+  });
+
   it('回测列表失败不伪装空态，手工输入仍可用，重试后恢复为真实 empty', async () => {
     mockListRuns.mockRejectedValueOnce(new Error('回测服务暂不可用')).mockResolvedValueOnce({
       page: 1,
@@ -149,7 +207,11 @@ describe('report generate forms', () => {
     const { user } = renderWithProviders(<BacktestHarness onValidChange={onValidChange} />);
 
     expect(await screen.findByText('回测服务暂不可用')).toBeInTheDocument();
-    expect(mockListRuns).toHaveBeenNthCalledWith(1, { pageSize: 30, keyword: undefined });
+    expect(mockListRuns).toHaveBeenNthCalledWith(1, {
+      pageSize: 30,
+      status: 'COMPLETED',
+      keyword: undefined,
+    });
 
     await user.click(screen.getByRole('button', { name: '高级：手动输入 runId →' }));
     await user.type(screen.getByRole('textbox', { name: '回测运行 ID（手动）' }), 'manual-run');
@@ -158,7 +220,11 @@ describe('report generate forms', () => {
 
     await user.click(screen.getByRole('button', { name: '重试' }));
     await waitFor(() => expect(screen.queryByText('回测服务暂不可用')).not.toBeInTheDocument());
-    expect(mockListRuns).toHaveBeenNthCalledWith(2, { pageSize: 30, keyword: undefined });
+    expect(mockListRuns).toHaveBeenNthCalledWith(2, {
+      pageSize: 30,
+      status: 'COMPLETED',
+      keyword: undefined,
+    });
 
     await user.click(screen.getByRole('button', { name: '← 改用下拉选择' }));
     await user.click(screen.getByRole('combobox', { name: '选择回测运行' }));
@@ -167,7 +233,13 @@ describe('report generate forms', () => {
 
   it('回测搜索传精确 Body，八位交易日期只在展示层格式化', async () => {
     const { user } = renderWithProviders(<BacktestHarness />);
-    await waitFor(() => expect(mockListRuns).toHaveBeenCalledWith({ pageSize: 30, keyword: undefined }));
+    await waitFor(() =>
+      expect(mockListRuns).toHaveBeenCalledWith({
+        pageSize: 30,
+        status: 'COMPLETED',
+        keyword: undefined,
+      })
+    );
     const combobox = screen.getByRole('combobox', { name: '选择回测运行' });
     await user.click(combobox);
 
@@ -179,12 +251,18 @@ describe('report generate forms', () => {
     await user.clear(combobox);
     await user.type(combobox, '动量');
     await waitFor(() =>
-      expect(mockListRuns).toHaveBeenCalledWith({ pageSize: 30, keyword: '动量' })
+      expect(mockListRuns).toHaveBeenCalledWith({
+        pageSize: 30,
+        status: 'COMPLETED',
+        keyword: '动量',
+      })
     );
   });
 
   it('组合失败可重试恢复并选中精确 portfolioId', async () => {
-    mockListPortfolios.mockRejectedValueOnce(new Error('组合列表加载失败')).mockResolvedValueOnce([portfolio]);
+    mockListPortfolios
+      .mockRejectedValueOnce(new Error('组合列表加载失败'))
+      .mockResolvedValueOnce([portfolio]);
     const { user } = renderWithProviders(<PortfolioHarness />);
 
     expect(await screen.findByText('组合列表加载失败')).toBeInTheDocument();
@@ -199,7 +277,13 @@ describe('report generate forms', () => {
 
   it('策略研究的回测选择项也格式化八位日期，但参数仍保留 runId', async () => {
     const { user } = renderWithProviders(<StrategyHarness />);
-    await waitFor(() => expect(mockListRuns).toHaveBeenCalledWith({ pageSize: 50 }));
+    await waitFor(() =>
+      expect(mockListRuns).toHaveBeenCalledWith({
+        pageSize: 30,
+        status: 'COMPLETED',
+        keyword: undefined,
+      })
+    );
 
     await user.click(screen.getByRole('combobox', { name: '选择回测运行' }));
     expect(await screen.findByText(/2026-01-02 ~ 2026-01-31/)).toBeInTheDocument();
@@ -224,7 +308,8 @@ describe('report generate forms', () => {
     await user.click(screen.getByRole('button', { name: '重试' }));
     await waitFor(() => expect(screen.queryByText('策略、组合加载失败')).not.toBeInTheDocument());
     expect(mockListStrategies).toHaveBeenCalledTimes(2);
-    expect(mockListRuns).toHaveBeenCalledTimes(2);
+    // 可选资源重试不应覆盖已获取的回测列表。
+    expect(mockListRuns).toHaveBeenCalledTimes(1);
     expect(mockListPortfolios).toHaveBeenCalledTimes(2);
 
     await user.click(screen.getByRole('combobox', { name: '选择策略（可选）' }));
@@ -233,6 +318,86 @@ describe('report generate forms', () => {
     await user.click(screen.getByRole('combobox', { name: '选择参考组合（可选）' }));
     expect(await screen.findByRole('option', { name: /核心组合/ })).toBeInTheDocument();
   });
+
+  it.each(['BACKTEST', 'STRATEGY_RESEARCH'] as const)(
+    '%s 可搜索并选中首批之外的已完成任务',
+    async (type) => {
+      const target = { ...run, runId: 'run-000051', name: '历史唯一回测' };
+      mockListRuns.mockImplementation(async ({ keyword }) => ({
+        items: [keyword === '历史唯一' ? target : run],
+        total: keyword ? 1 : 51,
+        page: 1,
+        pageSize: 30,
+      }));
+      const { user } = renderWithProviders(
+        type === 'BACKTEST' ? <BacktestHarness /> : <StrategyHarness />
+      );
+      await screen.findByText('加载更多回测');
+      await user.type(screen.getByRole('combobox', { name: '选择回测运行' }), '历史唯一');
+      await user.click(await screen.findByRole('option', { name: /历史唯一回测/ }));
+      expect(
+        screen.getByTestId(type === 'BACKTEST' ? 'run-id' : 'strategy-run-id')
+      ).toHaveTextContent(target.runId);
+      expect(mockListRuns).toHaveBeenLastCalledWith(
+        expect.objectContaining({ keyword: '历史唯一', status: 'COMPLETED' })
+      );
+    }
+  );
+
+  it('继续加载第 2 页，保留先前任务并可重试失败的页', async () => {
+    mockListRuns
+      .mockResolvedValueOnce({ items: [run], total: 51, page: 1, pageSize: 30 })
+      .mockRejectedValueOnce(new Error('加载下一页失败'))
+      .mockResolvedValueOnce({
+        items: [{ ...run, runId: 'run-late', name: '第 51 条' }],
+        total: 51,
+        page: 2,
+        pageSize: 30,
+      });
+    const { user } = renderWithProviders(<StrategyHarness />);
+    await user.click(await screen.findByText('加载更多回测'));
+    await screen.findByText('加载下一页失败');
+    await user.click(screen.getByText('重试'));
+    expect(mockListRuns).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2, status: 'COMPLETED' })
+    );
+    await user.click(screen.getByRole('combobox', { name: '选择回测运行' }));
+    expect(await screen.findByRole('option', { name: /动量回测/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: /第 51 条/ }));
+    expect(screen.getByTestId('strategy-run-id')).toHaveTextContent('run-late');
+  });
+
+  it.each(['BACKTEST', 'STRATEGY_RESEARCH'] as const)(
+    '%s 列表外预填 ID 必须通过详情状态和权限复核',
+    async (type) => {
+      const target = { ...run, runId: 'run-extra', name: '较早任务' };
+      mockGetRun
+        .mockRejectedValueOnce(new Error('无权读取回测'))
+        .mockResolvedValueOnce({ ...target, status: 'FAILED' })
+        .mockResolvedValueOnce(target);
+      const { user } = renderWithProviders(
+        <ReportGenerateDialog
+          open
+          defaultType={type}
+          defaultParams={{ runId: 'run-extra' }}
+          onClose={vi.fn()}
+          onGenerated={vi.fn()}
+        />
+      );
+      await screen.findByText('无权读取回测');
+      const submit = screen.getByRole('button', { name: '生成' });
+      expect(submit).toBeDisabled();
+      await user.click(screen.getByText('重试详情'));
+      await screen.findByText(/仅能使用已完成的回测/);
+      expect(submit).toBeDisabled();
+      await user.click(screen.getByText('重试详情'));
+      await waitFor(() => expect(submit).toBeEnabled());
+      if (type === 'BACKTEST') await user.click(screen.getByText('← 改用下拉选择'));
+      expect(
+        (screen.getByRole('combobox', { name: '选择回测运行' }) as HTMLInputElement).value
+      ).toContain('较早任务');
+    }
+  );
 
   it('股票选择/清空分别产生 tsCode 和空参数，同步校验状态', async () => {
     const onValidChange = vi.fn();

@@ -25,6 +25,7 @@ import { BacktestValidatePanel } from '../backtest-validate-panel';
 import { BacktestSubmitSummary } from '../backtest-submit-summary';
 import { BacktestWorkbenchHeader } from './backtest-workbench-header';
 import { BacktestStrategyConfigPanel } from '../backtest-strategy-config-panel';
+import { restoreBacktestForm, isStrategyTemplateId } from '../utils/strategy-config';
 import {
   toApiDate,
   buildDefaultForm,
@@ -42,6 +43,7 @@ import type { BacktestRunForm, StrategyTemplateId } from '../types';
 // ----------------------------------------------------------------------
 
 type BacktestWorkbenchState = Partial<BacktestRunForm> & {
+  missingFields?: string[];
   templateId?: string;
   strategyType?: string;
 };
@@ -54,15 +56,7 @@ function buildInitialForm() {
 }
 
 function normalizeTemplateId(templateId: string | undefined): StrategyTemplateId {
-  if (
-    templateId === 'MA_CROSS_SINGLE' ||
-    templateId === 'SCREENING_ROTATION' ||
-    templateId === 'FACTOR_RANKING' ||
-    templateId === 'CUSTOM_POOL_REBALANCE' ||
-    templateId === 'FACTOR_SCREENING_ROTATION'
-  ) {
-    return templateId;
-  }
+  if (templateId && isStrategyTemplateId(templateId)) return templateId;
   return 'SCREENING_ROTATION';
 }
 
@@ -76,7 +70,11 @@ export function BacktestWorkbenchView() {
   const [selectedTemplateId, setSelectedTemplateId] =
     useState<StrategyTemplateId>('SCREENING_ROTATION');
   const [form, setForm] = useState<BacktestRunForm>(buildInitialForm);
+  const [costRevision, setCostRevision] = useState(0);
+  const [costValid, setCostValid] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [missingFields, setMissingFields] = useState<string[]>([]);
+  const confirmDefaults = missingFields.length > 0;
   const [error, setError] = useState('');
   const [draftDrawerOpen, setDraftDrawerOpen] = useState(false);
   const [autoSavedDraft, setAutoSavedDraft] = useState<StrategyDraft | null>(null);
@@ -90,40 +88,54 @@ export function BacktestWorkbenchView() {
   const autoSaveStorageKey = `${BACKTEST_AUTOSAVE_KEY_PREFIX}:${userProfile?.id ?? 'anonymous'}`;
 
   const currentConfig = useMemo(
-    () => ({ ...form, strategyType: selectedTemplateId }) as Record<string, unknown>,
+    () => ({ ...form, strategyType: selectedTemplateId }),
     [form, selectedTemplateId]
   );
 
+  const emptyPool = form.universe === 'CUSTOM' && !form.customUniverseTsCodes.length;
+  const missingConditions =
+    selectedTemplateId === 'FACTOR_SCREENING_ROTATION' &&
+    (!Array.isArray(form.strategyConfig.conditions) || !form.strategyConfig.conditions.length);
+  const missingStock =
+    selectedTemplateId === 'MA_CROSS_SINGLE' &&
+    (typeof form.strategyConfig.tsCode !== 'string' || !form.strategyConfig.tsCode.trim());
+  const inputIssue = !costValid
+    ? '请补全交易成本并确保各项为非负数'
+    : missingStock
+      ? '请先选择均线择时策略的股票'
+      : emptyPool
+        ? '请在自定义股票池中至少选择一只股票'
+        : missingConditions
+          ? '缺少筛选条件，请从因子选股页面发起回测'
+          : '';
   const validateQuery = useMemo(
     () => ({
       strategyType: selectedTemplateId,
       strategyConfig:
         selectedTemplateId === 'CUSTOM_POOL_REBALANCE'
           ? { ...form.strategyConfig, tsCodes: form.customUniverseTsCodes }
-          : form.strategyConfig,
+          : ['SCREENING_ROTATION', 'FACTOR_RANKING'].includes(selectedTemplateId)
+            ? { ...form.strategyConfig, minDaysListed: form.minDaysListed }
+            : form.strategyConfig,
       startDate: toApiDate(form.startDate),
       endDate: toApiDate(form.endDate),
       benchmarkTsCode: form.benchmarkTsCode,
       universe: form.universe,
+      ...(form.universe === 'CUSTOM' ? { customUniverseTsCodes: form.customUniverseTsCodes } : {}),
       initialCapital: form.initialCapital,
       rebalanceFrequency: form.rebalanceFrequency,
       priceMode: form.priceMode,
       enableTradeConstraints: form.enableTradeConstraints,
-      enableT1Restriction: form.enableT1Restriction,
-      partialFillEnabled: form.partialFillEnabled,
     }),
     [form, selectedTemplateId]
   );
 
-  const { validation, validating, validateNow, validationStale, resetValidation } = useAutoValidate(
-    {
+  const { validation, validationError, validating, validateNow, validationStale, resetValidation } =
+    useAutoValidate({
       query: validateQuery,
-      enabled: Boolean(form.startDate && form.endDate && selectedTemplateId),
+      enabled: Boolean(form.startDate && form.endDate && selectedTemplateId && !inputIssue),
       debounceMs: 800,
-      // 自动校验的后台错误静默处理（字段错误由 ValidatePanel 展示）
-      // 只有显式「立即校验」和「开始回测」才弹 toast
-    }
-  );
+    });
 
   const loadTemplates = useCallback(async () => {
     setLoadingTemplates(true);
@@ -134,13 +146,15 @@ export function BacktestWorkbenchView() {
       setTemplates(nextTemplates);
       setSelectedTemplateId((current) => {
         if (
+          current === 'FACTOR_SCREENING_ROTATION' ||
           nextTemplates.length === 0 ||
           nextTemplates.some((template) => template.id === current)
         ) {
           return current;
         }
 
-        const firstTemplate = nextTemplates[0];
+        const firstTemplate = nextTemplates.find((item) => item.id !== 'FACTOR_SCREENING_ROTATION');
+        if (!firstTemplate) return current;
         setForm((prev) => ({
           ...prev,
           strategyConfig: buildDefaultStrategyConfig(firstTemplate.id, firstTemplate.defaultConfig),
@@ -162,16 +176,11 @@ export function BacktestWorkbenchView() {
   const loadDraftConfig = useCallback(
     (config: Record<string, unknown>, templateId: string) => {
       const nextTemplateId = normalizeTemplateId(templateId);
-      const formFields = { ...config };
-      delete formFields.strategyType;
+      setMissingFields([]);
+      setCostRevision((value) => value + 1);
+      setCostValid(true);
       setSelectedTemplateId(nextTemplateId);
-      setForm((prev) => ({
-        ...prev,
-        ...(formFields as Partial<BacktestRunForm>),
-        strategyConfig:
-          ((formFields as Partial<BacktestRunForm>).strategyConfig as Record<string, unknown>) ??
-          buildDefaultStrategyConfig(nextTemplateId),
-      }));
+      setForm(restoreBacktestForm(nextTemplateId, config));
       resetValidation();
       setDraftDrawerOpen(false);
       setRestoreSnackbarOpen(false);
@@ -184,7 +193,8 @@ export function BacktestWorkbenchView() {
     const state = window.history.state?.usr as BacktestWorkbenchState | undefined;
     if (state?.strategyType || state?.templateId) {
       const nextTemplateId = normalizeTemplateId(state.templateId ?? state.strategyType);
-      loadDraftConfig(state as Record<string, unknown>, nextTemplateId);
+      loadDraftConfig(state, nextTemplateId);
+      setMissingFields(state.missingFields ?? []);
     }
   }, [loadDraftConfig]);
 
@@ -197,7 +207,8 @@ export function BacktestWorkbenchView() {
   }, [autoSaveStorageKey]);
 
   useEffect(() => {
-    if (!autoSaveEnabled || loadedAutoSaveKeyRef.current !== autoSaveStorageKey) return undefined;
+    if (confirmDefaults || !autoSaveEnabled || loadedAutoSaveKeyRef.current !== autoSaveStorageKey)
+      return undefined;
 
     const timer = window.setTimeout(() => {
       const updatedAt = new Date().toISOString();
@@ -208,7 +219,7 @@ export function BacktestWorkbenchView() {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [autoSaveEnabled, autoSaveStorageKey, currentConfig]);
+  }, [autoSaveEnabled, autoSaveStorageKey, currentConfig, confirmDefaults]);
 
   const fieldErrors = useMemo(
     () =>
@@ -225,6 +236,7 @@ export function BacktestWorkbenchView() {
       setSelectedTemplateId(nextTemplateId);
       setForm((prev) => ({
         ...prev,
+        universe: nextTemplateId === 'CUSTOM_POOL_REBALANCE' ? 'CUSTOM' : prev.universe,
         strategyConfig: buildDefaultStrategyConfig(nextTemplateId, template?.defaultConfig),
       }));
       resetValidation();
@@ -246,34 +258,28 @@ export function BacktestWorkbenchView() {
   );
 
   const handleManualValidate = useCallback(async () => {
-    const result = await validateNow();
-    if (result === null) {
-      setError('校验请求失败，请检查网络后重试');
-    }
-  }, [validateNow]);
+    if (inputIssue) return;
+    setError('');
+    await validateNow();
+  }, [inputIssue, validateNow]);
 
   const handleSubmit = useCallback(async () => {
-    if (!validation || validation.errors.length > 0 || validationStale) return;
+    if (
+      submitting ||
+      inputIssue ||
+      confirmDefaults ||
+      !validation?.isValid ||
+      validation.errors.length > 0 ||
+      validationStale
+    )
+      return;
 
     setSubmitting(true);
     setError('');
     try {
-      const strategyConfig =
-        selectedTemplateId === 'CUSTOM_POOL_REBALANCE'
-          ? { ...form.strategyConfig, tsCodes: form.customUniverseTsCodes }
-          : form.strategyConfig;
       const response = await createRun({
+        ...validateQuery,
         name: form.name || undefined,
-        strategyType: selectedTemplateId,
-        strategyConfig,
-        startDate: toApiDate(form.startDate),
-        endDate: toApiDate(form.endDate),
-        benchmarkTsCode: form.benchmarkTsCode,
-        universe: form.universe !== 'CUSTOM' ? form.universe : undefined,
-        customUniverseTsCodes: form.universe === 'CUSTOM' ? form.customUniverseTsCodes : undefined,
-        initialCapital: form.initialCapital,
-        rebalanceFrequency: form.rebalanceFrequency,
-        priceMode: form.priceMode,
         commissionRate: form.commissionRate,
         stampDutyRate: form.stampDutyRate,
         minCommission: form.minCommission,
@@ -281,7 +287,6 @@ export function BacktestWorkbenchView() {
         maxPositions: form.maxPositions,
         maxWeightPerStock: form.maxWeightPerStock,
         minDaysListed: form.minDaysListed,
-        enableTradeConstraints: form.enableTradeConstraints,
         enableT1Restriction: form.enableT1Restriction,
         partialFillEnabled: form.partialFillEnabled,
       });
@@ -293,7 +298,13 @@ export function BacktestWorkbenchView() {
     } finally {
       setSubmitting(false);
     }
-  }, [form, selectedTemplateId, validation, validationStale]);
+  }, [confirmDefaults, form, inputIssue, submitting, validateQuery, validation, validationStale]);
+
+  const selectableTemplates = templates.filter(
+    (item) =>
+      item.id !== 'FACTOR_SCREENING_ROTATION' ||
+      (selectedTemplateId === item.id && !missingConditions)
+  );
 
   return (
     <DashboardContent>
@@ -304,6 +315,20 @@ export function BacktestWorkbenchView() {
         onOpenWalkForward={() => router.push('/backtest/walk-forward')}
         onOpenComparison={() => router.push('/backtest/comparison/create')}
       />
+
+      {confirmDefaults && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={
+            <Button size="small" color="inherit" onClick={() => setMissingFields([])}>
+              已核对配置
+            </Button>
+          }
+        >
+          原任务未提供{missingFields.join('、')}。已使用表单默认值，请核对并补齐缺失参数后再提交。
+        </Alert>
+      )}
 
       {error ? (
         <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
@@ -319,7 +344,7 @@ export function BacktestWorkbenchView() {
           <Grid container spacing={2}>
             {Array.from({ length: 4 }).map((_, index) => (
               <Grid key={index} size={{ xs: 12, sm: 6, md: 3 }}>
-                <Skeleton variant="rounded" height={120} />
+                <Skeleton variant="rounded" height={48} />
               </Grid>
             ))}
           </Grid>
@@ -331,15 +356,15 @@ export function BacktestWorkbenchView() {
           </Alert>
         ) : null}
 
-        {!loadingTemplates && !templateError && templates.length === 0 ? (
+        {!loadingTemplates && !templateError && selectableTemplates.length === 0 ? (
           <Alert severity="warning" action={<Button onClick={loadTemplates}>重试</Button>}>
             模板服务暂不可用，请稍后再试。
           </Alert>
         ) : null}
 
-        {!loadingTemplates && !templateError && templates.length > 0 ? (
+        {!loadingTemplates && !templateError && selectableTemplates.length > 0 ? (
           <BacktestTemplateCards
-            templates={templates}
+            templates={selectableTemplates}
             selectedTemplateId={selectedTemplateId}
             onSelect={handleTemplateSelect}
           />
@@ -350,6 +375,8 @@ export function BacktestWorkbenchView() {
         <Grid size={{ xs: 12, md: 7 }}>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             <BacktestConfigForm
+              costRevision={costRevision}
+              onCostValidChange={setCostValid}
               form={form}
               fieldErrors={fieldErrors}
               dateBounds={validation?.stats}
@@ -373,8 +400,11 @@ export function BacktestWorkbenchView() {
               top: `calc(${theme.mixins.toolbar.minHeight}px + ${theme.spacing(2)})`,
             })}
           >
+            {(inputIssue || validationError) && (
+              <Alert severity="warning">{inputIssue || validationError}</Alert>
+            )}
             <BacktestValidatePanel
-              validation={validation}
+              validation={inputIssue ? null : validation}
               loading={validating}
               stale={validationStale}
               onOpenRun={(runId) => router.push(`/backtest/runs/${runId}`)}
@@ -382,9 +412,11 @@ export function BacktestWorkbenchView() {
             <BacktestSubmitSummary
               form={form}
               selectedTemplateId={selectedTemplateId}
-              validation={validation}
+              validation={inputIssue ? null : validation}
               validating={validating}
               validationStale={validationStale}
+              needsConfirmation={confirmDefaults}
+              invalidInput={Boolean(inputIssue)}
               submitting={submitting}
               onValidate={handleManualValidate}
               onSubmit={handleSubmit}

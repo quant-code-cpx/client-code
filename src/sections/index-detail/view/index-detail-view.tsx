@@ -1,5 +1,6 @@
 import type { IndexInfo, IndexConstituentItem } from 'src/api/index-detail';
 
+import { useSearchParams } from 'react-router';
 import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Grid from '@mui/material/Grid';
@@ -22,17 +23,20 @@ import { IndexWeightDistribution } from '../index-weight-distribution';
 
 export function IndexDetailView() {
   const [indexList, setIndexList] = useState<IndexInfo[]>([]);
-  const [selected, setSelected] = useState<IndexInfo | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const code = searchParams.get('code') || '000300.SH';
+  const selected = indexList.find((item) => item.tsCode === code) ?? indexList[0] ?? null;
+  const tsCode = selected?.tsCode ?? '';
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState('');
-  const [constituents, setConstituents] = useState<IndexConstituentItem[]>([]);
+  const [snapshot, setSnapshot] = useState<{ code: string; items: IndexConstituentItem[] } | null>(
+    null
+  );
   const listRequestRef = useRef(0);
 
   const fetchList = useCallback(async () => {
     const requestId = listRequestRef.current + 1;
     listRequestRef.current = requestId;
-    const searchParams = new URLSearchParams(window.location.search);
-    const codeFromUrl = searchParams.get('code');
     setListLoading(true);
     setListError('');
 
@@ -40,11 +44,6 @@ export function IndexDetailView() {
       const items = (await fetchIndexList()) ?? [];
       if (listRequestRef.current !== requestId) return;
       setIndexList(items);
-
-      const defaultIdx = codeFromUrl
-        ? items.find((item) => item.tsCode === codeFromUrl)
-        : items.find((item) => item.tsCode === '000300.SH');
-      setSelected(defaultIdx ?? items[0] ?? null);
     } catch (error) {
       if (listRequestRef.current !== requestId) return;
       setListError(error instanceof Error ? error.message : '指数列表加载失败');
@@ -60,11 +59,12 @@ export function IndexDetailView() {
     };
   }, [fetchList]);
 
-  const handleConstituentsLoaded = useCallback((items: IndexConstituentItem[]) => {
-    setConstituents(items);
-  }, []);
-
-  const tsCode = selected?.tsCode ?? '';
+  const handleConstituentsLoaded = useCallback(
+    (items: IndexConstituentItem[]) => {
+      setSnapshot({ code: tsCode, items });
+    },
+    [tsCode]
+  );
 
   return (
     <DashboardContent>
@@ -75,13 +75,17 @@ export function IndexDetailView() {
         spacing={2}
         sx={{ mb: 3 }}
       >
-        <Typography variant="h4">指数详情</Typography>
+        <Typography component="h1" variant="h4">
+          指数详情
+        </Typography>
         <Autocomplete
           options={indexList}
           value={selected}
           onChange={(_, v) => {
-            setSelected(v);
-            setConstituents([]);
+            const next = new URLSearchParams(searchParams);
+            if (v) next.set('code', v.tsCode);
+            else next.delete('code');
+            setSearchParams(next);
           }}
           getOptionLabel={(o) => `${o.name}（${o.tsCode}）`}
           loading={listLoading}
@@ -123,7 +127,9 @@ export function IndexDetailView() {
           </Grid>
 
           <Grid size={{ xs: 12 }}>
-            <IndexWeightDistribution constituents={constituents} />
+            <IndexWeightDistribution
+              constituents={snapshot?.code === tsCode ? snapshot.items : []}
+            />
           </Grid>
         </Grid>
       )}

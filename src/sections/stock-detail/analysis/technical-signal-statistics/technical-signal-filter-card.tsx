@@ -89,7 +89,9 @@ export function TechnicalSignalFilterCard({
   );
   const includesCustomPeriod = filters.period === 'CUSTOM';
   const customPeriodMaxDate = dataAsOf ? dayjs(dataAsOf).endOf('day') : CUSTOM_PERIOD_MAX_DATE;
-  const customPeriodMinDate = customPeriodMaxDate.subtract(CUSTOM_PERIOD_MAX_YEARS, 'year').startOf('day');
+  const customPeriodMinDate = customPeriodMaxDate
+    .subtract(CUSTOM_PERIOD_MAX_YEARS, 'year')
+    .startOf('day');
 
   return (
     <Card>
@@ -142,7 +144,8 @@ export function TechnicalSignalFilterCard({
                 }
                 getOptionLabel={(option) => option.displayName}
                 isOptionEqualToValue={(option, value) =>
-                  option.signalKey === value.signalKey && option.semanticsVersion === value.semanticsVersion
+                  option.signalKey === value.signalKey &&
+                  option.semanticsVersion === value.semanticsVersion
                 }
                 renderOption={(props, option) => (
                   <li {...props} key={`${option.signalKey}-${option.semanticsVersion}`}>
@@ -236,13 +239,14 @@ export function TechnicalSignalFilterCard({
                 value={filters.horizons}
                 onChange={(event) => {
                   const nextValues = event.target.value;
-                  const horizons = (typeof nextValues === 'string'
-                    ? nextValues.split(',').map(Number)
-                    : nextValues
+                  const horizons = (
+                    typeof nextValues === 'string' ? nextValues.split(',').map(Number) : nextValues
                   ) as number[];
                   onChange({ horizons });
                 }}
-                renderValue={(values) => (values as number[]).map((value) => `T+${value}`).join('、')}
+                renderValue={(values) =>
+                  (values as number[]).map((value) => `T+${value}`).join('、')
+                }
                 size="small"
               >
                 {HORIZON_OPTIONS.map((value) => (
@@ -272,7 +276,9 @@ export function TechnicalSignalFilterCard({
                 disabled={disabled}
                 label="自定义结束日"
                 maxDate={customPeriodMaxDate}
-                minDate={filters.customStartDate ? dayjs(filters.customStartDate) : customPeriodMinDate}
+                minDate={
+                  filters.customStartDate ? dayjs(filters.customStartDate) : customPeriodMinDate
+                }
                 onChange={(value) => onChange({ customEndDate: value?.format('YYYY-MM-DD') ?? '' })}
                 slotProps={{ textField: { fullWidth: true, helperText: '仅支持最近 5 年' } }}
                 sx={{ flex: 1 }}

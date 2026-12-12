@@ -12,6 +12,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import InputAdornment from '@mui/material/InputAdornment';
 
+import { useAuth } from 'src/auth';
 import { userManageApi } from 'src/api/user-manage';
 
 import { Iconify } from 'src/components/iconify';
@@ -20,16 +21,21 @@ import { Iconify } from 'src/components/iconify';
 
 interface ChangePasswordDialogProps {
   open: boolean;
+  required?: boolean;
   onClose: () => void;
 }
 
-export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProps) {
+export function ChangePasswordDialog({
+  open,
+  onClose,
+  required = false,
+}: ChangePasswordDialogProps) {
+  const { signOut } = useAuth();
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
   const [showOld, setShowOld] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -40,7 +46,6 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
       setNewPassword('');
       setConfirmPassword('');
       setError('');
-      setSuccess(false);
       setShowOld(false);
       setShowNew(false);
       setShowConfirm(false);
@@ -65,8 +70,7 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
     setError('');
     try {
       await userManageApi.changePassword({ oldPassword, newPassword });
-      setSuccess(true);
-      setTimeout(onClose, 1200);
+      void signOut('password-changed');
     } catch (err) {
       setError(err instanceof Error ? err.message : '修改失败');
     } finally {
@@ -75,15 +79,24 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
   };
 
   return (
-    <Dialog open={open} onClose={() => !submitting && onClose()} maxWidth="xs" fullWidth>
-      <DialogTitle>修改密码</DialogTitle>
+    <Dialog
+      open={open}
+      onClose={required || submitting ? undefined : onClose}
+      maxWidth="xs"
+      fullWidth
+    >
+      <DialogTitle>{required ? '请先修改密码' : '修改密码'}</DialogTitle>
       <DialogContent>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-          {success && <Alert severity="success">密码已修改</Alert>}
+          <Alert severity="info">
+            {required ? '首次登录或密码重置后，需要先修改密码。' : ''}
+            修改完成后请使用新密码重新登录。
+          </Alert>
           {error && <Alert severity="error">{error}</Alert>}
 
           <TextField
             label="旧密码"
+            autoComplete="current-password"
             type={showOld ? 'text' : 'password'}
             value={oldPassword}
             onChange={(e) => setOldPassword(e.target.value)}
@@ -92,9 +105,9 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
               input: {
                 endAdornment: (
                   <InputAdornment position="end">
-                    <Tooltip title="显示密码">
+                    <Tooltip title={showOld ? '隐藏密码' : '显示密码'}>
                       <IconButton
-                        aria-label="显示密码"
+                        aria-label={showOld ? '隐藏密码' : '显示密码'}
                         onClick={() => setShowOld(!showOld)}
                         edge="end"
                       >
@@ -109,6 +122,7 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
 
           <TextField
             label="新密码"
+            autoComplete="new-password"
             type={showNew ? 'text' : 'password'}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
@@ -118,9 +132,9 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
               input: {
                 endAdornment: (
                   <InputAdornment position="end">
-                    <Tooltip title="显示密码">
+                    <Tooltip title={showNew ? '隐藏密码' : '显示密码'}>
                       <IconButton
-                        aria-label="显示密码"
+                        aria-label={showNew ? '隐藏密码' : '显示密码'}
                         onClick={() => setShowNew(!showNew)}
                         edge="end"
                       >
@@ -135,6 +149,7 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
 
           <TextField
             label="确认密码"
+            autoComplete="new-password"
             type={showConfirm ? 'text' : 'password'}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
@@ -143,9 +158,9 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
               input: {
                 endAdornment: (
                   <InputAdornment position="end">
-                    <Tooltip title="显示密码">
+                    <Tooltip title={showConfirm ? '隐藏密码' : '显示密码'}>
                       <IconButton
-                        aria-label="显示密码"
+                        aria-label={showConfirm ? '隐藏密码' : '显示密码'}
                         onClick={() => setShowConfirm(!showConfirm)}
                         edge="end"
                       >
@@ -161,7 +176,7 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button color="inherit" onClick={onClose} disabled={submitting}>
-          取消
+          {required ? '退出登录' : '取消'}
         </Button>
         <Button
           variant="contained"

@@ -19,6 +19,17 @@ type Overview = Awaited<ReturnType<typeof tushareSyncApi.getOperationsOverview>>
 
 // ----------------------------------------------------------------------
 
+it('提交质量检查并通过请求体中的任务编号查询状态', async () => {
+  mockPost()
+    .mockResolvedValueOnce({ jobId: 'job-7' })
+    .mockResolvedValueOnce({ id: 'job-7', status: 'PENDING' });
+  const { jobId } = await tushareSyncApi.triggerQualityCheck();
+  await expect(tushareSyncApi.getQualityJob(jobId)).resolves.toMatchObject({ status: 'PENDING' });
+  expect(mockPost()).toHaveBeenLastCalledWith('/api/tushare/admin/post-sync/job-detail', {
+    jobId: 'job-7',
+  });
+});
+
 describe('tushareSyncApi.getSyncLogs', () => {
   it('clamps pageSize to backend maximum before POST', async () => {
     mockPost().mockResolvedValueOnce({
@@ -28,12 +39,17 @@ describe('tushareSyncApi.getSyncLogs', () => {
       pageSize: TUSHARE_SYNC_LOG_MAX_PAGE_SIZE,
     });
 
-    await tushareSyncApi.getSyncLogs({ page: 1, pageSize: 200 });
+    const { signal } = new AbortController();
+    await tushareSyncApi.getSyncLogs({ page: 1, pageSize: 200 }, signal);
 
-    expect(mockPost()).toHaveBeenCalledWith('/api/tushare/admin/sync-logs', {
-      page: 1,
-      pageSize: TUSHARE_SYNC_LOG_MAX_PAGE_SIZE,
-    });
+    expect(mockPost()).toHaveBeenCalledWith(
+      '/api/tushare/admin/sync-logs',
+      {
+        page: 1,
+        pageSize: TUSHARE_SYNC_LOG_MAX_PAGE_SIZE,
+      },
+      signal
+    );
   });
 });
 
@@ -154,13 +170,18 @@ describe('tushareSyncApi overview and retry contracts', () => {
   it('[OPS-B03] retry task filter is sent to backend with page coordinates', async () => {
     mockPost().mockResolvedValueOnce({ total: 0, page: 2, pageSize: 20, items: [] });
 
-    await tushareSyncApi.getRetryQueue('PENDING', 2, 20, 'DAILY');
+    const { signal } = new AbortController();
+    await tushareSyncApi.getRetryQueue('PENDING', 2, 20, 'DAILY', signal);
 
-    expect(mockPost()).toHaveBeenCalledWith('/api/tushare/admin/retry-queue', {
-      status: 'PENDING',
-      page: 2,
-      pageSize: 20,
-      task: 'DAILY',
-    });
+    expect(mockPost()).toHaveBeenCalledWith(
+      '/api/tushare/admin/retry-queue',
+      {
+        status: 'PENDING',
+        page: 2,
+        pageSize: 20,
+        task: 'DAILY',
+      },
+      signal
+    );
   });
 });

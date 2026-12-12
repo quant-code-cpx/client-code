@@ -9,7 +9,7 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 
 import { tushareSyncApi } from 'src/api/tushare-sync';
-import { useSyncNotification } from 'src/contexts/sync-notification-context';
+import { useSyncState } from 'src/contexts/sync-notification-context';
 
 import { SyncPlanTable } from './sync-plan-table';
 import { SyncPlanToolbar } from './sync-plan-toolbar';
@@ -45,7 +45,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
   const [submitError, setSubmitError] = useState('');
   const [submitAccepted, setSubmitAccepted] = useState('');
 
-  const { isSyncing, lastSyncResult, lastSyncError, clearLastResult } = useSyncNotification();
+  const { isSyncing, lastSyncResult, lastSyncError, clearLastResult } = useSyncState();
 
   const fetchPlans = useCallback(async () => {
     setPlansLoading(true);
@@ -144,8 +144,7 @@ export function SyncPlanTab({ isReadOnly = false, refreshKey = 0 }: Props) {
   };
 
   const handleConfirmFullSync = async () => {
-    if (!pendingSync || fullConfirmText !== '全量' || submittingRef.current)
-      return;
+    if (!pendingSync || fullConfirmText !== '全量' || submittingRef.current) return;
     const current = pendingSync;
     setPendingSync(null);
     setFullConfirmText('');

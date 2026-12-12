@@ -29,16 +29,8 @@ import {
 
 export function AlertCalendarView() {
   const { filters, update, reset } = useCalendarState();
-  const {
-    error,
-    events,
-    loading,
-    refresh,
-    hasLoaded,
-    totalCount,
-    refreshing,
-    initialLoading,
-  } = useCalendarEvents(filters);
+  const { error, events, loading, refresh, hasLoaded, totalCount, refreshing, initialLoading } =
+    useCalendarEvents(filters);
   const [, startTransition] = useTransition();
 
   const [detailEvent, setDetailEvent] = useState<CalendarEvent | null>(null);
@@ -99,7 +91,9 @@ export function AlertCalendarView() {
   return (
     <DashboardContent maxWidth="xl">
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
-        <Typography variant="h4">事件日历</Typography>
+        <Typography component="h1" variant="h4">
+          事件日历
+        </Typography>
         <Box sx={{ flexGrow: 1 }} />
         <Typography variant="caption" color="text.secondary">
           共 {totalCount} 项事件

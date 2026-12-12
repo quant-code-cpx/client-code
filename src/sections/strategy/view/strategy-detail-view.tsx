@@ -1,15 +1,18 @@
 import type { Strategy } from 'src/api/strategy';
 
-import { useParams } from 'react-router-dom';
-import { useState, useEffect, useCallback } from 'react';
+import { useParams } from 'react-router';
+import { useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Grid from '@mui/material/Grid';
 import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 
 import { useRouter } from 'src/routes/hooks';
+
+import { useListRequest } from 'src/hooks/use-list-request';
 
 import { DashboardContent } from 'src/layouts/dashboard';
 import { cloneStrategy, deleteStrategy, getStrategyDetail } from 'src/api/strategy';
@@ -32,34 +35,38 @@ import { StrategyPerformanceCard } from '../components/strategy-performance-card
 
 export function StrategyDetailView() {
   const { id } = useParams<{ id: string }>();
+  return <StrategyDetail key={id} id={id} />;
+}
+
+function StrategyDetail({ id }: { id?: string }) {
   const router = useRouter();
 
-  const [strategy, setStrategy] = useState<Strategy | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const load = useCallback(
+    (signal: AbortSignal) => (id ? getStrategyDetail({ id }, signal) : Promise.resolve(null)),
+    [id]
+  );
+  const {
+    data: strategy,
+    error,
+    loading,
+    reload,
+    patchData,
+  } = useListRequest(load, {
+    errorMessage: '获取策略详情失败',
+    enabled: !!id,
+  });
+  const setStrategy = useCallback(
+    (updated: Strategy) => {
+      if (updated.id === id) patchData(() => updated);
+    },
+    [id, patchData]
+  );
+  const [actionError, setActionError] = useState('');
 
   const [cloneOpen, setCloneOpen] = useState(false);
   const [cloning, setCloning] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-
-  const fetchDetail = useCallback(async () => {
-    if (!id) return;
-    setLoading(true);
-    setError('');
-    try {
-      const data = await getStrategyDetail({ id });
-      setStrategy(data);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '获取策略详情失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    fetchDetail();
-  }, [fetchDetail]);
 
   const handleCloneConfirm = async (name: string) => {
     if (!strategy) return;
@@ -68,6 +75,9 @@ export function StrategyDetailView() {
       const newStrategy = await cloneStrategy({ id: strategy.id, name });
       setCloneOpen(false);
       router.push(`/strategy/${newStrategy.id}`);
+    } catch (err) {
+      setCloneOpen(false);
+      setActionError(err instanceof Error ? err.message : '克隆失败');
     } finally {
       setCloning(false);
     }
@@ -80,6 +90,9 @@ export function StrategyDetailView() {
       await deleteStrategy({ id: strategy.id });
       setDeleteOpen(false);
       router.push('/strategy');
+    } catch (err) {
+      setDeleteOpen(false);
+      setActionError(err instanceof Error ? err.message : '删除失败');
     } finally {
       setDeleting(false);
     }
@@ -96,16 +109,35 @@ export function StrategyDetailView() {
         </Box>
       )}
 
-      {/* Error */}
-      {!loading && error && (
-        <Alert severity="error" sx={{ mb: 3 }}>
-          {error}
+      {actionError && (
+        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setActionError('')}>
+          {actionError}
         </Alert>
+      )}
+      {!loading && (error || !strategy) && (
+        <Box sx={{ maxWidth: 600, mx: 'auto', py: 8, textAlign: 'center' }}>
+          <Typography component="h1" variant="h4" sx={{ mb: 2 }}>
+            {error ? '策略详情加载失败' : '策略不存在或已被删除'}
+          </Typography>
+          {error && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {error}
+            </Alert>
+          )}
+          <Button variant="outlined" onClick={() => router.push('/strategy')}>
+            返回策略列表
+          </Button>
+          {id && (
+            <Button variant="contained" sx={{ ml: 1 }} onClick={reload}>
+              重试
+            </Button>
+          )}
+        </Box>
       )}
 
       {/* Content */}
       {!loading && !error && strategy && (
-        <StrategyDetailProvider strategy={strategy} onRefresh={fetchDetail}>
+        <StrategyDetailProvider strategy={strategy} onRefresh={reload}>
           <>
             <StrategyDetailHeader
               strategy={strategy}
@@ -157,15 +189,6 @@ export function StrategyDetailView() {
             />
           </>
         </StrategyDetailProvider>
-      )}
-
-      {/* Not found */}
-      {!loading && !error && !strategy && (
-        <Box sx={{ py: 12, textAlign: 'center' }}>
-          <Typography variant="h6" color="text.secondary">
-            策略不存在或已被删除
-          </Typography>
-        </Box>
       )}
     </DashboardContent>
   );

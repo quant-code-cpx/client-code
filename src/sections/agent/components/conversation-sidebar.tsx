@@ -49,6 +49,7 @@ function SidebarContent({
   onRetry,
   onLoadMore,
 }: Omit<ConversationSidebarProps, 'mobileOpen' | 'mobile' | 'onClose'>) {
+  const searching = Boolean(query.trim());
   return (
     <Box sx={{ minHeight: 0, height: 1, display: 'flex', flexDirection: 'column' }}>
       <Box
@@ -106,6 +107,7 @@ function SidebarContent({
           name="agent-conversation-search"
           autoComplete="off"
           placeholder="搜索会话…"
+          helperText={searching && hasMore ? `仅搜索已加载的 ${totalItemCount} 条会话` : undefined}
           onChange={(event) => onQueryChange(event.target.value)}
           sx={(theme) => ({
             mt: 1.25,
@@ -114,6 +116,7 @@ function SidebarContent({
             },
           })}
           slotProps={{
+            htmlInput: { 'aria-label': '搜索会话' },
             input: {
               startAdornment: (
                 <InputAdornment position="start">
@@ -133,7 +136,7 @@ function SidebarContent({
           </Box>
         ) : null}
 
-        {error && totalItemCount === 0 ? (
+        {error ? (
           <Alert
             severity="error"
             sx={{
@@ -155,8 +158,12 @@ function SidebarContent({
 
         {status !== 'loading' && !error && visibleItemCount === 0 ? (
           <EmptyContent
-            title={query ? '没有匹配会话' : '暂无研究会话'}
-            description={query ? '换个关键词试试' : undefined}
+            title={
+              searching ? (hasMore ? '已加载的会话中没有匹配项' : '没有匹配会话') : '暂无研究会话'
+            }
+            description={
+              searching ? (hasMore ? '加载更多可继续搜索更早的会话' : '换个关键词试试') : undefined
+            }
             sx={{ px: 2, py: 5 }}
           />
         ) : null}
@@ -202,7 +209,7 @@ function SidebarContent({
           />
         ) : null}
 
-        {hasMore && !query ? (
+        {hasMore && !error ? (
           <Box sx={{ px: 2, pb: 1 }}>
             <Button fullWidth size="small" loading={loadingMore} onClick={onLoadMore}>
               加载更多

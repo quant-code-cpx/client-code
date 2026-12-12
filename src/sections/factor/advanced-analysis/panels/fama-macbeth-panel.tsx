@@ -10,7 +10,6 @@ import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import Select from '@mui/material/Select';
-import Switch from '@mui/material/Switch';
 import Tooltip from '@mui/material/Tooltip';
 import MenuItem from '@mui/material/MenuItem';
 import Skeleton from '@mui/material/Skeleton';
@@ -24,7 +23,6 @@ import ButtonGroup from '@mui/material/ButtonGroup';
 import CardContent from '@mui/material/CardContent';
 import FormControl from '@mui/material/FormControl';
 import TableContainer from '@mui/material/TableContainer';
-import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { fmtTradeDate } from 'src/utils/format-time';
 
@@ -34,12 +32,13 @@ import { Label } from 'src/components/label';
 import { DatePicker } from 'src/components/date-picker';
 
 import { METHODOLOGY } from '../methodology';
+import { f4, presetToRange } from '../utils';
 import { EmptyGuide } from '../shared/empty-guide';
 import { ResultCard } from '../shared/result-card';
+import { FORWARD_DAYS_PRESETS } from '../constants';
 import { ResultActions } from '../shared/result-actions';
-import { f4, presetToRange, defaultTradeDate } from '../utils';
+import { defaultTradeDate } from '../../factor-trade-date';
 import { useAdvancedAnalysisRun } from '../use-advanced-analysis-run';
-import { BE_PENDING_TOOLTIP, FORWARD_DAYS_PRESETS } from '../constants';
 
 import type { AnalysisHistoryItem } from '../use-analysis-history';
 
@@ -57,7 +56,6 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
   const [startDate, setStartDate] = useState<dayjs.Dayjs>(() => presetToRange('1Y').start);
   const [endDate, setEndDate] = useState<dayjs.Dayjs>(() => defaultTradeDate());
   const [forwardDays, setForwardDays] = useState<number>(20);
-  const [enableNw, setEnableNw] = useState(false);
 
   const { data, loading, error, run, elapsedMs } = useAdvancedAnalysisRun<
     FamaMacBethRequest,
@@ -68,12 +66,17 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
     if (!prefillRequest) return;
     if (prefillRequest.startDate) setStartDate(dayjs(prefillRequest.startDate, 'YYYYMMDD'));
     if (prefillRequest.endDate) setEndDate(dayjs(prefillRequest.endDate, 'YYYYMMDD'));
-    if (prefillRequest.forwardDays) setForwardDays(prefillRequest.forwardDays);
-    if (prefillRequest.neweyWestLag != null) setEnableNw(prefillRequest.neweyWestLag > 0);
+    if (prefillRequest.forwardDays && FORWARD_DAYS_PRESETS.includes(prefillRequest.forwardDays))
+      setForwardDays(prefillRequest.forwardDays);
   }, [prefillRequest]);
 
-  const canRun = factors.length >= 1;
-  const reason = !canRun ? '请至少选择 1 个因子' : '';
+  const reason =
+    !factors.length || factors.length > 20
+      ? '请选择 1 至 20 个因子'
+      : !startDate.isValid() || !endDate.isValid() || startDate.isAfter(endDate, 'day')
+        ? '请选择有效日期范围'
+        : '';
+  const canRun = !reason;
 
   const handleRun = useCallback(async () => {
     const req: FamaMacBethRequest = {
@@ -82,20 +85,17 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
       endDate: endDate.format('YYYYMMDD'),
       universe: universe || undefined,
       forwardDays,
-      neweyWestLag: enableNw ? forwardDays : undefined,
     };
     const res = await run(req);
-    const sigCount = res?.factors.filter((f) => f.significant).length ?? 0;
+    const sigCount = res?.results.filter((f) => f.significant).length ?? 0;
     onHistorySave({
       type: 'fama-macbeth',
       request: req,
-      summary: res
-        ? `${factors.length} 因子 · 显著 ${sigCount} · R²̄=${f4(res.rSquaredMean)}`
-        : '运行失败',
+      summary: res ? `${factors.length} 因子 · 显著 ${sigCount} · R²̄=${f4(res.avgR2)}` : '运行失败',
       status: res ? 'success' : 'error',
       elapsedMs: null,
     });
-  }, [factors, startDate, endDate, universe, forwardDays, enableNw, run, onHistorySave]);
+  }, [factors, startDate, endDate, universe, forwardDays, run, onHistorySave]);
 
   const handlePreset = useCallback((p: '1M' | '3M' | '6M' | '1Y') => {
     const r = presetToRange(p);
@@ -111,12 +111,11 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
   const subtitle = useMemo(() => {
     if (!data) return null;
     const elapsed = elapsedMs ? `${(elapsedMs / 1000).toFixed(1)}s` : '';
-    const sig = data.factors.filter((f) => f.significant).length;
-    return `时间窗 ${fmtTradeDate(data.startDate)} → ${fmtTradeDate(data.endDate)} · 持有 ${data.forwardDays} 日 · 平均 R² ${f4(data.rSquaredMean)} · 显著因子 ${sig}/${data.factors.length}${elapsed ? ` · 耗时 ${elapsed}` : ''}`;
+    const sig = data.results.filter((f) => f.significant).length;
+    return `时间窗 ${fmtTradeDate(data.startDate)} → ${fmtTradeDate(data.endDate)} · 持有 ${data.forwardDays} 日 · 平均 R² ${f4(data.avgR2)} · 显著因子 ${sig}/${data.results.length}${elapsed ? ` · 耗时 ${elapsed}` : ''}`;
   }, [data, elapsedMs]);
 
-  const hasNw = data?.factors.some((f) => f.tStatNW != null) ?? false;
-  const hasSeries = (data?.seriesPerDate?.length ?? 0) > 0;
+  const hasSeries = (data?.r2Series.length ?? 0) > 0;
 
   return (
     <Box>
@@ -127,16 +126,8 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
             spacing={1.5}
             sx={{ alignItems: { xs: 'stretch', md: 'center' }, flexWrap: 'wrap' }}
           >
-            <DatePicker
-              label="开始日期"
-              value={startDate}
-              onChange={(v) => v && setStartDate(v)}
-            />
-            <DatePicker
-              label="结束日期"
-              value={endDate}
-              onChange={(v) => v && setEndDate(v)}
-            />
+            <DatePicker label="开始日期" value={startDate} onChange={(v) => v && setStartDate(v)} />
+            <DatePicker label="结束日期" value={endDate} onChange={(v) => v && setEndDate(v)} />
             <ButtonGroup
               size="medium"
               sx={{
@@ -167,16 +158,6 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
                 ))}
               </Select>
             </FormControl>
-            <Tooltip title={BE_PENDING_TOOLTIP + '（BE-2 上线后启用 Newey-West）'} placement="top">
-              <FormControlLabel
-                disabled
-                control={
-                  <Switch checked={enableNw} onChange={(e) => setEnableNw(e.target.checked)} />
-                }
-                label="Newey-West"
-                sx={{ ml: 0 }}
-              />
-            </Tooltip>
             <Box sx={{ flexGrow: 1, display: { xs: 'none', md: 'block' } }} />
             <Box
               sx={{
@@ -186,15 +167,18 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
               }}
             >
               <Tooltip title={reason} placement="top">
-                <Box component="span" sx={{ display: 'inline-flex', width: { xs: '100%', md: 'auto' } }}>
+                <Box
+                  component="span"
+                  sx={{ display: 'inline-flex', width: { xs: '100%', md: 'auto' } }}
+                >
                   <Button
                     variant="contained"
                     onClick={handleRun}
                     disabled={!canRun || loading}
                     sx={{ width: { xs: '100%', md: 'auto' } }}
                   >
-                  {loading ? '运行中…' : '运行检验'}
-                </Button>
+                    {loading ? '运行中…' : '运行检验'}
+                  </Button>
                 </Box>
               </Tooltip>
             </Box>
@@ -228,47 +212,27 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
             title="Fama-MacBeth 截面回归结果"
             methodology={METHODOLOGY.famaMacBeth}
             subtitle={subtitle}
-            actions={
-              <ResultActions
-                onCopy={handleCopy}
-                nextActions={[
-                  {
-                    key: 'screening',
-                    label: '把显著因子带到选股器（待对接）',
-                    disabled: true,
-                    disabledReason: '选股器联动入口待 BE-5 / 后续迭代上线',
-                    onClick: () => {},
-                  },
-                ]}
-              />
-            }
-            pendingNotice={
-              !hasNw
-                ? 'Newey-West 调整 t 值 / 每期 R² 时序图 / 系数分布图待后端 BE-2 上线'
-                : undefined
-            }
+            actions={<ResultActions onCopy={handleCopy} />}
           >
             <TableContainer>
               <Table size="small">
                 <TableHead>
                   <TableRow>
                     <TableCell>因子</TableCell>
-                    <TableCell align="right">平均系数</TableCell>
+                    <TableCell align="right">平均溢价</TableCell>
                     <TableCell align="right">t 统计量</TableCell>
                     <TableCell align="right">p 值</TableCell>
-                    {hasNw && <TableCell align="right">t (NW)</TableCell>}
-                    {hasNw && <TableCell align="right">p (NW)</TableCell>}
                     <TableCell>显著性</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {[...data.factors]
+                  {[...data.results]
                     .sort((a, b) => Math.abs(b.tStat) - Math.abs(a.tStat))
                     .map((f) => (
                       <TableRow key={f.factorName} hover>
                         <TableCell sx={{ fontSize: 13 }}>
                           <Typography variant="body2" component="span" sx={{ fontWeight: 600 }}>
-                            {f.factorLabel}
+                            {f.label}
                           </Typography>
                           <Typography
                             variant="caption"
@@ -283,7 +247,7 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
                           align="right"
                           sx={{ fontFeatureSettings: '"tnum"', fontVariantNumeric: 'tabular-nums' }}
                         >
-                          {f4(f.avgCoeff)}
+                          {f4(f.avgPremium)}
                         </TableCell>
                         <TableCell
                           align="right"
@@ -301,29 +265,6 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
                         >
                           {f4(f.pValue)}
                         </TableCell>
-                        {hasNw && (
-                          <TableCell
-                            align="right"
-                            sx={{
-                              fontWeight: f.tStatNW != null && Math.abs(f.tStatNW) > 2 ? 700 : 400,
-                              fontFeatureSettings: '"tnum"',
-                              fontVariantNumeric: 'tabular-nums',
-                            }}
-                          >
-                            {f4(f.tStatNW ?? null)}
-                          </TableCell>
-                        )}
-                        {hasNw && (
-                          <TableCell
-                            align="right"
-                            sx={{
-                              fontFeatureSettings: '"tnum"',
-                              fontVariantNumeric: 'tabular-nums',
-                            }}
-                          >
-                            {f4(f.pValueNW ?? null)}
-                          </TableCell>
-                        )}
                         <TableCell>
                           <Label color={f.significant ? 'success' : 'default'} variant="soft">
                             {f.significant ? '显著' : '不显著'}
@@ -337,9 +278,9 @@ export function FamaMacBethPanel({ universe, factors, onHistorySave, prefillRequ
           </ResultCard>
 
           {hasSeries && (
-            <ResultCard title="每期截面 R² 时序" methodology={METHODOLOGY.famaMacBeth}>
+            <ResultCard title="截面回归样本" methodology={METHODOLOGY.famaMacBeth}>
               <Typography variant="caption" color="text.secondary">
-                共 {data.seriesPerDate?.length ?? 0} 个截面；时间序列图待后续接入 ApexCharts。
+                共 {data.r2Series.length} 个截面，复制结果可查看逐期明细。
               </Typography>
             </ResultCard>
           )}

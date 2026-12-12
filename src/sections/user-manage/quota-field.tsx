@@ -12,15 +12,17 @@ type QuotaFieldProps = {
   value: string;
   onChange: (value: string) => void;
   helperText?: string;
+  disabled?: boolean;
 };
 
-export function QuotaField({ label, value, helperText, onChange }: QuotaFieldProps) {
+export function QuotaField({ label, value, helperText, onChange, disabled }: QuotaFieldProps) {
   const unlimited = value === '-1';
 
   return (
     <Stack spacing={1}>
-      <FormControl>
+      <FormControl disabled={disabled}>
         <RadioGroup
+          aria-label={label}
           row
           value={unlimited ? 'unlimited' : 'limited'}
           onChange={(event) => onChange(event.target.value === 'unlimited' ? '-1' : '0')}
@@ -34,7 +36,7 @@ export function QuotaField({ label, value, helperText, onChange }: QuotaFieldPro
         label={label}
         type="number"
         value={unlimited ? '' : value}
-        disabled={unlimited}
+        disabled={disabled || unlimited}
         onChange={(event) => onChange(event.target.value)}
         helperText={
           helperText ?? (unlimited ? '提交值为 -1，表示不限制' : '请输入大于等于 0 的整数')
